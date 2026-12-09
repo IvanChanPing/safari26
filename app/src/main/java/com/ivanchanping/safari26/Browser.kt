@@ -133,6 +133,8 @@ class Browser(val ctx: Context) {
     private val stateFile by lazy { android.util.AtomicFile(File(ctx.filesDir, "tab_session_state.json")) }
 
     var fontFactor by mutableFloatStateOf(prefs.getFloat("fontFactor", 1f))
+    /** Settings > Tabs layout: "Compact" / "Bottom" / "Top" (pref "set:tabLayout"); BrowserScreen picks the bar from it. */
+    var tabLayout by mutableStateOf(prefs.getString("set:tabLayout", "Compact") ?: "Compact")
     val runtime: GeckoRuntime = Gecko.runtime(ctx, fontFactor)
 
     val tabs = mutableStateListOf<Tab>()

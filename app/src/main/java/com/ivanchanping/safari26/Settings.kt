@@ -131,7 +131,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("Downloads", value = "On My iPhone", divider = false)
     }
     Group("Tabs", footer = "Allow Safari to automatically close tabs that haven't recently been viewed.") {
-        TabLayoutPicker(prefs)
+        TabLayoutPicker(prefs) { b.tabLayout = it }
         Flag(prefs, "Landscape Tab Bar", "landscapeTabBar", true)
         Flag(prefs, "Allow Website Tinting", "websiteTint", true)
         SRow("Open Links", value = "In New Tab")
@@ -173,13 +173,13 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
 
 /** tabLayoutPicker — three phone outlines Compact / Bottom / Top with a round check under the chosen one. */
 @Composable
-private fun TabLayoutPicker(prefs: SharedPreferences) {
+private fun TabLayoutPicker(prefs: SharedPreferences, onPick: (String) -> Unit) {
     var sel by remember { mutableStateOf(prefs.getString("set:tabLayout", "Compact") ?: "Compact") }
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf("Compact", "Bottom", "Top").forEach { name ->
                 val on = sel == name
-                Column(Modifier.clickable { sel = name; prefs.edit().putString("set:tabLayout", name).apply() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.clickable { sel = name; prefs.edit().putString("set:tabLayout", name).apply(); onPick(name) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(36.dp, 64.dp).border(2.dp, if (on) Ios.Blue else Color(0xFF8E8E93), RoundedCornerShape(9.dp))) {
                         val barAlign = if (name == "Top") Alignment.TopCenter else Alignment.BottomCenter
                         Box(Modifier.align(barAlign).padding(5.dp).fillMaxWidth().height(if (name == "Compact") 4.dp else 6.dp)

@@ -209,12 +209,17 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     }
 
     val groupName = b.groupName(b.space)
+    // Settings > Tabs layout (Layouts.kt). Top: the address pill sits under the status bar, so the page, the group pill
+    // and its hairline all move down by TOP_BAR_SPACE (iOS shot 1129: group pill under the top address bar).
+    val layout = b.tabLayout
+    val topPill = layout == "Top" && !ui.overview && ui.find == null && !ui.fullscreen && !ui.search
+    val topOff = if (layout == "Top" && !ui.fullscreen) TOP_BAR_SPACE else 0.dp
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         // 1. pageView
         AndroidView(
             factory = { pageView },
             modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen) Modifier else Modifier.statusBarsPadding())
-                .padding(top = if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
+                .padding(top = topOff + if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
                 .graphicsLayer { translationX = slide.value; alpha = fade.value }
         )
         // 2. Start Page for an empty tab
@@ -222,7 +227,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (tab == null && private) PrivateEmpty(b, ui) else
             StartPage(b, private, onOpen = { url -> b.currentTab?.let { t -> b.load(t, url) } }, onCustomize = { ui.customize = true },
                 onLongPress = { bm -> b.currentTab?.let { t -> ui.link = LinkSpec(t, bm.url, bm.title, false, bm) } },
-                topInset = 0.dp)   // iOS shows no group pill over the Start Page (shot 0861): page starts under the status bar
+                topInset = topOff)   // iOS shows no group pill over the Start Page (shot 0861): page starts under the status bar
         }
         // 3. tabGroupPill — near-white capsule "Test ›" top-left over a LOADED page in a named group (iOS TabGroupBanner,
         //    shots 0185/0247 measured at 3 px/pt: capsule x16 y72..120 (10 pt under the status bar), 77x47 pt, fill #FCFCFC,
@@ -230,7 +235,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         //    Hidden on the Start Page (0861). Tap = this group's tab overview (iOS 0248 -> 0250).
         if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
             Row(
-                Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp).height(47.dp)
+                Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp + topOff).height(47.dp)
                     .shadow(8.dp, CircleShape, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
                     .clip(CircleShape).background(Color(0xFFFCFCFC)).clickable { openOverview() }
                     .padding(start = 16.dp, end = 9.dp),   // end 16 pt minus the 7 dp blank right of the 21 dp chevron glyph
@@ -244,7 +249,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // 3a. tabGroupBandHairline — thin grey line across the screen under the pill's band (iOS shots 0928/0951: line at
         //     y≈130 pt where the web page starts), shown whenever the pill shows
         if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
-            Box(Modifier.statusBarsPadding().padding(top = 68.dp).fillMaxWidth().height(0.5.dp).background(Ios.Separator))
+            Box(Modifier.statusBarsPadding().padding(top = 68.dp + topOff).fillMaxWidth().height(0.5.dp).background(Ios.Separator))
         }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
         Overlay(ui.search) { SearchOverlay(b, ui, tab) }
@@ -258,9 +263,16 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // bottomBar — ONE pill: scrolling down shrinks the address capsule itself into the small centred domain pill
                 // (side buttons fade away); scroll up / tap grows the same pill back (iOS capture 0686-0690; user 2026-12-09
                 // "it should all be the same pill").
-                BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter),
-                    onSwitch = { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }, onOverview = { openOverview() })
+                val onSwitch: (Int) -> Unit = { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
+                when {
+                    // typing, or Bottom scrolled down: the Compact pill does the search field / small domain pill
+                    layout == "Compact" || ui.search || (layout == "Bottom" && ui.barsMin && tab?.url != null) ->
+                        BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onSwitch = onSwitch, onOverview = { openOverview() })
+                    layout == "Bottom" -> BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onSwitch, onOverview = { openOverview() })
+                    else -> TopToolbar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onOverview = { openOverview() })
+                }
             }
+            if (topPill) TopAddressPill(ui, tab, private, Modifier.align(Alignment.TopCenter)) { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
         }
         // 5. overlays
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
