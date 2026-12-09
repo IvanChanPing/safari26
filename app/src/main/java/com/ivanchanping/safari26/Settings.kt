@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
@@ -97,7 +98,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).clickable { editing = !editing },
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
-                "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
+                "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "favfolder" -> "Start Page Favorites"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
                 "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
                 "dlexpire" -> "Remove Download List Items"
                 else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
@@ -122,6 +123,21 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "spotlight" -> SpotlightPage(prefs)
                     "qws" -> QuickWebsiteSearchPage(b, prefs, editing)
                     "about" -> AboutPrivacyPage()
+                    // startPageFavoritesPage — iOS sim 1401: one group of bookmark folders (blue folder icon + name), blue ✓ on the
+                    // chosen one; the Start Page "Favorites" section then shows that folder's bookmarks (StartPage.kt)
+                    "favfolder" -> {
+                        var sel by remember { mutableStateOf(prefs.getString("set:favFolder", FOLDER_FAVORITES) ?: FOLDER_FAVORITES) }
+                        val all = listOf(FOLDER_FAVORITES) + b.folders
+                        Group {
+                            all.forEachIndexed { i, f ->
+                                SRow(f, chevron = false, divider = i < all.lastIndex,
+                                    icon = { Icon(Icons.Filled.Folder, null, Modifier.size(26.dp), tint = Ios.Blue) },
+                                    trailing = { if (sel == f) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                                    sel = f; prefs.edit().putString("set:favFolder", f).apply()
+                                }
+                            }
+                        }
+                    }
                     "extensions" -> ExtensionsPage(b, ui)
                     "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
                     // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
@@ -182,7 +198,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     }
     Group("General") {
         SRow("AutoFill") { open("autofill") }
-        SRow("Start Page Favorites", value = "Favorites")
+        SRow("Start Page Favorites", value = prefs.getString("set:favFolder", FOLDER_FAVORITES)) { open("favfolder") }
         Flag(prefs, "Block Pop-ups", "blockPopups", true)   // read by WebPrompts.onPopupPrompt (Gecko asks for unrequested pop-ups)
         // forceZoomRow — Android-only (user 2026-12-09): pinch-zoom every page even if it sets user-scalable=no, like iOS
         // Safari always does (Firefox "Zoom on all websites"). Gecko: GeckoRuntimeSettings.forceUserScalableEnabled.

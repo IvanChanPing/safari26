@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Settings > Start Page Favorites now lets you pick which bookmark folder fills the Favorites section of the Start Page.
 - Quick Website Search like Safari: after you search inside a website once, type e.g. "wiki einstein" to search that site directly; Settings > Quick Website Search lists the sites and lets you remove them.
 - New Siri, Search and "About Safari & Privacy" pages in Settings. Siri suggestions put your most visited sites on the app icon's long-press menu.
 - Anti-fingerprinting: Safari 26-style protection is now always on (sites see less about your device), with the full noise in Private Browsing or everywhere via Advanced Tracking and Fingerprinting Protection; sites are also told not to sell or share your data (Global Privacy Control).

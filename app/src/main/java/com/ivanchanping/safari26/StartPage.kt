@@ -82,7 +82,9 @@ fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomiz
                 OnboardingCard(onClose = { b.onboardingClosed = true; b.save() }, onCustomize = onCustomize)
                 Spacer(Modifier.height(30.dp))
             }
-            val favs = b.bookmarks.filter { it.folder == FOLDER_FAVORITES }
+            // Settings > Start Page Favorites chooses which bookmark folder fills this section (iOS sim 1401)
+            val favFolder = b.prefs.getString("set:favFolder", FOLDER_FAVORITES) ?: FOLDER_FAVORITES
+            val favs = b.bookmarks.filter { it.folder == favFolder }
             if (b.showFavorites && favs.isNotEmpty()) {
                 Text("Favorites", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink))
                 Spacer(Modifier.height(12.dp))
