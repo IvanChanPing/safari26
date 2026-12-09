@@ -4,5 +4,5 @@
   "name": "Safari26 Web Audio noise",
   "version": "1.0",
   "background": { "scripts": ["background.js"] },
-  "permissions": ["geckoViewAddons", "nativeMessaging", "<all_urls>"]
+  "permissions": ["geckoViewAddons", "nativeMessaging", "tabs", "<all_urls>"]
 }

@@ -198,12 +198,14 @@ const val HIDE_IP_TOR = "Through Tor"
  *  NavigatorHWConcurrency = 4; everyone else Safari buckets <8 cores -> 4 else 8 = Gecko NavigatorHWConcurrencyTiered,
  *  RuntimeService::ClampedHardwareConcurrency, on by default); no speech voices; audio latency fixed; canvas noise;
  *  unmasked WebGL renderer/vendor fixed ("Apple GPU"/"Apple Inc." in Safari) -> WebGLRendererConstant/VendorConstant
- *  ("Mozilla", ClientWebGLContext.cpp). Web Audio noise (Gecko has none) = FpNoiseExt.kt; navigator.languages = primary
+ *  ("Mozilla", ClientWebGLContext.cpp). Canvas noise = WebKit's own algorithm (CanvasNoiseInjection.cpp, exact port in
+ *  assets/extensions/fpnoise/canvasnoise.js) so Gecko's Canvas/EfficientCanvasRandomization are switched OFF here.
+ *  Web Audio noise + fixed outputLatency (Gecko has none) = FpNoiseExt.kt; navigator.languages = primary
  *  language only = runtime locales (init). Not built (no Gecko hook): AudioWorklet input noise, form-control value
  *  hiding and localStorage blocking for tracker scripts, Apple Pay card hiding (no Apple Pay on Android). */
 const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
-    "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate,+CanvasRandomization," +
-    "+EfficientCanvasRandomization,+WebGLRandomization,+WebGLRendererConstant,+WebGLVendorConstant,+FontVisibilityBaseSystem,+FontVisibilityLangPack"
+    "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate," +
+    "-CanvasRandomization,-EfficientCanvasRandomization,+WebGLRendererConstant,+WebGLVendorConstant,+FontVisibilityBaseSystem,+FontVisibilityLangPack"
 val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
     "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
     "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid",

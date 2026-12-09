@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Canvas fingerprinting protection now uses Safari's exact formula instead of Firefox's own. Audio output latency is also reported the Safari way.
 - Fingerprinting protection now adds Safari's small random changes to web audio readings. Websites also see only your main language as in Safari.
 - Fingerprinting protection now hides the phone's graphics chip name from websites like Safari does.
 - New Settings > User Scripts page. Turn user scripts on or off and open the script manager. Find new scripts on Greasy Fork.

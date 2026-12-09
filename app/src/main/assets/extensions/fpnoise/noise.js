@@ -12,7 +12,61 @@
   const all = typeof S26_FP_ALL !== "undefined" && S26_FP_ALL;
   if (!all && !browser.extension.inIncognitoContext) return;
   const W = window.wrappedJSObject;
-  if (!W || !W.BaseAudioContext) return;
+  if (!W) return;
+
+  /* ---- Canvas: WebKit CanvasNoiseInjection (exact port in canvasnoise.js). WebKit noises the pixels a page reads back
+   * (toDataURL / toBlob / convertToBlob: CanvasBase::makeRenderingResultsAvailable; getImageData:
+   * postProcessPixelBufferResults on the returned buffer). WebGL readPixels is NOT noised in WebKit, so not here.
+   * Salt = per tab per registrable domain from background.js; the noise only starts once the salt has arrived (the
+   * request is sent at document_start, before page scripts normally read a canvas). ---- */
+  let salt = null;
+  const host = location.hostname, parts = host.split(".");
+  const two = parts.length > 2 && parts[parts.length - 1].length === 2 && /^(co|com|org|net|gov|ac|edu|ne|or|go)$/.test(parts[parts.length - 2]);
+  const domain = /^[0-9.:]+$/.test(host) ? host : parts.slice(two ? -3 : -2).join(".");
+  browser.runtime.sendMessage({ saltFor: domain }).then(r => { if (r && r.salt) salt = r.salt; }, () => {});
+  const noiseRGBA = (data, w, h) => {      // data = page Uint8ClampedArray (Xray): copy out, noise, copy back
+    const a = Uint8Array.from(data); S26CN.noise(a, w, h, salt[0], salt[1]); data.set(a);
+  };
+  const noisedCopy = canvas => {           // HTML/Offscreen canvas -> a fresh 2D canvas holding the noised pixels
+    const w = canvas.width, h = canvas.height;
+    if (!salt || !w || !h) return null;
+    const t = document.createElement("canvas"); t.width = w; t.height = h;
+    const g = t.getContext("2d"); g.drawImage(canvas, 0, 0);
+    const img = g.getImageData(0, 0, w, h); noiseRGBA(img.data, w, h); g.putImageData(img, 0, 0);
+    return t;
+  };
+  const HC = HTMLCanvasElement.prototype, toDataURL = HC.toDataURL, toBlob = HC.toBlob;
+  exportFunction(function () {
+    let c = null; try { c = noisedCopy(this); } catch (e) {}   // tainted (cross-origin) canvas: let the real call throw
+    return toDataURL.apply(c || this, arguments);
+  }, W.HTMLCanvasElement.prototype, { defineAs: "toDataURL" });
+  exportFunction(function () {
+    let c = null; try { c = noisedCopy(this); } catch (e) {}
+    return toBlob.apply(c || this, arguments);
+  }, W.HTMLCanvasElement.prototype, { defineAs: "toBlob" });
+  const getImageData = CanvasRenderingContext2D.prototype.getImageData;
+  exportFunction(function () {
+    const img = getImageData.apply(this, arguments);
+    if (salt) noiseRGBA(img.data, img.width, img.height);
+    return img;
+  }, W.CanvasRenderingContext2D.prototype, { defineAs: "getImageData" });
+  if (W.OffscreenCanvas && typeof OffscreenCanvas !== "undefined") {
+    const convertToBlob = OffscreenCanvas.prototype.convertToBlob;
+    exportFunction(function () {
+      let c = null; try { c = noisedCopy(this); } catch (e) {}
+      if (!c) return convertToBlob.apply(this, arguments);
+      const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d").drawImage(c, 0, 0);
+      return convertToBlob.apply(o, arguments);
+    }, W.OffscreenCanvas.prototype, { defineAs: "convertToBlob" });
+  }
+
+  /* ---- AudioContext.outputLatency: WebKit AudioContext.cpp:222-231 returns 0 when not playing, else 512/sampleRate ---- */
+  if (W.AudioContext) {
+    const d = Object.getOwnPropertyDescriptor(AudioContext.prototype, "outputLatency");
+    if (d && d.get) Object.defineProperty(W.AudioContext.prototype, "outputLatency", { configurable: true, enumerable: true,
+      get: exportFunction(function () { return this.state === "running" ? 512 / this.sampleRate : 0; }, window) });
+  }
+  if (!W.BaseAudioContext) return;
 
   function gauss(mean, sd) {       // Box-Muller, like std::normal_distribution<float>(mean, sd)
     let u = 0; while (u === 0) u = Math.random();
