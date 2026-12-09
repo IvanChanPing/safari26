@@ -153,7 +153,8 @@ private fun AddressContent(ui: Ui, tab: Tab?, private: Boolean, ink: Color) {
     val onPage = tab?.url != null
     Box(Modifier.fillMaxSize()) {
         if (!onPage) {
-            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+            // Start Page: magnifier + placeholder LEFT-aligned (iOS Bottom layout frame 1249)
+            Row(Modifier.align(Alignment.CenterStart).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Search, null, Modifier.size(19.dp), tint = if (private) Color(0xFFAEAEB2) else Ios.Placeholder)
                 Spacer(Modifier.width(6.dp))
                 Text("Search or enter website", style = TextStyle(fontSize = 17.sp, color = if (private) Color(0xFFAEAEB2) else Ios.Placeholder), maxLines = 1)
