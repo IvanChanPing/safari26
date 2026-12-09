@@ -37,6 +37,22 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Diag.start()
+        // highRefresh — opt in to the screen's fastest mode at the current resolution. Phone log 2026-12-09 showed the window
+        // at 60 Hz on a 120 Hz OnePlus 12 while scrolling; apps must ask (Android frame-rate guide: preferredDisplayModeId /
+        // preferredRefreshRate; Firefox for Android has the same 60 Hz report open, bug 1795138). The platform may still say no
+        // (battery saver, heat) — the DBG/jank line reports the live rate so the result is visible.
+        try {
+            @Suppress("DEPRECATION") val d = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+            if (d != null) {
+                val cur = d.mode
+                val best = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                    .maxByOrNull { it.refreshRate }
+                if (best != null) window.attributes = window.attributes.also {
+                    it.preferredDisplayModeId = best.modeId; it.preferredRefreshRate = best.refreshRate
+                }
+                Diag.log("DBG/jank modes=${d.supportedModes.joinToString { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate.toInt()}" }} asked=${best?.refreshRate?.toInt()}")
+            }
+        } catch (e: Exception) { Diag.log("DBG/jank highRefresh failed: $e") }
         browser = Browser(this).apply {
             onLinkLongPress = { tab, el ->
                 val isImage = el.linkUri == null
