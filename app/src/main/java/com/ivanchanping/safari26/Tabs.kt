@@ -341,6 +341,8 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
     val scope = rememberCoroutineScope()
     val ease = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
     val lifted = menu || moveMenu
+    // closeCard — closing the LAST tab of a named group leaves the overview onto the group's new Start Page (iOS seq 962-963)
+    val closeCard: () -> Unit = { if (b.closeTab(t)) ui?.overview = false }
     LaunchedEffect(lifted) { onLift(lifted) }
     DisposableEffect(Unit) { onDispose { onLift(false) } }   // card closed from its own menu -> un-dim the rest
     val liftScale by animateFloatAsState(if (lifted) 1.06f else 1f, tween(220, easing = ease), label = "lift")
@@ -354,7 +356,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
             if (selected == null) detectHorizontalDragGestures(
                 onDragEnd = {
                     scope.launch {
-                        if (swipeX.value < -size.width * 0.35f) { swipeX.animateTo(-size.width * 1.3f, tween(200, easing = ease)); b.closeTab(t) }
+                        if (swipeX.value < -size.width * 0.35f) { swipeX.animateTo(-size.width * 1.3f, tween(200, easing = ease)); closeCard() }
                         else swipeX.animateTo(0f, tween(220, easing = ease))
                     }
                 },
@@ -380,7 +382,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                         TabMenuRow("Duplicate Tab", Icons.Outlined.LibraryAdd) { menu = false; b.newTab(t.groupId, t.url); ui.overview = false }
                         TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; onSelectTabs() }
                         if (!t.private) TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight) { moveMenu = true }
-                        TabMenuRow("Close Tab", Icons.Filled.Close, color = Ios.Red) { menu = false; b.closeTab(t) }
+                        TabMenuRow("Close Tab", Icons.Filled.Close, color = Ios.Red) { menu = false; closeCard() }
                         Spacer(Modifier.height(10.dp))
                     }
                     if (moveMenu) GlassPanel(Modifier.padding(top = 105.dp).width(250.dp).alertPop(), radius = 34.dp) {
@@ -410,7 +412,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                 }
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LetterIcon(t.url ?: "", 44.dp, 10.dp) }
             }
-            if (!lifted) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color(0x33000000)).clickable { b.closeTab(t) },
+            if (!lifted) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color(0x33000000)).clickable { closeCard() },
                 contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, "Close Tab", Modifier.size(15.dp), tint = Color.White) }
             // selectCheck — Select Tabs mode: blue filled check circle (selected) or empty ring, top-left
             if (selected != null) Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(26.dp).clip(CircleShape)

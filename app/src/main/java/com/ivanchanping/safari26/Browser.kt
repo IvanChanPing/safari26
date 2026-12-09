@@ -210,7 +210,10 @@ class Browser(val ctx: Context) {
         onCurrentChanged?.invoke()
     }
 
-    fun closeTab(t: Tab) {
+    /** Returns true when the closed tab was the last one in a named Tab Group and a fresh Start Page took its place
+     *  (iOS 26.5 sim seq 962-963: the overview then closes straight onto that group's Start Page). */
+    fun closeTab(t: Tab): Boolean {
+        var refilled = false
         if (!t.private && t.url != null) {
             recentlyClosed.add(0, Bookmark(System.nanoTime(), t.title.ifBlank { t.host }, t.url!!, ""))
             while (recentlyClosed.size > 10) recentlyClosed.removeAt(recentlyClosed.lastIndex)
@@ -222,9 +225,11 @@ class Browser(val ctx: Context) {
         if (wasCurrent) {
             val rest = tabsIn(t.groupId)
             if (rest.isNotEmpty()) select(rest.maxBy { it.lastUsed })
-            else if (t.groupId != SPACE_PRIVATE) newTab(t.groupId, null) else { currentId.remove(SPACE_PRIVATE); onCurrentChanged?.invoke() }
+            else if (t.groupId != SPACE_PRIVATE) { newTab(t.groupId, null); refilled = groupName(t.groupId) != null }
+            else { currentId.remove(SPACE_PRIVATE); onCurrentChanged?.invoke() }
         }
         save()
+        return refilled
     }
 
     /** Swipe on the address bar: +1 = next tab, -1 = previous tab, within the current space. */

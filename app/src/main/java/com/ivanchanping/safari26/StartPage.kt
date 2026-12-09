@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -117,11 +118,12 @@ fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomiz
                     Text("Clear All", style = TextStyle(fontSize = 17.sp, color = SafariColors.Blue), modifier = Modifier.clickable { b.recentlyClosed.clear(); b.save() })
                 }
                 Spacer(Modifier.height(10.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(card)) {
+                // iOS 26.5 (sim shot 0966): every closed tab is its OWN white rounded row (~47 pt tall, 9 pt gaps), title only, no icon
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     b.recentlyClosed.take(5).forEach { r ->
-                        Row(Modifier.fillMaxWidth().height(48.dp).clickable { onOpen(r.url) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            LetterIcon(r.url, 24.dp, 5.dp); Spacer(Modifier.width(12.dp))
-                            Text(r.title, style = TextStyle(fontSize = 17.sp, color = ink), maxLines = 1)
+                        Row(Modifier.fillMaxWidth().height(47.dp).clip(RoundedCornerShape(24.dp)).background(card).clickable { onOpen(r.url) }
+                            .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(r.title, style = TextStyle(fontSize = 17.sp, color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

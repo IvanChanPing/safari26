@@ -9,6 +9,8 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Closing the last tab in a tab group from the all-tabs page now goes straight to that group's new Start Page, like on iPhone, instead of leaving you on the all-tabs page with an empty Start Page card.
+- Recently Closed Tabs on the Start Page now look like iPhone: each closed tab is its own white rounded row showing just the title, with small gaps between rows.
 - Opening and closing the all-tabs page no longer fades: the page itself shrinks into its card (and grows back) with no see-through double image, and the snapshot is taken fresh first so it shows the page you were just on.
 - The tab group pill at the top of a page ("Test ›") now has the iPhone size and look: a bigger near-white capsule with 17-point name and grey arrow, placed like on iPhone, and it no longer shows over the Start Page.
 - New "Safari Settings" row in the ••• menu opens a Safari settings page laid out like the iPhone one; picking a Search Engine (Google, Yahoo, Bing, DuckDuckGo, Ecosia) changes where address-bar searches go, the Private Browsing lock switch works, and Clear History and Website Data really clears them. Other switches on that page are saved but do not change anything yet.
