@@ -151,6 +151,9 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                 val hits = if (!b.prefs.getBoolean("set:safariSuggest", true) || qt.length < 2) emptyList() else
                     (b.bookmarks.map { it.title to it.url } + b.history.filter { it.profile == b.profile }.map { it.title to it.url })
                         .filter { (t, u) -> t.contains(qt, true) || u.contains(qt, true) }.distinctBy { it.second }.take(4)
+                // preloadTopHit — Settings > Search > Preload Top Hit: warm the connection to the top match while typing
+                // (Firefox browser.urlbar.speculativeConnect model, bug 1348275); never in Private Browsing
+                if (hits.isNotEmpty() && !private) b.preconnectTopHit(hits.first().second)
                 if (hits.isNotEmpty()) {
                     item { Text("Bookmarks and History", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 4.dp)) }
                     hits.forEach { (t, u) -> item { SearchLinkRow(Icons.Filled.Public, t.ifBlank { u }, u, private) { go(u) } } }

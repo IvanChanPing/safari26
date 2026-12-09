@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Preload Top Hit: while you type, the browser starts connecting to the best history or bookmark match so it opens faster (not in Private Browsing).
 - Automatically Save Offline: pages you add to the Reading List are kept on the phone, and open from there when you have no connection.
 - Settings > Advanced now explains that Ad Measurement and Apple Pay are Apple services this browser doesn’t have, so nothing is shared either way.
 - Landscape Tab Bar: turn the phone sideways to see a row of your tabs above the page; tap one to switch or + for a new tab.

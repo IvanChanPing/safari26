@@ -845,6 +845,15 @@ class Browser(val ctx: Context) {
             }
         }, { e -> Diag.log("offline saveAsPdf failed ${bm.id}: $e") })
     }
+    /** Preload Top Hit: GeckoWebExecutor.speculativeConnect (DNS + TLS warm-up) to the top typed match, once per host. */
+    private var preconnected = ""
+    fun preconnectTopHit(url: String) {
+        if (!prefs.getBoolean("set:preloadTopHit", true)) return
+        val h = hostOf(url); if (h.isEmpty() || h == preconnected) return
+        preconnected = h
+        runCatching { org.mozilla.geckoview.GeckoWebExecutor(runtime).speculativeConnect(url) }
+            .onSuccess { Diag.log("preconnect $h") }.onFailure { Diag.log("preconnect failed $h: $it") }
+    }
     /** True when Android reports a validated internet connection. */
     fun isOnline(): Boolean {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
