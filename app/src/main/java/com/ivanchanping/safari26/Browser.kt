@@ -189,10 +189,17 @@ fun startupNetPrefs(ctx: Context): String {
 }
 const val HIDE_IP_TOR = "Through Tor"
 
-/** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings). */
+/** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings).
+ *  Safari parity (WebKit source + iOS 27.2.1 WebCore audit, tmp/safari-fp-re/codex/answer.md, 2026-12-09):
+ *  screen/avail = frame size, outer = inner, screenX/Y 0 -> Screen*/Window* targets; protected CPU count fixed (Gecko
+ *  NavigatorHWConcurrency = 4; everyone else Safari buckets <8 cores -> 4 else 8 = Gecko NavigatorHWConcurrencyTiered,
+ *  RuntimeService::ClampedHardwareConcurrency, on by default); no speech voices; audio latency fixed; canvas noise;
+ *  unmasked WebGL renderer/vendor fixed ("Apple GPU"/"Apple Inc." in Safari) -> WebGLRendererConstant/VendorConstant
+ *  ("Mozilla", ClientWebGLContext.cpp). Not matched yet: Safari's multiplicative Web Audio noise (Gecko has none) and
+ *  navigator.languages = primary language only. */
 const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
     "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate,+CanvasRandomization," +
-    "+EfficientCanvasRandomization,+WebGLRandomization,+FontVisibilityBaseSystem,+FontVisibilityLangPack"
+    "+EfficientCanvasRandomization,+WebGLRandomization,+WebGLRendererConstant,+WebGLVendorConstant,+FontVisibilityBaseSystem,+FontVisibilityLangPack"
 val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
     "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
     "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid",

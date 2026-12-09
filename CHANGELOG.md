@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Fingerprinting protection now also hides the phone's graphics chip name from websites, like Safari.
 - New Settings > User Scripts page: turn user scripts on or off, open the script manager, and find scripts on Greasy Fork.
 - The LibreWolf settings (no link prefetching, shorter referrer for other sites) are now an opt-in switch, Extra Hardening (LibreWolf).
 - Force Enable Zoom moved to Settings > Page Zoom.
