@@ -19,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -42,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -54,7 +52,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
-import kotlin.math.abs
 
 /**
  * BrowserScreen.kt — the main Safari screen (everything the user sees outside the full-screen sheets).
@@ -106,7 +103,6 @@ class Ui {
     var fullscreen by mutableStateOf(false)            // a page (video) asked for full screen: hide all bars
     var backHistory by mutableStateOf(false)          // long-press Back: back-history popover over the bar
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
-    var switchDir = 0                                 // +1/-1 while a tab-switch swipe is animating the page in
     fun anyOpen() = pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
         addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize || settings
     fun closeTop(): Boolean {
@@ -154,13 +150,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // pageHost — parent that owns the Top layout's top gap (TopGapHost.kt); topGapPx = how much of it shows right now
     var topGapPx by remember { mutableIntStateOf(0) }
     val pageHost = remember { TopGapHost(ctx, pageView).apply { onGap = { topGapPx = it } } }
-    val slide = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val widthPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
-    LaunchedEffect(tab?.id) {
-        val d = ui.switchDir; ui.switchDir = 0
-        if (d != 0) { slide.snapTo(d * widthPx); slide.animateTo(0f, tween(Dur.TAB, easing = IosEase)) }
-    }
     LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
     // DBG/jank — scrolling-jank probe (user 2026-12-09 "Scrolin jank"): counts late UI frames while the page scrolls and
     // auto-uploads one line per scroll burst via Diag, so the cause is measured, not guessed. Remove once fixed.
@@ -204,6 +195,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     LaunchedEffect(ui.toast) { if (ui.toast != null) { delay(2200); ui.toast = null } }
 
     fun capture(t: Tab?) { if (t != null && t.url != null && pageView.session != null) pageView.capturePixels().accept({ bmp -> b.setThumb(t, bmp) }, { }) }
+    // tabSwipe — one controller for the sideways drag on every layout's address bar (Layouts.kt TabSwipe, Firefox port):
+    // drives the page offset below and the next/previous tab preview; snapshot of the page taken as the drag starts
+    val swipeScope = rememberCoroutineScope()
+    val swipe = remember { TabSwipe(b, swipeScope, ctx) { capture(b.currentTab) } }
+    swipe.widthPx = widthPx; swipe.gapPx = with(LocalDensity.current) { 48.dp.toPx() }
     // openOverview — take a FRESH page snapshot first, then open: the overview has no fade (user 2026-12-09 "No fad plz"),
     // so the snapshot zooming into its card must be the current page, not an old one. Never waits more than 250 ms.
     fun openOverview() {
@@ -262,7 +258,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             factory = { pageHost },
             modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding())
                 .padding(top = if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // Top layout offset = topPageSlide translationY; TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
-                .graphicsLayer { translationX = slide.value; alpha = fade.value }
+                .graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
         )
         // 1a. topFade — Top layout: soft page-coloured fade over the status bar + upper pill area once content runs under
         //     the pill (iOS 1195: text scrolling under the status bar fades out instead of showing a hard band)
@@ -274,9 +270,29 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // 2. Start Page for an empty tab
         if (tab == null || tab.url == null) {
             if (tab == null && private) PrivateEmpty(b, ui) else
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = swipe.x.value }) {   // moves with a bar swipe like the page
             StartPage(b, private, onOpen = { url -> b.currentTab?.let { t -> b.load(t, url) } }, onCustomize = { ui.customize = true },
                 onLongPress = { bm -> b.currentTab?.let { t -> ui.link = LinkSpec(t, bm.url, bm.title, false, bm) } },
                 topInset = topOff)   // iOS shows no group pill over the Start Page (shot 0861): page starts under the status bar
+            }
+        }
+        // 2a. tabSwipePreview — full-page picture of the tab a bar swipe is heading to: its last snapshot (Tab.thumb, white
+        //     if none yet) or the Start Page, riding one screen width + 48 dp beside the page; after the switch it sits over
+        //     the new page and fades out (Firefox TabPreview). Same box as the page view so the snapshot lines up.
+        val swipeTo = swipe.target
+        if (swipeTo != null) {
+            Box(Modifier.fillMaxSize().then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding())
+                .padding(top = if (groupName != null && !ui.fullscreen && swipeTo.url != null) 68.dp else 0.dp)
+                .graphicsLayer {
+                    translationX = if (swipe.committed) 0f else swipe.x.value + swipe.dir * (swipe.widthPx + swipe.gapPx)
+                    alpha = swipe.previewAlpha.value
+                }
+                .background(if (swipeTo.url == null) (if (private) Color(0xFF1C1C1E) else Ios.PageBg) else Color.White)) {
+                val thumb = swipeTo.thumb
+                if (swipeTo.url == null) StartPage(b, private, onOpen = {}, onCustomize = {}, onLongPress = {}, topInset = topOff)
+                else if (thumb != null) androidx.compose.foundation.Image(thumb, null, Modifier.fillMaxWidth(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, alignment = Alignment.TopCenter)
+            }
         }
         // 3. tabGroupPill — near-white capsule "Test ›" top-left over a LOADED page in a named group (iOS TabGroupBanner,
         //    shots 0185/0247 measured at 3 px/pt: capsule x16 y72..120 (10 pt under the status bar), 77x47 pt, fill #FCFCFC,
@@ -313,18 +329,17 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // bottomBar — ONE pill: scrolling down shrinks the address capsule itself into the small centred domain pill
                 // (side buttons fade away); scroll up / tap grows the same pill back (iOS capture 0686-0690; user 2026-12-09
                 // "it should all be the same pill").
-                val onSwitch: (Int) -> Unit = { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
                 when {
                     // Top typing: the field is at the top (TopAddressPill -> TopSearchField), nothing at the bottom (iOS 1188)
                     layout == "Top" && ui.search -> {}
                     // typing in Compact/Bottom: the Compact field above the keyboard (iOS 1168: Bottom uses the same field)
                     layout == "Compact" || ui.search ->
-                        BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onSwitch = onSwitch, onOverview = { openOverview() })
-                    layout == "Bottom" -> BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onSwitch, onOverview = { openOverview() })
+                        BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), swipe = swipe, onOverview = { openOverview() })
+                    layout == "Bottom" -> BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), swipe, onOverview = { openOverview() })
                     else -> TopToolbar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onOverview = { openOverview() })
                 }
             }
-            if (topPill) TopAddressPill(b, ui, tab, private, Modifier.align(Alignment.TopCenter)) { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
+            if (topPill) TopAddressPill(b, ui, tab, private, Modifier.align(Alignment.TopCenter), swipe)
         }
         }
         if (!ui.overview) bars()
@@ -373,7 +388,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
 
 /** bottomBar — the three floating controls along the bottom (see file header). */
 @Composable
-private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onSwitch: (Int) -> Unit, onOverview: () -> Unit) {
+private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     val ink = if (private) Color.White else Color.Black
@@ -443,13 +458,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             Box(
                 Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
                     .clip(CircleShape).background(sideFill)
-                    .pointerInput(tab?.id) {
-                        var dx = 0f; var dy = 0f
-                        detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
-                            if (abs(dx) > abs(dy) && abs(dx) > px) onSwitch(if (dx < 0) 1 else -1)
-                            else if (-dy > px * 0.7f) onOverview()
-                        }) { change, d -> change.consume(); dx += d.x; dy += d.y }
-                    }
+                    .then(if (ui.search) Modifier else Modifier.barGestures(tab?.id, px, swipe, onOverview))   // no tab swipe while typing (Firefox: not with the keyboard up)
                     .clickable(enabled = !ui.search) { if (m > 0.5f) ui.barsMin = false else ui.search = true }
             ) {
                 if (ui.search) {

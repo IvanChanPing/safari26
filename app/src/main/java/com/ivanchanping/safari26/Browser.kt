@@ -328,6 +328,11 @@ class Browser(val ctx: Context) {
         val i = list.indexOf(cur) + dir
         if (i in list.indices) select(list[i])
     }
+    /** Tab a bar swipe in [dir] would switch to (same rule as switchBy), or null at the end of the list. */
+    fun neighbour(dir: Int): Tab? {
+        val list = tabsIn(space); val cur = currentTab ?: return null
+        return list.getOrNull(list.indexOf(cur) + dir)
+    }
 
     fun moveToGroup(t: Tab, groupId: String) { t.groupId = groupId; select(t); save() }
 

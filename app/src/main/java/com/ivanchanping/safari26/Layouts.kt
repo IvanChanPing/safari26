@@ -58,6 +58,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,13 +141,76 @@ class SmoothCornerShape(private val radius: androidx.compose.ui.unit.Dp, private
 /** Height the Top layout's address pill takes under the status bar (6 pt gap + 44 pt pill + 6 pt gap). */
 val TOP_BAR_SPACE = 56.dp
 
-/** barGestures — same swipes as the Compact address pill: sideways = previous/next tab, up = tab overview. */
-private fun Modifier.barGestures(key: Any?, px: Float, onSwitch: (Int) -> Unit, onOverview: (() -> Unit)?) = pointerInput(key) {
-    var dx = 0f; var dy = 0f
-    detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
-        if (abs(dx) > abs(dy) && abs(dx) > px) onSwitch(if (dx < 0) 1 else -1)
-        else if (onOverview != null && -dy > px * 0.7f) onOverview()
-    }) { change, d -> change.consume(); dx += d.x; dy += d.y }
+/** TabSwipe — sideways drag on the address bar: the page follows the finger and the next/previous tab slides in beside
+ *  it. Port of Firefox's ToolbarHorizontalGesturesHandler (mozilla-firefox/firefox main, fenix/components/toolbar/
+ *  gestures, read 2026-12-09): the preview sits one screen width + 48 dp (browser_fragment_gesture_preview_offset) away;
+ *  the first move fixes the direction; with no tab that way the page moves at most 20%; letting go with >=25% of the
+ *  preview showing, or a fling that way, finishes in 250 ms LinearOutSlowIn, otherwise it goes back in 200 ms (150 ms
+ *  after a fling the other way); after the switch the preview fades out over the new page. Logs DBG/swipe via Diag. */
+class TabSwipe(private val b: Browser, private val scope: kotlinx.coroutines.CoroutineScope, ctx: android.content.Context,
+               private val onStart: () -> Unit) {
+    val x = androidx.compose.animation.core.Animatable(0f)            // page offset, px
+    val previewAlpha = androidx.compose.animation.core.Animatable(1f)
+    var dir by mutableIntStateOf(0)                                   // +1 next (finger right-to-left), -1 previous
+    var target by mutableStateOf<Tab?>(null)
+    var committed by mutableStateOf(false)                            // switched: the preview now sits at 0 and fades
+    var widthPx = 1f; var gapPx = 0f
+    val minFling = android.view.ViewConfiguration.get(ctx).scaledMinimumFlingVelocity.toFloat()
+    private var busy = false
+
+    fun begin(d: Int): Boolean {
+        if (busy) return false
+        busy = true; dir = d; target = b.neighbour(d); committed = false; onStart()
+        scope.launch { previewAlpha.snapTo(1f); x.snapTo(0f) }
+        return true
+    }
+    fun drag(total: Float) {
+        val lim = if (target != null) widthPx + gapPx else widthPx * 0.20f
+        val v = if (dir > 0) total.coerceIn(-lim, 0f) else total.coerceIn(0f, lim)
+        scope.launch { x.snapTo(v) }
+    }
+    fun end(vx: Float) {
+        if (dir == 0) return
+        val d = dir; val t = target
+        val shown = abs(x.value) - gapPx                                // visible width of the preview
+        val sameWay = if (d > 0) vx <= 0f else vx >= 0f
+        val reverse = abs(vx) >= minFling && !sameWay
+        val done = t != null && !reverse && (shown / widthPx >= 0.25f || abs(vx) >= minFling)
+        Diag.log("DBG/swipe end dir=$d x=${x.value.toInt()} w=${widthPx.toInt()} vx=${vx.toInt()} minFling=${minFling.toInt()} done=$done to=${t?.host}")
+        scope.launch {
+            if (done && t != null) {
+                x.animateTo(-d * (widthPx + gapPx), androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                val paints = b.firstComposites
+                committed = true; b.switchBy(d); x.snapTo(0f)
+                var n = 0
+                if (t.url != null) while (b.firstComposites == paints && n++ < 15) kotlinx.coroutines.delay(20)
+                Diag.log("DBG/swipe switched to=${t.host} paintWait=${n * 20}ms painted=${b.firstComposites != paints}")
+                previewAlpha.animateTo(0f, androidx.compose.animation.core.tween(200))
+            } else {
+                x.animateTo(0f, androidx.compose.animation.core.tween(if (reverse) 150 else 200, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+            }
+            dir = 0; target = null; committed = false; busy = false
+        }
+    }
+}
+
+/** barGestures — same swipes on every address bar: sideways = TabSwipe (page follows the finger), up = tab overview. */
+internal fun Modifier.barGestures(key: Any?, px: Float, swipe: TabSwipe, onOverview: (() -> Unit)?) = pointerInput(key) {
+    var dx = 0f; var dy = 0f; var axis = 0                            // 0 undecided, 1 sideways (tab swipe), 2 other
+    val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+    detectDragGestures(
+        onDragStart = { dx = 0f; dy = 0f; axis = 0; vt.resetTracking() },
+        onDragEnd = {
+            if (axis == 1) swipe.end(vt.calculateVelocity().x)
+            else if (axis == 2 && onOverview != null && -dy > px * 0.7f) onOverview()
+        },
+        onDragCancel = { if (axis == 1) swipe.end(0f) }
+    ) { change, d ->
+        change.consume(); dx += d.x; dy += d.y
+        vt.addPosition(change.uptimeMillis, change.position)
+        if (axis == 0) axis = if (abs(dx) > abs(dy)) (if (swipe.begin(if (dx < 0) 1 else -1)) 1 else 3) else 2
+        if (axis == 1) swipe.drag(dx)
+    }
 }
 
 /** addressContent — inside of the Bottom/Top address capsule: page menu | centred domain | reload, or the
@@ -201,7 +268,7 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
  *  "en.wikipedia.org" pill at the bottom, same as Compact's): the panel glass and toolbar fade and fold away while the
  *  address capsule narrows to the domain's width and 34 pt height, its contents cross-fading to the small domain. */
 @Composable
-internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onSwitch: (Int) -> Unit, onOverview: () -> Unit) {
+internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val ink = if (private) Color.White else Color.Black
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
@@ -226,7 +293,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
             Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
-                .barGestures(tab?.id, px, onSwitch, onOverview).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
+                .barGestures(tab?.id, px, swipe, onOverview).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
                 if (m > 0f) Text(tab?.host ?: "", style = miniStyle.copy(color = ink), maxLines = 1,
                     modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
@@ -266,7 +333,7 @@ private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modif
 /** topAddressPill — the "Top" layout's address pill under the status bar; shrinks to the small domain on scroll and
  *  turns into the top search field (TopSearchField) while typing. */
 @Composable
-internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onSwitch: (Int) -> Unit) {
+internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe) {
     if (ui.search) { TopSearchField(b, ui, private, modifier); return }
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val ink = if (private) Color.White else Color.Black
@@ -281,7 +348,7 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
         Box(Modifier.align(Alignment.TopCenter).width(lerp(fullW, miniW.coerceAtMost(fullW), m)).height(lerp(44.dp, 30.dp, m))
             .shadow(lerp(12.dp, 6.dp, m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).background(fill)
-            .barGestures(tab?.id, px, onSwitch, null).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
+            .barGestures(tab?.id, px, swipe, null).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
             if (m > 0f) Text(tab?.host ?: "", style = miniStyle, maxLines = 1,
                 modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
