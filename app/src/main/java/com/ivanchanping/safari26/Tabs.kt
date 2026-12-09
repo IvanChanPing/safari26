@@ -175,7 +175,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                         hideForFly = t === b.currentTab && t.thumb != null && flying,
                         onSelectTabs = { selecting = true; selected.add(t.id) },
                         dimmed = liftedId != null && liftedId != t.id,
-                        modifier = Modifier.zIndex(if (liftedId == t.id) 1f else 0f),
+                        // cardReflow — iOS run 48252101113 t≈439.1: a closed card is gone at once and the rest slide into the
+                        // freed slot in ~0.2 s (tween, no physics: animateItem's defaults are bounce specs, so all three are set).
+                        modifier = Modifier.animateItem(fadeInSpec = tween(220, easing = IosEase), placementSpec = tween(220, easing = IosEase), fadeOutSpec = null)
+                            .zIndex(if (liftedId == t.id) 1f else 0f),
                         onLift = { up -> if (up) liftedId = t.id else if (liftedId == t.id) liftedId = null }) {
                         if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else closeOverview { b.select(t) }
                     }
