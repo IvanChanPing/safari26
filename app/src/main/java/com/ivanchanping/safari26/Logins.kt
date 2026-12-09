@@ -103,7 +103,7 @@ class Logins(ctx: Context) : Autocomplete.StorageDelegate {
     val cardsOn get() = app.getBoolean("set:autofillCards", true)
     /** For Settings lists: guid to (title, subtitle). */
     fun savedAddresses() = objs("addr").map { o -> o.optString("guid") to (listOf(o.optString("name"), listOf(o.optString("givenName"), o.optString("familyName")).filter { it.isNotBlank() }.joinToString(" "))
-        .firstOrNull { it.isNotBlank() } ?: o.optString("streetAddress").ifBlank { "Address" }) to listOf(o.optString("streetAddress"), o.optString("addressLevel2")).filter { it.isNotBlank() }.joinToString(", ")) }
+        .firstOrNull { it.isNotBlank() } ?: o.optString("streetAddress").ifBlank { "Address" }) to listOf(o.optString("streetAddress"), o.optString("addressLevel2")).filter { it.isNotBlank() }.joinToString(", ") }
     fun savedCards() = objs("cards").map { o -> o.optString("guid") to ("•••• " + o.optString("number").takeLast(4)) to
         (listOf(o.optString("name"), o.optString("month").padStart(2, '0') + "/" + o.optString("year").takeLast(2)).filter { it.isNotBlank() }.joinToString("  ")) }
 
