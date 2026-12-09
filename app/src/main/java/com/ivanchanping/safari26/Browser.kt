@@ -75,7 +75,9 @@ object Gecko {
             // Android Gecko default = accent at alpha 78. Prefs reach Gecko via the runtime config YAML (GeckoRuntime reads an
             // explicit configFilePath on every build type; DebugConfig "prefs" map is merged into the runtime prefs).
             val cfg = java.io.File(ctx.filesDir, "geckoview-config.yaml")
-            runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n") }
+            // always_tilt: start selection handle = ".left", end = ".right", so the iOS handle CSS patched into omni.ja
+            // (app/build.gradle.kts iosSelectionHandles) can put the dot above the start and below the end.
+            runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n  layout.accessiblecaret.always_tilt: true\n") }
             val settings = GeckoRuntimeSettings.Builder()
                 .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)

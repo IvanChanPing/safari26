@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Text selection handles now look like Safari's: a thin blue line with a dot above the start and below the end, instead of Android-style drops.
 - Swiping the address bar sideways now moves the page with your finger and slides the next or previous tab in beside it, like Firefox. Let go early and it slides back.
 - Fixed a typo in the AutoFill code that stopped the last four builds from compiling.
 - Menus: submenus (Arrange Tabs By, Move Tab, Sort By) now use Android's built-in shared-element morph: the row you tap grows into the submenu and the submenu shrinks back into that same row.

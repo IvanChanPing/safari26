@@ -61,6 +61,68 @@ android {
     }
 }
 
+// iosSelectionHandles — iOS text-selection handles (a thin blue line over the selected line, round dot ABOVE the start
+// handle and BELOW the end handle) instead of Gecko's raindrops. GeckoView draws its handles (AccessibleCaret) from
+// chrome/toolkit/res/accessiblecaret.css inside the GeckoView AAR's assets/omni.ja and has no API to restyle them, so
+// after merging assets we append overrides to that stylesheet. Runtime pref layout.accessiblecaret.always_tilt=true
+// (Browser.kt YAML) makes the start handle ".left" and the end ".right" (AccessibleCaretManager::UpdateCaretsForAlwaysTilt).
+// Caret x sits 18.5/34 = 54.41% across the caret host (AccessibleCaret.h CaretElementPosition = top-centre of the caret
+// rect, width pref 34, margin-left pref -18.5); everything is in % of the host so page zoom keeps the sizes.
+// #image (below the text) keeps its touch area, only its picture is removed. Text-field cursor (.normal) is unchanged.
+val iosCaretCss = """
+
+/* safari26-ios-handles */
+:host(.left) > #image, :host(.right) > #image { background-image: none; }
+:host(.left) > #text-overlay, :host(.right) > #text-overlay {
+  position: relative; margin-left: 0; padding-left: 0; padding-right: 0;
+}
+:host(.left) > #text-overlay::before, :host(.right) > #text-overlay::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 51.47%; width: 5.88%; background: #0088FE;
+}
+:host(.left) > #text-overlay::after, :host(.right) > #text-overlay::after {
+  content: ""; position: absolute; left: 39.71%; width: 29.41%; aspect-ratio: 1; border-radius: 50%; background: #0088FE;
+}
+:host(.left) > #text-overlay::after { bottom: 100%; }
+:host(.right) > #text-overlay::after { top: 100%; }
+"""
+
+fun patchCaretCss(omni: File) {
+    val cssPath = "chrome/toolkit/res/accessiblecaret.css"
+    val tmp = File(omni.path + ".tmp")
+    var state = "missing"
+    java.util.zip.ZipFile(omni).use { zin ->
+        java.util.zip.ZipOutputStream(tmp.outputStream()).use { zout ->
+            for (e in zin.entries()) {
+                var bytes = zin.getInputStream(e).readBytes()
+                if (e.name == cssPath) {
+                    val css = String(bytes, Charsets.UTF_8)
+                    state = if (css.contains("safari26-ios-handles")) "already" else "patched"
+                    if (state == "patched") bytes = (css + iosCaretCss).toByteArray(Charsets.UTF_8)
+                }
+                val out = java.util.zip.ZipEntry(e.name).apply {
+                    time = e.time; method = e.method
+                    if (e.method == java.util.zip.ZipEntry.STORED) {
+                        size = bytes.size.toLong(); compressedSize = bytes.size.toLong()
+                        crc = java.util.zip.CRC32().apply { update(bytes) }.value
+                    }
+                }
+                zout.putNextEntry(out); zout.write(bytes); zout.closeEntry()
+            }
+        }
+    }
+    check(state != "missing") { "safari26: $cssPath not found in $omni" }
+    if (state == "patched") { check(omni.delete() && tmp.renameTo(omni)) { "safari26: could not replace $omni" } } else tmp.delete()
+    println("safari26: caret css $state in $omni")
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") && !it.name.contains("Shader") && !it.name.contains("Test") }.configureEach {
+    doLast {
+        val omnis = outputs.files.asFileTree.matching { include("**/omni.ja") }.files
+        check(omnis.isNotEmpty()) { "safari26: no omni.ja in $name outputs" }
+        omnis.forEach { patchCaretCss(it) }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
