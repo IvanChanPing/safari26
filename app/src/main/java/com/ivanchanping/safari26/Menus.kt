@@ -160,6 +160,9 @@ fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
                     ui.pageSheet = false; b.newTab(b.space, "https://webcompat.com/issues/new?url=" + java.net.URLEncoder.encode(tab.url ?: "", "UTF-8"))
                 }
                 MenuDivider()
+                // safariSettingsRow (page menu) — Bottom/Top tab layouts have no ••• button, so Settings is also here
+                MenuRow("Safari Settings", Icons.Outlined.Settings) { ui.pageSheet = false; ui.settings = true }
+                MenuDivider()
                 MenuRow("Connection Security Details", if (tab.secure?.isSecure == true) Icons.Outlined.Lock else Icons.Outlined.LockOpen) { ui.security = true }
             }
             SectionHeader("Tab Actions")

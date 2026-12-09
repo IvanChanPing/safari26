@@ -77,6 +77,63 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
+/** smoothCornerShape — rounded rectangle with Apple-style "continuous" (squircle) corners: the curve eases into the
+ *  straight edges instead of a plain circular arc. Geometry = the figma-squircle algorithm (smoothing 0.6, iOS-like):
+ *  each corner is cubic -> circular arc (drawn as one cubic) -> cubic, spanning p = (1+smoothing)*radius along each edge. */
+class SmoothCornerShape(private val radius: androidx.compose.ui.unit.Dp, private val smoothing: Float = 0.6f) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                               density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val w = size.width; val h = size.height
+        val maxP = minOf(w, h) / 2f
+        var r = minOf(with(density) { radius.toPx() }, maxP)
+        var s = smoothing
+        var p = (1 + s) * r
+        if (p > maxP) { s = (maxP / r - 1f).coerceIn(0f, s); p = (1 + s) * r }
+        val rad = { deg: Float -> Math.toRadians(deg.toDouble()) }
+        val arcMeasure = 90f * (1f - s)
+        val arcLen = (kotlin.math.sin(rad(arcMeasure / 2f)) * r * kotlin.math.sqrt(2.0)).toFloat()
+        val alpha = (90f - arcMeasure) / 2f
+        val p3p4 = (r * kotlin.math.tan(rad(alpha / 2f))).toFloat()
+        val beta = 45f * s
+        val c = (p3p4 * kotlin.math.cos(rad(beta))).toFloat()
+        val d = (c * kotlin.math.tan(rad(beta))).toFloat()
+        val b = (p - arcLen - c - d) / 3f
+        val a = 2f * b
+        // corner points in (t = back along the incoming edge, u = forward along the outgoing edge)
+        val p1 = floatArrayOf(p - a - b - c, d); val p2 = floatArrayOf(d, p - a - b - c)
+        // arc p1 -> p2 on the circle centred (r, r) as one cubic: k = 4/3 * tan(theta/4) * r
+        val k = (4.0 / 3.0 * kotlin.math.tan(rad(arcMeasure / 4f)) * r).toFloat()
+        fun tangent(px: Float, py: Float, toward: FloatArray): FloatArray {
+            val vx = px - r; val vy = py - r; val len = kotlin.math.hypot(vx, vy).coerceAtLeast(1e-3f)
+            var tx = -vy / len; var ty = vx / len
+            if (tx * (toward[0] - px) + ty * (toward[1] - py) < 0) { tx = -tx; ty = -ty }
+            return floatArrayOf(tx, ty)
+        }
+        val t1 = tangent(p1[0], p1[1], p2); val t2 = tangent(p2[0], p2[1], p1)
+        val seq = listOf(
+            floatArrayOf(p, 0f),
+            floatArrayOf(p - a, 0f), floatArrayOf(p - a - b, 0f), p1,
+            floatArrayOf(p1[0] + k * t1[0], p1[1] + k * t1[1]), floatArrayOf(p2[0] + k * t2[0], p2[1] + k * t2[1]), p2,
+            floatArrayOf(0f, p - a - b), floatArrayOf(0f, p - a), floatArrayOf(0f, p))
+        // corner C, incoming edge direction (din), outgoing edge direction (dout): point = C - t*din + u*dout
+        val corners = listOf(
+            floatArrayOf(w, 0f, 1f, 0f, 0f, 1f),    // top-right
+            floatArrayOf(w, h, 0f, 1f, -1f, 0f),    // bottom-right
+            floatArrayOf(0f, h, -1f, 0f, 0f, -1f),  // bottom-left
+            floatArrayOf(0f, 0f, 0f, -1f, 1f, 0f))  // top-left
+        val path = androidx.compose.ui.graphics.Path()
+        corners.forEachIndexed { i, cr ->
+            val pts = seq.map { (t, u) -> androidx.compose.ui.geometry.Offset(cr[0] - t * cr[2] + u * cr[4], cr[1] - t * cr[3] + u * cr[5]) }
+            if (i == 0) path.moveTo(pts[0].x, pts[0].y) else path.lineTo(pts[0].x, pts[0].y)
+            path.cubicTo(pts[1].x, pts[1].y, pts[2].x, pts[2].y, pts[3].x, pts[3].y)
+            path.cubicTo(pts[4].x, pts[4].y, pts[5].x, pts[5].y, pts[6].x, pts[6].y)
+            path.cubicTo(pts[7].x, pts[7].y, pts[8].x, pts[8].y, pts[9].x, pts[9].y)
+        }
+        path.close()
+        return androidx.compose.ui.graphics.Outline.Generic(path)
+    }
+}
+
 /** Height the Top layout's address pill takes under the status bar (6 pt gap + 44 pt pill + 6 pt gap). */
 val TOP_BAR_SPACE = 56.dp
 
@@ -132,7 +189,9 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
         Btn(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", tab?.canForward == true, 22) { tab?.session?.goForward() }
         Btn(Icons.Outlined.IosShare, "Share", onPage) { b.share(ctx, tab!!.title, tab.url!!) }
         Btn(Icons.AutoMirrored.Outlined.MenuBook, "Show Bookmarks", true) { ui.library = true }
-        Btn(Icons.Outlined.FilterNone, "Tabs", true) { onOverview() }
+        // Tabs: tap = tab overview; LONG-PRESS = the ••• menu (New Tab, New Private Tab, Safari Settings…), since the
+        // Bottom/Top layouts have no ••• button (user 2026-12-09: "in this mode there is no way to get to settings")
+        Btn(Icons.Outlined.FilterNone, "Tabs", true, onLong = { ui.moreMenu = true }) { onOverview() }
     }
 }
 
@@ -145,7 +204,8 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val ink = if (private) Color.White else Color.Black
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
-    val shape = RoundedCornerShape(40.dp)
+    // iOS panel corners are Apple "continuous" corners, ~45 pt (shot 1071 side by side with ours, 2026-12-09)
+    val shape = SmoothCornerShape(45.dp)
     // m: 0 = full panel, 1 = scrolled-down mini pill (same 150 ms as the Compact bar's collapse)
     val m by animateFloatAsState(if (ui.barsMin && tab?.url != null) 1f else 0f, tween(150, easing = IosEase), label = "panelMin")
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
