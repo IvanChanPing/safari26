@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material3.DropdownMenu
@@ -96,28 +98,43 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!searching) Box {
                     CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp) { menu = true }
-                    // overviewMoreMenu
-                    DropdownMenu(menu, { menu = false; arrange = false }) {
-                        DropdownMenuItem(text = { Text("Manage Tab Groups") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.List, null) }, onClick = { menu = false; ui.manageGroups = true })
-                        DropdownMenuItem(text = { Text("Select Tabs") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) }, onClick = { menu = false; selecting = true; selected.clear() })
-                        if (title != null) DropdownMenuItem(text = { Text("Rename Tab Group") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = {
-                            menu = false; val id = b.space
-                            ui.alert = AlertSpec("Rename Tab Group", null, initial = title) { b.renameGroup(id, it) }
-                        })
-                        DropdownMenuItem(text = { Text("Arrange Tabs By") }, leadingIcon = { Icon(Icons.Outlined.SwapVert, null) },
-                            trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }, onClick = { arrange = !arrange })
-                        if (arrange) {
-                            DropdownMenuItem(text = { Text("    Arrange Tabs By Title") }, onClick = { b.arrange(true); menu = false; arrange = false })
-                            DropdownMenuItem(text = { Text("    Arrange Tabs By Website") }, onClick = { b.arrange(false); menu = false; arrange = false })
-                        }
+                    // overviewMoreMenu — iOS captures 0251/0254/0259 + clip 3668: glass panel 250 pt wide at x8 y62 (covers the •••),
+                    // 42 pt rows (icon centred 43 pt in, title from 67 pt, 17 pt), 10 pt top inset, 21 pt hairline gap:
+                    // [Manage Tab Groups, Select Tabs] | [Rename Tab Group (named group only), Arrange Tabs By >, Copy N Links,
+                    // Add Bookmarks for N Tabs]. Arrange Tabs By opens a second panel on top (main menu greys out):
+                    // bold "Arrange Tabs By ⌄" header, hairline, "Arrange Tabs By Title" (⇅) / "Arrange Tabs By Website" (globe).
+                    if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 6.dp.roundToPx() }, 0),
+                        onDismissRequest = { menu = false; arrange = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
                         val urls = list.mapNotNull { it.url }
-                        DropdownMenuItem(text = { Text("Copy ${urls.size} Links") }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = {
-                            menu = false; b.copy(urls.joinToString("\n")); ui.toast = "Copied ${urls.size} links"
-                        })
-                        DropdownMenuItem(text = { Text("Add Bookmarks for ${urls.size} Tabs") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) }, onClick = {
-                            menu = false; val folder = title ?: "Tabs"; b.addFolder(folder)
-                            list.filter { it.url != null }.forEach { b.addBookmark(it.title, it.url!!, folder) }; ui.toast = "Added ${urls.size} bookmarks to “$folder”"
-                        })
+                        Box {
+                            GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = if (arrange) 0.5f else 1f }, radius = 34.dp) {
+                                Spacer(Modifier.height(10.dp))
+                                TabMenuRow("Manage Tab Groups", Icons.AutoMirrored.Outlined.List) { menu = false; ui.manageGroups = true }
+                                TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; selecting = true; selected.clear() }
+                                Box(Modifier.fillMaxWidth().height(21.dp), contentAlignment = Alignment.Center) {
+                                    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 27.dp, end = 22.dp), thickness = 0.5.dp, color = Ios.Separator)
+                                }
+                                if (title != null) TabMenuRow("Rename Tab Group", Icons.Outlined.Edit) {
+                                    menu = false; val id = b.space
+                                    ui.alert = AlertSpec("Rename Tab Group", null, initial = title) { b.renameGroup(id, it) }
+                                }
+                                TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight) { arrange = true }
+                                TabMenuRow("Copy ${urls.size} Links", Icons.Outlined.Link) { menu = false; b.copy(urls.joinToString("\n")); ui.toast = "Copied ${urls.size} links" }
+                                TabMenuRow("Add Bookmarks for ${urls.size} Tabs", Icons.AutoMirrored.Outlined.MenuBook) {
+                                    menu = false; val folder = title ?: "Tabs"; b.addFolder(folder)
+                                    list.filter { it.url != null }.forEach { b.addBookmark(it.title, it.url!!, folder) }; ui.toast = "Added ${urls.size} bookmarks to “$folder”"
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            // arrangeSubmenu — second glass panel stacked over the main one, starting over the Rename row
+                            if (arrange) GlassPanel(Modifier.padding(top = 141.dp).width(250.dp).alertPop(), radius = 34.dp) {
+                                TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.Filled.KeyboardArrowDown, bold = true) { arrange = false }
+                                androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
+                                TabMenuRow("Arrange Tabs By Title", Icons.Outlined.SwapVert) { b.arrange(true); menu = false; arrange = false }
+                                TabMenuRow("Arrange Tabs By Website", Icons.Outlined.Language) { b.arrange(false); menu = false; arrange = false }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -454,5 +471,16 @@ private fun PrivateEmptyBody() {
         Spacer(Modifier.height(6.dp))
         Text("Private Browsing adds additional privacy protections for all your private tabs. After you close a tab, Safari won’t remember the pages you visited, your search history, or your AutoFill information.",
             style = TextStyle(fontSize = 14.sp, color = Color(0xFF8E8E93), textAlign = TextAlign.Center))
+    }
+}
+
+/** tabMenuRow — one row of the tab-overview ••• menu (iOS: icon centred 43 pt in, title from 67 pt, 17 pt, ≥42 pt tall, wraps). */
+@Composable
+private fun TabMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
+                       bold: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(onClick = onClick).padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(22.dp)); Spacer(Modifier.width(21.dp))
+        Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal), modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+        if (trailing != null) Icon(trailing, null, Modifier.size(20.dp))
     }
 }

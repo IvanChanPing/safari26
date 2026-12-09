@@ -15,6 +15,7 @@
 - Search suggestions look like iPhone's now: white background while you type, bigger bold grey section titles, the letters you typed in black and the rest grey, and the fill-in arrow points down to the field inside a thin circle.
 - Bookmarks ••• menu: rows, ticks, icons and separators now sit exactly where iPhone puts them (bigger text, shorter rows, inset separators).
 - Long-press a bookmark in the Bookmarks list: live preview of the site plus iPhone's menu (Copy, Open in New Tab, Open in Tab Group, Edit, Delete) instead of the plain Android menu.
+- Tab screen ••• menu is now iPhone's glass menu (Manage Tab Groups, Select Tabs | Rename, Arrange Tabs By >, Copy Links, Add Bookmarks) over the ••• button; Arrange Tabs By opens a second panel on top with By Title / By Website.
 
 ## 0.8 — 2026-12-09
 - Tapping the address bar: the address pill itself becomes the search field — it widens, rides up with the keyboard, the whole address is selected, Back fades away and ••• turns into the X. No second bar any more.
