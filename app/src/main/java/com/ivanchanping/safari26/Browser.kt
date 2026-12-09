@@ -159,6 +159,10 @@ fun deAmp(url: String): String? {
 const val UBO_ID = "uBlock0@raymondhill.net"
 const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
 
+/** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings). */
+const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
+    "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate,+CanvasRandomization," +
+    "+EfficientCanvasRandomization,+WebGLRandomization"
 val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
     "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
     "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid",
@@ -243,6 +247,11 @@ class Browser(val ctx: Context) {
         val fp = prefs.getString("set:fpProtect", "Private Browsing")
         s.setFingerprintingProtection(fp == "All Browsing")
         s.setFingerprintingProtectionPrivateBrowsing(fp != "Off")
+        // safariFpTargets — where ATFP applies, protect the same APIs WebKit lists for Safari 26 (webkit.org blog 16993:
+        // screen dimensions, hardware concurrency, SpeechSynthesis voices, web audio readback, 2D canvas) plus the noise
+        // Safari adds to WebGL readback, as Gecko RFPTargets (RFPTargets.inc) added on top of Firefox's defaults.
+        // Apple Pay has no Gecko equivalent. Format: comma list of +Target (nsRFPService::CreateOverridesFromText).
+        s.setFingerprintingProtectionOverrides(SAFARI_FP_TARGETS)
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
         // Safari anti-tracking (user 2026-12-09 "safari anti tracking"), mapped to Gecko's own protections:

@@ -23,7 +23,8 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Always on: hides some details about your device from websites, and the known fingerprinting scripts are blocked
   (Safari 26 also blocks known fingerprinting scripts everywhere).
 - Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing (default) / All Browsing.
-  Where it applies, websites see randomised values for things like canvas drawing and screen size.
+  Where it applies it covers what Safari 26 protects: websites get fixed screen and window sizes and processor
+  count, no list of speech voices, and slightly randomised web audio, canvas and WebGL readings.
 - Link tracking protection: removes click-tracking codes from web addresses (fbclid, gclid, msclkid, ttclid, twclid,
   igshid, mc_eid, HubSpot, Marketo and more). It applies in Private Browsing, or everywhere with All Browsing.
 
