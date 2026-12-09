@@ -140,9 +140,11 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
         // no slide of its own); the round X fades in at the right as it widens.
         val morph = remember { Animatable(0f) }
         LaunchedEffect(Unit) { morph.animateTo(1f, tween(450, easing = IosEase)) }
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+        // starts exactly on the address pill (bar bottom padding 26dp, pill ≈ 79% of the field width) and rides up with the keyboard
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = androidx.compose.ui.unit.lerp(26.dp, 10.dp, morph.value)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.weight(1f).graphicsLayer { scaleX = 0.6f + 0.4f * morph.value }.height(48.dp).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Color.White).padding(start = 16.dp, end = 6.dp),
+            Row(Modifier.weight(1f).graphicsLayer { scaleX = 0.79f + 0.21f * morph.value }.height(48.dp).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Color.White).padding(start = 16.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(v, { v = it; touched = true }, singleLine = true,
                     textStyle = TextStyle(fontSize = 17.sp, color = if (private) Color.White else Color.Black), cursorBrush = SolidColor(Ios.Blue),

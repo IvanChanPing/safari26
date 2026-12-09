@@ -209,7 +209,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
         }
         // 4. bottomBar (or the hidden-toolbar domain chip)
-        if (!ui.overview && !ui.search && ui.find == null && !ui.fullscreen) {
+        if (!ui.overview && ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
             if (ui.hideToolbar && tab?.url != null) {
                 Text(tab.host, style = TextStyle(fontSize = 13.sp, color = Color.Black),
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
@@ -266,6 +266,9 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     val onPage = tab?.url != null
     // m: 0 = full bar, 1 = scrolled-down mini pill. One animated value drives every piece of the same pill.
     val m by animateFloatAsState(if (ui.barsMin && onPage) 1f else 0f, tween(320, easing = IosEase), label = "barMin")
+    // sh: address bar tapped -> Back / ••• fade away and the capsule hands over to the search field drawn on top of it
+    val sh by animateFloatAsState(if (ui.search) 1f else 0f, tween(Dur.FADE, easing = IosEase), label = "barSearch")
+    val side = maxOf(m, sh)
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val density = LocalDensity.current
@@ -283,7 +286,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).clickable(enabled = tab.canBack && m < 0.5f) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
                     }
@@ -293,12 +296,12 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 }
             } else {
                 // backCircle — disabled grey chevron on the Start Page / first page
-                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
                     fill = fill, tint = ink, enabled = tab?.canBack == true && m < 0.5f) { tab?.session?.goBack() }
             }
             // addressCapsule
             Box(
-                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).graphicsLayer { alpha = 1f - sh }.shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
                     .clip(CircleShape).background(fill)
                     .pointerInput(tab?.id) {
                         var dx = 0f; var dy = 0f
@@ -338,7 +341,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                         .height(2.dp).background(Ios.Blue))
                 }
             }
-            CircleButton(Icons.Filled.MoreHoriz, "More", Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+            CircleButton(Icons.Filled.MoreHoriz, "More", Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
                 fill = fill, tint = ink, enabled = m < 0.5f) { ui.moreMenu = true }
         }
     }
