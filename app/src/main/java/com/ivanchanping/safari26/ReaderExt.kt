@@ -80,10 +80,17 @@ object ReaderExt {
         }, ACTIVE_PORT)
     }
 
+    /** Ask the page's content script again whether it can be shown in Reader (Firefox's feature does this on every
+     *  URL change via checkReaderState). Needed after Hide Reader: goBack() can restore the page from the back/forward
+     *  cache without its content script reconnecting, so no new readerable answer would arrive. */
+    fun recheck(t: Tab) { contentPorts[t.id]?.postMessage(JSONObject().put("action", "checkReaderState")) }
+
     fun detach(t: Tab) { contentPorts.remove(t.id); activePorts.remove(t.id) }
 
     /** True when [url] is Firefox's reader page. */
-    fun isReaderUrl(url: String?): Boolean = url != null && baseUrl != null && url.startsWith(baseUrl!!) && url.contains("readerview.html")
+    // Matches any moz-extension reader page, not only ones starting with metaData.baseUrl: on the phone (2026-12-09
+    // screenshot) a reader page was not recognised and its extension UUID showed in the address bar.
+    fun isReaderUrl(url: String?): Boolean = url != null && url.startsWith("moz-extension://") && url.contains("/readerview.html")
     /** The article URL behind a reader page (for the address bar, history, bookmarks). */
     fun articleUrl(url: String?): String? = if (isReaderUrl(url)) Uri.parse(url).getQueryParameter("url") else url
 

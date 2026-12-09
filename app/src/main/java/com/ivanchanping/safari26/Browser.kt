@@ -558,6 +558,7 @@ class Browser(val ctx: Context) {
                 if (url == null || url.startsWith("data:")) return
                 if (url.startsWith(ERROR_PAGE)) return                // Firefox error page: keep the failed address in the bar
                 val reader = ReaderExt.isReaderUrl(url)
+                if (url.startsWith("moz-extension:")) Diag.log("reader loc reader=$reader base=${ReaderExt.baseUrl} url=${url.take(120)}")
                 t.reader = reader
                 val page = ReaderExt.articleUrl(url) ?: url       // Reader pages keep the article's address
                 val newHost = hostOf(page) != t.host
@@ -596,7 +597,7 @@ class Browser(val ctx: Context) {
         })
         s.setProgressDelegate(object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) { t.loading = true; t.progress = 5 }
-            override fun onPageStop(session: GeckoSession, success: Boolean) { t.loading = false; t.progress = 100 }
+            override fun onPageStop(session: GeckoSession, success: Boolean) { t.loading = false; t.progress = 100; if (!t.reader) ReaderExt.recheck(t) }
             override fun onProgressChange(session: GeckoSession, progress: Int) { t.progress = progress }
             override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) { t.state = sessionState }
             override fun onSecurityChange(session: GeckoSession, securityInfo: GeckoSession.ProgressDelegate.SecurityInformation) { t.secure = securityInfo }
