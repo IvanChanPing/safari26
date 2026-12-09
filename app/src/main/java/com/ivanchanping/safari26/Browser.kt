@@ -191,7 +191,7 @@ const val HIDE_IP_TOR = "Through Tor"
 
 /** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings).
  *  Safari parity (WebKit source + iOS 27.2.1 WebCore audit, tmp/safari-fp-re/codex/answer.md, 2026-12-09):
- *  screen/avail = frame size, outer = inner, screenX/Y 0 -> Screen*/Window* targets; protected CPU count fixed (Gecko
+ *  screen/avail = frame size, outer = inner, screenX/Y 0 -> Screen and Window targets; protected CPU count fixed (Gecko
  *  NavigatorHWConcurrency = 4; everyone else Safari buckets <8 cores -> 4 else 8 = Gecko NavigatorHWConcurrencyTiered,
  *  RuntimeService::ClampedHardwareConcurrency, on by default); no speech voices; audio latency fixed; canvas noise;
  *  unmasked WebGL renderer/vendor fixed ("Apple GPU"/"Apple Inc." in Safari) -> WebGLRendererConstant/VendorConstant
