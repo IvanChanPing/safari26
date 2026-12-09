@@ -535,7 +535,10 @@ class Browser(val ctx: Context) {
     }
 
     // ---------------------------------------------------------------- site settings (Website Settings)
-    fun site(host: String, key: String, def: String = "ask"): String = prefs.getString("site:$host:$key", def) ?: def
+    /** Per-site value; a site with none falls back to the Settings > "Settings for Websites" default
+     *  ("siteDefault:<key>", Settings.kt WebDefaultPage), then to [def]. */
+    fun site(host: String, key: String, def: String = "ask"): String =
+        prefs.getString("site:$host:$key", null) ?: prefs.getString("siteDefault:$key", null) ?: def
     fun setSite(host: String, key: String, value: String) {
         prefs.edit().putString("site:$host:$key", value).apply()
         // GeckoView stores content-permission answers itself and never asks again (GeckoView docs, "Working with Site

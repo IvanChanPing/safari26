@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.mozilla.geckoview.StorageController
+import kotlin.math.roundToInt
 
 /**
  * Settings.kt — the "Safari" settings screen, opened from the ••• menu row "Safari Settings" (user choice 2026-12-09;
@@ -81,7 +82,9 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
-            Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"; else -> "Safari" },
+            Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
+                "hideip" -> "Hide IP Address"
+                else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
                 Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
         }
@@ -97,6 +100,8 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "engine" -> EnginePage(prefs)
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
+                    "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off")
+                    in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"))
                     else -> MainPage(b, ui, prefs) { page = it }
                 }
             }
@@ -161,7 +166,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     }
     Group("Privacy & Security", footer = "About Safari & Privacy…") {
         Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
-        SRow("Hide IP Address", value = "Off")
+        SRow("Hide IP Address", value = prefs.getString("set:hideIp", "Off")) { open("hideip") }
         SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
             IosToggle(b.lockPrivate) { b.lockPrivate = it; b.save() }
         })
@@ -182,7 +187,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         }
     }
     Group("Settings for Websites") {
-        listOf("Page Zoom", "Request Desktop Website", "Reader", "Camera", "Microphone", "Location").forEachIndexed { i, s -> SRow(s, divider = i < 5) }
+        WEB_SETTINGS.forEachIndexed { i, (title, key) -> SRow(title, divider = i < WEB_SETTINGS.lastIndex) { open("web:$key") } }
     }
     Group("Reading List", footer = "Automatically save all Reading List items from iCloud for offline reading.") {
         Flag(prefs, "Automatically Save Offline", "saveOffline", false, divider = false)
@@ -229,6 +234,65 @@ private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (St
     }
     Group { Flag(prefs, "JavaScript", "javascript", true, divider = false) { b.applyEngineSettings() } }
     Group { SRow("Feature Flags", divider = false) { b.newTab(b.space, "about:config"); ui.settings = false } }
+}
+
+/** Settings for Websites rows: title -> key used by Browser.site() ("zoom" is the global text/page zoom instead). */
+private val WEB_SETTINGS = listOf("Page Zoom" to "zoom", "Request Desktop Website" to "desktop", "Reader" to "reader",
+    "Camera" to "camera", "Microphone" to "microphone", "Location" to "location")
+
+/** webDefaultPage — the default for ALL websites, iOS dumps safrc-1031..1056: Page Zoom "Page Zoom On All Websites"
+ *  50%..300% (check on the chosen one; ours = Browser.setTextSize, the same zoom the page "A 100% A" control uses);
+ *  Request Desktop Website / Reader: header "... On" + "All Websites" switch; Camera / Microphone / Location:
+ *  "<X> Access On All Websites" Ask / Deny / Allow. Saved as "siteDefault:<key>", read by Browser.site() whenever a
+ *  site has no own setting (page ••• > Website Settings). iOS's per-site list under it (Edit) is not built. */
+@Composable
+private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String) {
+    val title = WEB_SETTINGS.first { it.second == key }.first
+    when (key) {
+        "zoom" -> {
+            val opts = listOf(50, 75, 85, 100, 115, 125, 150, 175, 200, 250, 300)
+            var sel by remember { mutableStateOf((b.fontFactor * 100).roundToInt()) }
+            Group("Page Zoom On All Websites") {
+                opts.forEachIndexed { i, pct ->
+                    SRow("$pct%", chevron = false, divider = i < opts.lastIndex,
+                        trailing = { if (sel == pct) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                        sel = pct; b.setTextSize(pct / 100f)
+                    }
+                }
+            }
+        }
+        "desktop", "reader" -> Group(if (key == "desktop") "Request Desktop Website On" else "Automatically Use Reader On") {
+            var on by remember { mutableStateOf(prefs.getString("siteDefault:$key", "no") == "yes") }
+            SRow("All Websites", chevron = false, divider = false, trailing = {
+                IosToggle(on) { on = it; prefs.edit().putString("siteDefault:$key", if (it) "yes" else "no").apply() }
+            })
+        }
+        else -> Group("$title Access On All Websites") {
+            val opts = listOf("Ask" to "ask", "Deny" to "deny", "Allow" to "allow")
+            var sel by remember { mutableStateOf(prefs.getString("siteDefault:$key", "ask") ?: "ask") }
+            opts.forEachIndexed { i, (label, v) ->
+                SRow(label, chevron = false, divider = i < opts.lastIndex,
+                    trailing = { if (sel == v) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                    sel = v; prefs.edit().putString("siteDefault:$key", v).apply()
+                }
+            }
+        }
+    }
+}
+
+/** choicePage — plain check-mark list stored in one pref (Hide IP Address: From Trackers / Off, iOS dump safrc-1024).
+ *  Hide IP relies on Apple's relay servers, so ours only remembers the choice. */
+@Composable
+private fun ChoicePage(prefs: SharedPreferences, pref: String, opts: List<String>, def: String) {
+    var sel by remember { mutableStateOf(prefs.getString(pref, def) ?: def) }
+    Group {
+        opts.forEachIndexed { i, name ->
+            SRow(name, chevron = false, divider = i < opts.lastIndex,
+                trailing = { if (sel == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                sel = name; prefs.edit().putString(pref, name).apply()
+            }
+        }
+    }
 }
 
 /** fingerprintPage — Off / Private Browsing / All Browsing, check mark on the chosen one (same look as EnginePage). */
