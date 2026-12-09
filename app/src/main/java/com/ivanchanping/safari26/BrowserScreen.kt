@@ -1,14 +1,10 @@
 package com.ivanchanping.safari26
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.CubicBezierEasing
@@ -219,22 +215,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
                         .clip(CircleShape).background(Ios.Glass).clickable { ui.hideToolbar = false }.padding(horizontal = 14.dp, vertical = 6.dp))
             } else {
-                // bottomBar <-> miniBar: scrolling down shrinks the bar to a small domain pill; tap or scroll up restores it
-                AnimatedContent(ui.barsMin && tab?.url != null, Modifier.align(Alignment.BottomCenter), label = "bar",
-                    transitionSpec = {
-                        (fadeIn(tween(Dur.MENU, easing = IosEase)) + scaleIn(tween(Dur.MENU, easing = IosEase), initialScale = 0.85f, transformOrigin = TransformOrigin(0.5f, 1f))) togetherWith
-                            (fadeOut(tween(Dur.MENU_OUT, easing = IosEase)) + scaleOut(tween(Dur.MENU_OUT, easing = IosEase), targetScale = 0.85f, transformOrigin = TransformOrigin(0.5f, 1f)))
-                    }) { min ->
-                    if (min && tab != null) {
-                        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
-                            // miniBar — small glass pill with the domain
-                            Text(tab.host, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (private) Color.White else Color.Black),
-                                modifier = Modifier.shadow(10.dp, CircleShape).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Ios.Glass)
-                                    .clickable { ui.barsMin = false }.padding(horizontal = 18.dp, vertical = 8.dp))
-                        }
-                    } else BottomBar(b, ui, tab, private, Modifier,
-                        onSwitch = { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }, onOverview = { openOverview() })
-                }
+                // bottomBar — ONE pill: scrolling down shrinks the address capsule itself into the small centred domain pill
+                // (side buttons fade away); scroll up / tap grows the same pill back (iOS capture 0686-0690; user 2026-12-09
+                // "it should all be the same pill").
+                BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter),
+                    onSwitch = { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }, onOverview = { openOverview() })
             }
         }
         // 5. overlays
@@ -278,66 +263,84 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     val ink = if (private) Color.White else Color.Black
-    Row(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 26.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+    val onPage = tab?.url != null
+    // m: 0 = full bar, 1 = scrolled-down mini pill. One animated value drives every piece of the same pill.
+    val m by animateFloatAsState(if (ui.barsMin && onPage) 1f else 0f, tween(320, easing = IosEase), label = "barMin")
+    val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier.fillMaxWidth().navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, bottom = androidx.compose.ui.unit.lerp(26.dp, 10.dp, m))
     ) {
-        val onPage = tab?.url != null
-        if (onPage && tab!!.canForward) {
-            // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-            Row(Modifier.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clickable(enabled = tab.canBack) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
-                }
-                Box(Modifier.size(48.dp).clickable { tab.session?.goForward() }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", Modifier.size(20.dp), tint = ink)
-                }
-            }
-        } else {
-            // backCircle — disabled grey chevron on the Start Page / first page
-            CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", fill = fill, tint = ink,
-                enabled = tab?.canBack == true) { tab?.session?.goBack() }
-        }
-        // addressCapsule
-        Box(
-            Modifier.weight(1f).height(48.dp).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-                .clip(CircleShape).background(fill)
-                .pointerInput(tab?.id) {
-                    var dx = 0f; var dy = 0f
-                    detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
-                        if (abs(dx) > abs(dy) && abs(dx) > px) onSwitch(if (dx < 0) 1 else -1)
-                        else if (-dy > px * 0.7f) onOverview()
-                    }) { change, d -> change.consume(); dx += d.x; dy += d.y }
-                }
-                .clickable { ui.search = true }
-        ) {
-            if (!onPage) {
-                Row(Modifier.fillMaxSize().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Search, null, Modifier.size(21.dp), tint = ink)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Search or enter website", style = TextStyle(fontSize = 17.sp, color = if (private) Color(0xFFAEAEB2) else Ios.Placeholder), maxLines = 1)
+        val W = maxWidth
+        val leftW = if (onPage && tab!!.canForward) 96.dp else 48.dp
+        val gap = 8.dp
+        val miniW = with(density) { measurer.measure(tab?.host ?: "", miniStyle).size.width.toDp() } + 36.dp
+        val capW = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), m)
+        val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, m)
+        val capX = androidx.compose.ui.unit.lerp(leftW + gap, (W - capW) / 2, m)
+        Box(Modifier.fillMaxWidth().height(48.dp)) {
+            if (onPage && tab!!.canForward) {
+                // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clickable(enabled = tab.canBack && m < 0.5f) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
+                    }
+                    Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { tab.session?.goForward() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", Modifier.size(20.dp), tint = ink)
+                    }
                 }
             } else {
-                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    // pageMenuButton — left icon; a filled blue circle with the reader glyph while Reader is on
-                    Box(Modifier.size(48.dp).clickable { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
-                        if (tab!!.reader) Box(Modifier.size(30.dp).clip(CircleShape).background(Ios.Blue), contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Page Menu", Modifier.size(18.dp), tint = Color.White)
-                        } else Icon(Icons.AutoMirrored.Outlined.Subject, "Page Menu", Modifier.size(22.dp), tint = ink)
-                    }
-                    Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink),
-                        maxLines = 1, modifier = Modifier.weight(1f))
-                    Box(Modifier.size(44.dp).clickable { if (tab.loading) tab.session?.stop() else tab.session?.reload() }, contentAlignment = Alignment.Center) {
-                        Icon(if (tab.loading) Icons.Filled.Close else Icons.Filled.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.size(21.dp), tint = ink)
-                    }
-                }
-                // progressLine — thin blue line along the bottom of the capsule while loading
-                val prog by animateFloatAsState(tab!!.progress.coerceIn(5, 100) / 100f, tween(250, easing = IosEase), label = "progress")
-                if (tab.loading) Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp).fillMaxWidth(prog)
-                    .height(2.dp).background(Ios.Blue))
+                // backCircle — disabled grey chevron on the Start Page / first page
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+                    fill = fill, tint = ink, enabled = tab?.canBack == true && m < 0.5f) { tab?.session?.goBack() }
             }
+            // addressCapsule
+            Box(
+                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+                    .clip(CircleShape).background(fill)
+                    .pointerInput(tab?.id) {
+                        var dx = 0f; var dy = 0f
+                        detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
+                            if (abs(dx) > abs(dy) && abs(dx) > px) onSwitch(if (dx < 0) 1 else -1)
+                            else if (-dy > px * 0.7f) onOverview()
+                        }) { change, d -> change.consume(); dx += d.x; dy += d.y }
+                    }
+                    .clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }
+            ) {
+                if (!onPage) {
+                    Row(Modifier.fillMaxSize().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Search, null, Modifier.size(21.dp), tint = ink)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Search or enter website", style = TextStyle(fontSize = 17.sp, color = if (private) Color(0xFFAEAEB2) else Ios.Placeholder), maxLines = 1)
+                    }
+                } else {
+                    // collapsed look of the same pill: just the domain, smaller, centred
+                    if (m > 0f) Text(tab!!.host.ifBlank { tab.url ?: "" }, style = miniStyle.copy(color = ink), maxLines = 1,
+                        modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
+                    Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }, verticalAlignment = Alignment.CenterVertically) {
+                        // pageMenuButton — left icon; a filled blue circle with the reader glyph while Reader is on
+                        Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
+                            if (tab!!.reader) Box(Modifier.size(30.dp).clip(CircleShape).background(Ios.Blue), contentAlignment = Alignment.Center) {
+                                Icon(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Page Menu", Modifier.size(18.dp), tint = Color.White)
+                            } else Icon(Icons.AutoMirrored.Outlined.Subject, "Page Menu", Modifier.size(22.dp), tint = ink)
+                        }
+                        Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink),
+                            maxLines = 1, modifier = Modifier.weight(1f))
+                        Box(Modifier.size(44.dp).clickable(enabled = m < 0.5f) { if (tab.loading) tab.session?.stop() else tab.session?.reload() }, contentAlignment = Alignment.Center) {
+                            Icon(if (tab.loading) Icons.Filled.Close else Icons.Filled.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.size(21.dp), tint = ink)
+                        }
+                    }
+                    // progressLine — thin blue line along the bottom of the capsule while loading
+                    val prog by animateFloatAsState(tab!!.progress.coerceIn(5, 100) / 100f, tween(250, easing = IosEase), label = "progress")
+                    if (tab.loading) Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp).fillMaxWidth(prog)
+                        .height(2.dp).background(Ios.Blue))
+                }
+            }
+            CircleButton(Icons.Filled.MoreHoriz, "More", Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+                fill = fill, tint = ink, enabled = m < 0.5f) { ui.moreMenu = true }
         }
-        CircleButton(Icons.Filled.MoreHoriz, "More", fill = fill, tint = ink) { ui.moreMenu = true }
     }
 }
 
