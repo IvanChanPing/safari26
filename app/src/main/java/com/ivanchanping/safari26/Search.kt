@@ -121,7 +121,16 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
             }
         }
         // searchFieldRow — pill field + round X, floating above the keyboard
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+        // searchIntroCard — first use only: personalization note + Continue (iOS shows this the first time the field opens)
+        if (!b.searchIntroSeen) Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 80.dp)
+            .rise().fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(if (private) Color(0xFF2C2C2E) else Color.White).padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Search suggestions come from Google. Safari Suggestions also show your bookmarks, history and matches on this page. You can change this in Settings.",
+                fontSize = 15.sp, color = if (private) Color.White else Color.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            BluePill("Continue") { b.searchIntroSeen = true; b.save() }
+        }
+        Row(Modifier.align(Alignment.BottomCenter).rise().fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Color.White).padding(start = 16.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -156,7 +165,8 @@ fun FindBar(ui: Ui, session: GeckoSession, initial: String) {
     }
     LaunchedEffect(q) { if (q.isBlank()) { finder.clear(); cur = 0; total = 0 } else { delay(120); step(0, q) } }
     fun close() { finder.clear(); ui.find = null }
-    Row(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    Row(Modifier.rise().fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // doneCheckCircle — blue round ✓
         CircleButton(Icons.Filled.Check, "Done", fill = Ios.Blue, tint = Color.White, onClick = ::close)
@@ -180,4 +190,5 @@ fun FindBar(ui: Ui, session: GeckoSession, initial: String) {
             }
         }
     }
+}
 }

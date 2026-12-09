@@ -1,5 +1,16 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Adds real browsing on GeckoView 162 with strict privacy, plus Safari-style bar, search, page menus, reader view, link previews, tab groups, private browsing, bookmarks, reading list and history, built as per-ABI APKs signed with the 0.1 key.
+
+## 0.3 — 2026-12-09
+- Animations everywhere (iOS timing curves, durations measured from the iOS 26.5 screen recording): menus grow out of the
+  button you tapped, sheets slide up, alerts settle into place, the search field and Find bar rise from the bottom, the
+  tab overview zooms in and out, swiping tabs slides the new page in, Reader cross-fades, the Back/Forward capsule grows,
+  and the loading line moves smoothly.
+- Bottom bar shrinks to a small domain pill when you scroll down the page and comes back when you scroll up or tap it.
+- New screens: Highlights card in the page menu (Not Now / Turn On; when on, the page menu shows a short Summary of the
+  article), Select Tabs in the tab overview (Close N Tabs), first-time search intro card.
+
 ## 0.2 — 2026-12-09
 - Engine: Mozilla GeckoView 162 (Firefox engine) with strict privacy defaults — strict tracking protection, cookies
   isolated per site, cookie purging, tracking-parameter stripping, Global Privacy Control.

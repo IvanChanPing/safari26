@@ -1,7 +1,16 @@
 package com.ivanchanping.safari26
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -79,6 +88,8 @@ class Ui {
     var permission by mutableStateOf<PermissionAsk?>(null)
     var toast by mutableStateOf<String?>(null)
     var customize by mutableStateOf(false)
+    var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
+    var switchDir = 0                                 // +1/-1 while a tab-switch swipe is animating the page in
     fun anyOpen() = pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
         addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize
     fun closeTop(): Boolean {
@@ -115,7 +126,28 @@ private val iosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)   // CAMediaTimi
 fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val ctx = LocalContext.current
     val tab = b.currentTab
-    val pageView = remember { GeckoView(ctx) }
+    // TextureView backend so the page can slide (tab swipe) and cross-fade (Reader) inside Compose.
+    val pageView = remember { GeckoView(ctx).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } }
+    val slide = remember { Animatable(0f) }
+    val fade = remember { Animatable(1f) }
+    val widthPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    LaunchedEffect(tab?.id) {
+        val d = ui.switchDir; ui.switchDir = 0
+        if (d != 0) { slide.snapTo(d * widthPx); slide.animateTo(0f, tween(Dur.TAB, easing = IosEase)) }
+    }
+    LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
+    DisposableEffect(b) {
+        var lastY = 0
+        b.onScroll = { t, y ->
+            if (t === b.currentTab) {
+                val dy = y - lastY
+                if (dy > 14 && y > 80) ui.barsMin = true else if (dy < -14 || y < 24) ui.barsMin = false
+                lastY = y
+            }
+        }
+        onDispose { b.onScroll = null }
+    }
+    LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false }
     val private = b.space == SPACE_PRIVATE
 
     // Which session the GeckoView shows: the tab's own, or the shared reader session while Reader is on.
@@ -165,6 +197,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             factory = { pageView },
             modifier = Modifier.fillMaxSize().background(Color.White).statusBarsPadding()
                 .padding(top = if (groupName != null) 40.dp else 0.dp)
+                .graphicsLayer { translationX = slide.value; alpha = fade.value }
         )
         // 2. Start Page for an empty tab
         if (tab == null || tab.url == null) {
@@ -190,27 +223,42 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
                         .clip(CircleShape).background(Ios.Glass).clickable { ui.hideToolbar = false }.padding(horizontal = 14.dp, vertical = 6.dp))
             } else {
-                BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter),
-                    onSwitch = { dir -> capture(tab); b.switchBy(dir) }, onOverview = { openOverview() })
+                // bottomBar <-> miniBar: scrolling down shrinks the bar to a small domain pill; tap or scroll up restores it
+                AnimatedContent(ui.barsMin && tab?.url != null, Modifier.align(Alignment.BottomCenter), label = "bar",
+                    transitionSpec = {
+                        (fadeIn(tween(Dur.MENU, easing = IosEase)) + scaleIn(tween(Dur.MENU, easing = IosEase), initialScale = 0.85f, transformOrigin = TransformOrigin(0.5f, 1f))) togetherWith
+                            (fadeOut(tween(Dur.MENU_OUT, easing = IosEase)) + scaleOut(tween(Dur.MENU_OUT, easing = IosEase), targetScale = 0.85f, transformOrigin = TransformOrigin(0.5f, 1f)))
+                    }) { min ->
+                    if (min && tab != null) {
+                        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
+                            // miniBar — small glass pill with the domain
+                            Text(tab.host, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (private) Color.White else Color.Black),
+                                modifier = Modifier.shadow(10.dp, CircleShape).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Ios.Glass)
+                                    .clickable { ui.barsMin = false }.padding(horizontal = 18.dp, vertical = 8.dp))
+                        }
+                    } else BottomBar(b, ui, tab, private, Modifier,
+                        onSwitch = { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }, onOverview = { openOverview() })
+                }
             }
         }
         // 5. overlays
-        if (ui.pageMenu && tab != null) PageMenu(b, ui, tab)
-        if (ui.textPill) TextSizePill(b, ui)
-        if (ui.moreMenu) MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() })
-        ui.link?.let { LinkMenu(b, ui, it) }
-        if (ui.search) SearchOverlay(b, ui, tab)
-        ui.find?.let { if (tab?.session != null) FindBar(ui, tab.session!!, it) }
-        if (ui.pageSheet && tab != null) PageMenuSheet(b, ui, tab)
-        if (ui.security && tab != null) SecuritySheet(tab) { ui.security = false }
-        if (ui.overview) TabOverview(b, ui, unlockPrivate)
-        if (ui.manageGroups) ManageGroupsSheet(b, ui, unlockPrivate)
-        if (ui.privateIntro) PrivateIntroSheet(b, ui, unlockPrivate)
-        if (ui.library) LibrarySheet(b, ui)
-        if (ui.customize) CustomizeSheet(b) { ui.customize = false }
-        ui.addBookmark?.let { AddBookmarkSheet(b, ui, it) }
-        ui.alert?.let { a -> InputAlert(a.title, a.message, a.initial, a.ok, onCancel = { ui.alert = null }) { ui.alert = null; a.onOk(it) } }
-        ui.permission?.let { p ->
+        // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
+        Overlay(tab?.takeIf { ui.pageMenu }) { PageMenu(b, ui, it) }
+        Overlay(ui.textPill) { TextSizePill(b, ui) }
+        Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
+        Overlay(ui.link) { LinkMenu(b, ui, it) }
+        Overlay(ui.search) { SearchOverlay(b, ui, tab) }
+        Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
+        Overlay(tab?.takeIf { ui.pageSheet }) { PageMenuSheet(b, ui, it) }
+        Overlay(tab?.takeIf { ui.security }) { SecuritySheet(it) { ui.security = false } }
+        Overlay(ui.overview) { TabOverview(b, ui, unlockPrivate) }
+        Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
+        Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
+        Overlay(ui.library) { LibrarySheet(b, ui) }
+        Overlay(ui.customize) { CustomizeSheet(b) { ui.customize = false } }
+        Overlay(ui.addBookmark) { AddBookmarkSheet(b, ui, it) }
+        Overlay(ui.alert) { a -> InputAlert(a.title, a.message, a.initial, a.ok, onCancel = { ui.alert = null }) { ui.alert = null; a.onOk(it) } }
+        Overlay(ui.permission) { p ->
             ConfirmAlert("“${p.host}” Would Like to Use Your ${p.what}", "You can change this in Website Settings in the page menu.", "Don’t Allow", "Allow",
                 onNo = { ui.permission = null; p.answer(false) }, onYes = { ui.permission = null; p.answer(true) })
         }
@@ -236,8 +284,8 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     ) {
         val onPage = tab?.url != null
         if (onPage && tab!!.canForward) {
-            // backForwardCapsule — one glass capsule holding < and > when there is forward history
-            Row(Modifier.height(48.dp).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
+            // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
+            Row(Modifier.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clickable(enabled = tab.canBack) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
                 }
@@ -284,7 +332,8 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                     }
                 }
                 // progressLine — thin blue line along the bottom of the capsule while loading
-                if (tab!!.loading) Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp).fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f)
+                val prog by animateFloatAsState(tab!!.progress.coerceIn(5, 100) / 100f, tween(250, easing = IosEase), label = "progress")
+                if (tab.loading) Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp).fillMaxWidth(prog)
                     .height(2.dp).background(Ios.Blue))
             }
         }
@@ -297,7 +346,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
 private fun TextSizePill(b: Browser, ui: Ui) {
     Scrim(Color.Transparent) { ui.textPill = false }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
-        GlassPanel(Modifier.width(200.dp), radius = 26.dp) {
+        GlassPanel(Modifier.width(200.dp).pop(TransformOrigin(0.5f, 1f)), radius = 26.dp) {
             Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor - 0.1f) }, contentAlignment = Alignment.Center) { Text("A", fontSize = 14.sp) }
                 Text("${(b.fontFactor * 100).toInt()}%", style = TextStyle(fontSize = 13.sp, color = Ios.Secondary))

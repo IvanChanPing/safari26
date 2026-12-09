@@ -59,6 +59,21 @@ object Reader {
         }
     }
 
+    /** Highlights "Summary": first two sentences (<= 280 chars) of the extracted article text. */
+    fun summary(url: String, done: (String?) -> Unit) {
+        thread(name = "summary") {
+            val text = try {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 10000; conn.readTimeout = 15000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0")
+                val html = conn.inputStream.bufferedReader().use { it.readText() }
+                val t = Readability4J(url, html).parse().textContent?.replace(Regex("\\s+"), " ")?.trim() ?: ""
+                Regex("(.+?[.!?])(\\s|$)").findAll(t).take(2).joinToString(" ") { it.groupValues[1] }.take(280).ifBlank { null }
+            } catch (e: Exception) { Diag.log("summary failed for $url: $e"); null }
+            main.post { done(text) }
+        }
+    }
+
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     private fun render(session: GeckoSession, title: String, content: String, url: String, theme: Int, font: String) {

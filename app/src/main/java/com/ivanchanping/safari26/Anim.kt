@@ -1,0 +1,118 @@
+@file:OptIn(ExperimentalAnimationApi::class)
+
+package com.ivanchanping.safari26
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+
+/**
+ * Anim.kt — Safari26 motion kit (all tween + cubic-bezier, no physics animations).
+ *
+ * Curves: iOS CAMediaTimingFunction default (0.25,0.1,0.25,1) — Apple doc JSON, saved in memory 2026-12-08 — and a fixed
+ * overshoot bezier (control-point y > 1) for the slight iOS 26 "pop" on menus/popovers.
+ * Durations come from the iOS 26.5 simulator recording (run 48164766585, frame-burst lengths): glass menus ~350 ms,
+ * sheets ~450 ms, tab overview ~400-900 ms, Reader cross-fade ~270 ms, tab-switch slide ~370 ms.
+ *
+ * Use: wrap an overlay in Overlay(value) { … } (whole layer fades in/out, content kept alive while it animates out), and
+ * give the moving panel one modifier: pop(origin) for menus, sheet() for bottom sheets, alertPop() for alerts,
+ * rise() for bottom bars that come up with the keyboard, zoom() for the tab overview.
+ */
+val IosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+val IosEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+val IosPop = CubicBezierEasing(0.3f, 1.3f, 0.5f, 1f)   // overshoot ~4%, settles at 1
+
+object Dur { const val MENU = 350; const val MENU_OUT = 220; const val SHEET = 450; const val SHEET_OUT = 340; const val FADE = 220; const val TAB = 370; const val READER = 270 }
+
+val LocalOverlayScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
+
+/** overlayLayer — fades the whole overlay (scrim + panel) in/out and remembers the last value so it can animate away. */
+@Composable
+fun <T : Any> Overlay(value: T?, content: @Composable (T) -> Unit) {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    AnimatedVisibility(value != null, enter = fadeIn(tween(Dur.FADE, easing = IosEase)), exit = fadeOut(tween(Dur.FADE, easing = IosEase))) {
+        CompositionLocalProvider(LocalOverlayScope provides this) { last?.let { content(it) } }
+    }
+}
+
+@Composable
+fun Overlay(visible: Boolean, content: @Composable () -> Unit) = Overlay(if (visible) Unit else null) { content() }
+
+/** pop — menu grows from [origin] (0..1 fractions of the panel) with a small overshoot; shrinks back on close. */
+@Composable
+fun Modifier.pop(origin: TransformOrigin): Modifier {
+    val s = LocalOverlayScope.current ?: return this
+    return with(s) {
+        this@pop.animateEnterExit(
+            enter = scaleIn(tween(Dur.MENU, easing = IosPop), initialScale = 0.25f, transformOrigin = origin) + fadeIn(tween(Dur.MENU / 2, easing = IosEase)),
+            exit = scaleOut(tween(Dur.MENU_OUT, easing = IosEase), targetScale = 0.25f, transformOrigin = origin) + fadeOut(tween(Dur.MENU_OUT, easing = IosEase)),
+        )
+    }
+}
+
+/** sheet — slides up from the bottom edge; slides back down on close. */
+@Composable
+fun Modifier.sheet(): Modifier {
+    val s = LocalOverlayScope.current ?: return this
+    return with(s) {
+        this@sheet.animateEnterExit(
+            enter = slideInVertically(tween(Dur.SHEET, easing = IosEase)) { it },
+            exit = slideOutVertically(tween(Dur.SHEET_OUT, easing = IosEase)) { it },
+        )
+    }
+}
+
+/** alertPop — centered alert settles from 115% to 100% while fading in (iOS alert). */
+@Composable
+fun Modifier.alertPop(): Modifier {
+    val s = LocalOverlayScope.current ?: return this
+    return with(s) {
+        this@alertPop.animateEnterExit(
+            enter = scaleIn(tween(Dur.FADE + 60, easing = IosEaseOut), initialScale = 1.15f) + fadeIn(tween(Dur.FADE)),
+            exit = scaleOut(tween(Dur.FADE, easing = IosEase), targetScale = 0.95f) + fadeOut(tween(Dur.FADE)),
+        )
+    }
+}
+
+/** rise — bar slides up from below (search field, find bar) alongside the keyboard. */
+@Composable
+fun Modifier.rise(): Modifier {
+    val s = LocalOverlayScope.current ?: return this
+    return with(s) {
+        this@rise.animateEnterExit(
+            enter = slideInVertically(tween(Dur.MENU, easing = IosEase)) { it / 2 } + fadeIn(tween(Dur.MENU)),
+            exit = slideOutVertically(tween(Dur.MENU_OUT, easing = IosEase)) { it / 2 } + fadeOut(tween(Dur.MENU_OUT)),
+        )
+    }
+}
+
+/** zoom — tab overview zooms out from the page (enter 112% -> 100%) and back in when a tab is picked. */
+@Composable
+fun Modifier.zoom(): Modifier {
+    val s = LocalOverlayScope.current ?: return this
+    return with(s) {
+        this@zoom.animateEnterExit(
+            enter = scaleIn(tween(420, easing = IosEase), initialScale = 1.12f) + fadeIn(tween(300)),
+            exit = scaleOut(tween(360, easing = IosEase), targetScale = 1.12f) + fadeOut(tween(300)),
+        )
+    }
+}
+

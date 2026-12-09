@@ -52,7 +52,7 @@ fun LibrarySheet(b: Browser, ui: Ui) {
     var menu by remember { mutableStateOf(false) }
     var sortByTitle by remember { mutableStateOf(false) }
     Scrim(Color(0x33000000)) { ui.library = false }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
+    Column(Modifier.sheet().fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (folder != null) CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp) { folder = null }
             Text(folder ?: "", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
@@ -189,7 +189,7 @@ fun AddBookmarkSheet(b: Browser, ui: Ui, draft: BookmarkDraft) {
     var folder by remember { mutableStateOf(draft.editing?.folder?.ifBlank { null } ?: FOLDER_FAVORITES) }
     val fr = remember { FocusRequester() }
     Scrim(Color(0x33000000)) { ui.addBookmark = null }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg).imePadding()) {
+    Column(Modifier.sheet().fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg).imePadding()) {
         Box(Modifier.fillMaxWidth().padding(14.dp)) {
             CircleButton(Icons.Filled.Close, "Cancel", size = 44.dp) { ui.addBookmark = null }
             Text(if (draft.editing != null) "Edit Bookmark" else "Add Bookmark", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))

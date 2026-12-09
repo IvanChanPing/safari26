@@ -143,6 +143,10 @@ class Browser(private val ctx: Context) {
     var onAndroidPermissions: ((Array<String>, (Boolean) -> Unit) -> Unit)? = null
     var onToast: ((String) -> Unit)? = null
     var onCurrentChanged: (() -> Unit)? = null
+    var onScroll: ((Tab, Int) -> Unit)? = null           // page scroll Y -> bottom bar minimizes (iOS 26)
+    var highlightsSeen by mutableStateOf(prefs.getBoolean("highlightsSeen", false))
+    var highlightsOn by mutableStateOf(prefs.getBoolean("highlightsOn", false))
+    var searchIntroSeen by mutableStateOf(prefs.getBoolean("searchIntroSeen", false))
     var readerSession: GeckoSession? = null
 
     init { load(); if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null) }
@@ -291,6 +295,9 @@ class Browser(private val ctx: Context) {
                 }
                 return GeckoResult.fromValue(true)
             }
+        })
+        s.setScrollDelegate(object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) { onScroll?.invoke(t, scrollY) }
         })
         s.setPermissionDelegate(object : GeckoSession.PermissionDelegate {
             override fun onAndroidPermissionsRequest(session: GeckoSession, permissions: Array<out String>?, callback: GeckoSession.PermissionDelegate.Callback) {
@@ -467,7 +474,8 @@ class Browser(private val ctx: Context) {
             .putInt("readerTheme", readerTheme).putString("readerFont", readerFont)
             .putBoolean("lockPrivate", lockPrivate).putBoolean("privateIntroSeen", privateIntroSeen)
             .putBoolean("showFavorites", showFavorites).putBoolean("showPrivacy", showPrivacy).putBoolean("showRecentlyClosed", showRecentlyClosed)
-            .putBoolean("onboardingClosed", onboardingClosed).putBoolean("foldersOnTop", foldersOnTop).putBoolean("compactRows", compactRows)
+            .putBoolean("onboardingClosed", onboardingClosed)
+            .putBoolean("highlightsSeen", highlightsSeen).putBoolean("highlightsOn", highlightsOn).putBoolean("searchIntroSeen", searchIntroSeen).putBoolean("foldersOnTop", foldersOnTop).putBoolean("compactRows", compactRows)
             .apply()
     }
 

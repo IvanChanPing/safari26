@@ -26,6 +26,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,11 +66,13 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var arrange by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val selected = remember { mutableStateListOf<Long>() }
     var query by remember { mutableStateOf("") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
-    Box(Modifier.fillMaxSize().background(if (b.space == SPACE_PRIVATE) Brush.verticalGradient(listOf(Color(0xFF2C2C30), Color(0xFF1C1C1E))) else overviewBg)) {
+    Box(Modifier.zoom().fillMaxSize().background(if (b.space == SPACE_PRIVATE) Brush.verticalGradient(listOf(Color(0xFF2C2C30), Color(0xFF1C1C1E))) else overviewBg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
@@ -77,6 +80,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     // overviewMoreMenu
                     DropdownMenu(menu, { menu = false; arrange = false }) {
                         DropdownMenuItem(text = { Text("Manage Tab Groups") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.List, null) }, onClick = { menu = false; ui.manageGroups = true })
+                        DropdownMenuItem(text = { Text("Select Tabs") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) }, onClick = { menu = false; selecting = true; selected.clear() })
                         if (title != null) DropdownMenuItem(text = { Text("Rename Tab Group") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = {
                             menu = false; val id = b.space
                             ui.alert = AlertSpec("Rename Tab Group", null, initial = title) { b.renameGroup(id, it) }
@@ -108,9 +112,21 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (title != null) Text(title, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.weight(1f)) { PrivateEmptyBody() }
             else LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f).padding(horizontal = 10.dp), contentPadding = PaddingValues(bottom = 110.dp)) {
-                items(list, key = { it.id }) { t -> TabCard(b, t, current = t === b.currentTab) { b.select(t); ui.overview = false } }
+                items(list, key = { it.id }) { t ->
+                    TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null) {
+                        if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else { b.select(t); ui.overview = false }
+                    }
+                }
             }
         }
+        // selectBar — Select Tabs mode: "Done" + red "Close N Tabs"
+        if (selecting) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BluePill("Done", Modifier.weight(1f), color = Ios.Glass, textColor = Color.Black) { selecting = false; selected.clear() }
+            BluePill(if (selected.isEmpty()) "Close Tabs" else "Close ${selected.size} Tab${if (selected.size == 1) "" else "s"}", Modifier.weight(1f), color = Ios.Red) {
+                b.tabs.filter { it.id in selected }.forEach { b.closeTab(it) }; selected.clear(); selecting = false
+            }
+        } else
         // overviewBottomBar — [+] [segmented space pill] [blue ✓]
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -135,7 +151,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
 
 /** tabCard — white rounded card: page thumbnail (or Start Page placeholder), close (x) top-right, favicon + title caption below. */
 @Composable
-private fun TabCard(b: Browser, t: Tab, current: Boolean, onOpen: () -> Unit) {
+private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = null, onOpen: () -> Unit) {
     Column(Modifier.padding(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.72f).shadow(if (current) 10.dp else 4.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp)).background(Color.White).clickable(onClick = onOpen)) {
@@ -150,6 +166,11 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, onOpen: () -> Unit) {
             }
             Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color(0x33000000)).clickable { b.closeTab(t) },
                 contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, "Close Tab", Modifier.size(15.dp), tint = Color.White) }
+            // selectCheck — Select Tabs mode: blue filled check circle (selected) or empty ring, top-left
+            if (selected != null) Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(26.dp).clip(CircleShape)
+                .background(if (selected) Ios.Blue else Color(0x55FFFFFF)), contentAlignment = Alignment.Center) {
+                if (selected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = Color.White)
+            }
             if (t.pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.align(Alignment.TopStart).padding(10.dp).size(16.dp), tint = Ios.Secondary)
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -167,7 +188,7 @@ fun ManageGroupsSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var edit by remember { mutableStateOf(false) }
     Scrim(Color(0x33000000)) { ui.manageGroups = false }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        GlassPanel(Modifier.fillMaxWidth().padding(8.dp).navigationBarsPadding(), radius = 34.dp) {
+        GlassPanel(Modifier.sheet().fillMaxWidth().padding(8.dp).navigationBarsPadding(), radius = 34.dp) {
             Box(Modifier.fillMaxWidth().padding(14.dp)) {
                 if (edit) CircleButton(Icons.Filled.Check, "Done Editing", size = 40.dp) { edit = false }
                 else Text("Edit", style = TextStyle(fontSize = 17.sp), modifier = Modifier.align(Alignment.CenterStart).clickable { edit = true }.padding(8.dp))
@@ -227,7 +248,7 @@ fun PrivateIntroSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         b.space = SPACE_PRIVATE
     }
     Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 40.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
+        Column(Modifier.sheet().fillMaxWidth().statusBarsPadding().padding(top = 40.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
             .background(Color(0xFF1C1C1E)).navigationBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.FrontHand, null, Modifier.size(64.dp), tint = Color.White)
             Spacer(Modifier.height(18.dp))

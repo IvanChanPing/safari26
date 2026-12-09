@@ -138,7 +138,7 @@ fun InputAlert(title: String, message: String?, initial: String = "", okLabel: S
     var text by remember { mutableStateOf(initial) }
     val fr = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
-        GlassPanel(Modifier.width(300.dp).imePadding(), radius = 30.dp) {
+        GlassPanel(Modifier.alertPop().width(300.dp).imePadding(), radius = 30.dp) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
                 if (message != null) { Spacer(Modifier.height(6.dp)); Text(message, style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center, color = Color(0xFF3C3C43))) }
@@ -162,7 +162,7 @@ fun InputAlert(title: String, message: String?, initial: String = "", okLabel: S
 @Composable
 fun ConfirmAlert(title: String, message: String, no: String, yes: String, onNo: () -> Unit, onYes: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
-        GlassPanel(Modifier.width(300.dp), radius = 30.dp) {
+        GlassPanel(Modifier.alertPop().width(300.dp), radius = 30.dp) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
                 Spacer(Modifier.height(6.dp))

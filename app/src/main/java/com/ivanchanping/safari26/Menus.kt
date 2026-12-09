@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -67,8 +68,10 @@ import kotlin.concurrent.thread
 fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
     Scrim { ui.pageMenu = false }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
-        GlassPanel(Modifier.fillMaxWidth(), radius = 32.dp) {
+        // pageMenuPanel — grows out of the page-menu button (bottom-left)
+        GlassPanel(Modifier.fillMaxWidth().pop(TransformOrigin(0.15f, 1f)), radius = 32.dp) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!b.highlightsSeen) HighlightsCard(b) else if (b.highlightsOn && tab.url != null && !tab.reader) SummaryCard(tab.url!!)
                 if (tab.reader) ReaderCard(b)
                 // controlRow — [find] [A | A] [•••], each a grey rounded tile
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -88,6 +91,37 @@ fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
                 }
             }
         }
+    }
+}
+
+/** highlightsCard — first-use grey card: "Highlights", explainer, "You can adjust this in Settings.", Not Now / Turn On pills. */
+@Composable
+private fun HighlightsCard(b: Browser) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Fill).padding(16.dp)) {
+        Text("Highlights", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+        Spacer(Modifier.height(6.dp))
+        Text("Safari intelligently displays summaries, previews, and suggestions from the web, nearby locations, and more.", fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("You can adjust this in Settings.", fontSize = 14.sp, color = Ios.Secondary)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BluePill("Not Now", Modifier.weight(1f), color = Color(0x1F767680), textColor = Color.Black) { b.highlightsSeen = true; b.save() }
+            BluePill("Turn On", Modifier.weight(1f)) { b.highlightsSeen = true; b.highlightsOn = true; b.save() }
+        }
+    }
+}
+
+/** summaryCard — Highlights on: "Summary" + first two sentences of the article (Readability text). */
+@Composable
+private fun SummaryCard(url: String) {
+    var text by remember(url) { mutableStateOf<String?>(null) }
+    var loading by remember(url) { mutableStateOf(true) }
+    LaunchedEffect(url) { Reader.summary(url) { text = it; loading = false } }
+    if (!loading && text == null) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Fill).padding(16.dp)) {
+        Text("Summary", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+        Spacer(Modifier.height(6.dp))
+        Text(text ?: "Summarizing\u2026", fontSize = 14.sp, color = if (text == null) Ios.Secondary else Color.Black)
     }
 }
 
@@ -131,7 +165,7 @@ fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
     var moveMenu by remember { mutableStateOf(false) }
     val host = tab.host
     Scrim(Color(0x33000000)) { ui.pageSheet = false }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
+    Column(Modifier.sheet().fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
         Box(Modifier.fillMaxWidth().padding(14.dp)) {
             CircleButton(Icons.Filled.Close, "Close", size = 44.dp) { ui.pageSheet = false }
             Text("Page Menu", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))
@@ -255,7 +289,7 @@ fun SecuritySheet(tab: Tab, onClose: () -> Unit) {
     val cert = s?.certificate
     Scrim(Color(0x33000000), onClose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        GlassPanel(Modifier.padding(24.dp).fillMaxWidth(), radius = 30.dp) {
+        GlassPanel(Modifier.alertPop().padding(24.dp).fillMaxWidth(), radius = 30.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (s?.isSecure == true) "Connection Secure" else "Connection Not Secure", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold))
                 Text(tab.host, color = Ios.Secondary)
@@ -276,7 +310,8 @@ fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
     val ctx = LocalContext.current
     Scrim(Color.Transparent) { ui.moreMenu = false }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(end = 16.dp, bottom = 90.dp), contentAlignment = Alignment.BottomEnd) {
-        GlassPanel(Modifier.width(250.dp), radius = 28.dp) {
+        // moreMenuPanel — grows out of the ••• circle (bottom-right)
+        GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.9f, 1f)), radius = 28.dp) {
             if (tab?.url != null) {
                 MenuRow("Share", Icons.Outlined.IosShare) { ui.moreMenu = false; b.share(ctx, tab.title, tab.url!!) }
                 MenuRow("Add to Favorites", Icons.Outlined.BookmarkBorder) { ui.moreMenu = false; b.addBookmark(tab.title, tab.url!!, FOLDER_FAVORITES); ui.toast = "Added to Favorites" }
@@ -313,7 +348,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     Scrim(Color(0x55000000), ::done)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
         if (showPreview) {
-            Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).background(Color.White).clickable { b.load(spec.tab, spec.url); done() }) {
+            Column(Modifier.fillMaxWidth().weight(1f).pop(TransformOrigin(0.5f, 1f)).clip(RoundedCornerShape(24.dp)).background(Color.White).clickable { b.load(spec.tab, spec.url); done() }) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(hostOf(spec.url), fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f))
                     Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.clickable { showPreview = false })
@@ -322,7 +357,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             }
             Spacer(Modifier.height(12.dp))
         }
-        GlassPanel(Modifier.width(280.dp), radius = 26.dp) {
+        GlassPanel(Modifier.width(280.dp).pop(TransformOrigin(0.2f, 0f)), radius = 26.dp) {
             if (spec.isImage) {
                 MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
                 MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
@@ -360,7 +395,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
 fun CustomizeSheet(b: Browser, onClose: () -> Unit) {
     Scrim(Color(0x33000000), onClose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg).navigationBarsPadding().padding(bottom = 20.dp)) {
+        Column(Modifier.sheet().fillMaxWidth().clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg).navigationBarsPadding().padding(bottom = 20.dp)) {
             Box(Modifier.fillMaxWidth().padding(14.dp)) {
                 CircleButton(Icons.Filled.Close, "Close", size = 44.dp, onClick = onClose)
                 Text("Customize Start Page", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))
