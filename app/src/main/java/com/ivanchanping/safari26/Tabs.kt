@@ -214,7 +214,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                             }
                             // arrangeSubmenu — second glass panel stacked over the main one, starting over the Rename row
                             SubMenu(arrange, top = with(LocalDensity.current) { arrangeRow.x.toDp() }, radius = 34.dp, rowH = with(LocalDensity.current) { arrangeRow.y.toDp() }) { p ->
-                                TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, bold = true) { arrange = false }
+                                TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, boldFrac = p) { arrange = false }
                                 androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                                 TabMenuRow("Arrange Tabs By Title", Icons.Outlined.SwapVert) { b.arrange(true); menu = false; arrange = false }
                                 TabMenuRow("Arrange Tabs By Website", Icons.Outlined.Language) { b.arrange(false); menu = false; arrange = false }
@@ -512,7 +512,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                         Spacer(Modifier.height(10.dp))
                     }
                     SubMenu(moveMenu, top = with(LocalDensity.current) { moveRow.x.toDp() }, radius = 34.dp, rowH = with(LocalDensity.current) { moveRow.y.toDp() }) { p ->
-                        TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, bold = true) { moveMenu = false }
+                        TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, boldFrac = p) { moveMenu = false }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                         (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
                             TabMenuRow((if (t.groupId == s) "✓  " else "") + b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
@@ -697,10 +697,11 @@ private fun PrivateEmptyBody() {
 /** tabMenuRow — one row of the tab-overview ••• menu (iOS: icon centred 43 pt in, title from 67 pt, 17 pt, ≥42 pt tall, wraps). */
 @Composable
 private fun TabMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
-                       bold: Boolean = false, color: Color = Color.Black, trailingRot: Float = 0f, onClick: () -> Unit) {
+                       bold: Boolean = false, color: Color = Color.Black, trailingRot: Float = 0f, boldFrac: Float = -1f, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).iosPressRow(onClick = onClick).padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(22.dp), tint = color); Spacer(Modifier.width(21.dp))
-        Text(title, style = TextStyle(fontSize = 17.sp, color = color, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal), modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+        Text(title, style = TextStyle(fontSize = 17.sp, color = color, fontWeight = if (boldFrac >= 0f) FontWeight((400 + 200 * boldFrac).toInt().coerceIn(400, 600))   // submenu header: weight follows the open/close (no bold->regular pop at the end of closing)
+            else if (bold) FontWeight.SemiBold else FontWeight.Normal), modifier = Modifier.weight(1f).padding(vertical = 6.dp))
         if (trailing != null) Icon(trailing, null, Modifier.size(20.dp).graphicsLayer { rotationZ = trailingRot })
     }
 }
