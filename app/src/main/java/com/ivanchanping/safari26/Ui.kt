@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,12 +83,25 @@ fun BluePill(text: String, modifier: Modifier = Modifier, icon: ImageVector? = n
     }
 }
 
+/** iosPressRow — iOS 26 menu-row press look: while the finger is down the row gets a light grey rounded highlight
+ *  inset 8 dp inside the menu glass, instead of Android's ripple (user 2026-12-09 "U forhohi" = you forgot highlight).
+ *  Colour/inset/radius are estimates — no pressed-row frame was captured from the iOS sim (taps there are instant).
+ *  Callers shrink their own horizontal padding by 8 dp so text stays where it was. */
+@Composable
+fun Modifier.iosPressRow(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed = src.collectIsPressedAsState()
+    return this.padding(horizontal = 8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+        .background(if (pressed.value) Color(0x1F000000) else Color.Transparent)
+        .clickable(src, indication = null, enabled = enabled, onClick = onClick)
+}
+
 /** menuRow — one row of a glass menu: leading icon, title (optional subtitle), optional trailing chevron/check. */
 @Composable
 fun MenuRow(title: String, icon: ImageVector? = null, subtitle: String? = null, color: Color = Color.Black, trailing: (@Composable () -> Unit)? = null,
             height: Dp = 50.dp, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = height).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp),
+        Modifier.fillMaxWidth().heightIn(min = height).iosPressRow(enabled, onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) { Icon(icon, null, tint = if (enabled) color else Ios.Disabled, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(14.dp)) }

@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Menus: rows now show the iOS grey rounded press highlight while your finger is on them (no Android ripple) — tab overview ••• menu, Bookmarks ••• menu and every other glass menu.
 - Top layout: the page now runs under the status bar and the floating address pill (no flat band); content starts below the pill only at the top of a page, a soft fade covers the status bar, and the scrolled-down domain sits in a small frosted capsule.
 - Menus that used to appear instantly now animate: the long-press Back history list grows out of the Back button, and Safari Settings pages slide in and out like on iPhone.
 - Selected text on web pages is now highlighted in the same light blue as on iPhone.

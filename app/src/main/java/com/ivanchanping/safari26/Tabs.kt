@@ -575,7 +575,7 @@ private fun PrivateEmptyBody() {
 @Composable
 private fun TabMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
                        bold: Boolean = false, color: Color = Color.Black, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(onClick = onClick).padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).iosPressRow(onClick = onClick).padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(22.dp), tint = color); Spacer(Modifier.width(21.dp))
         Text(title, style = TextStyle(fontSize = 17.sp, color = color, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal), modifier = Modifier.weight(1f).padding(vertical = 6.dp))
         if (trailing != null) Icon(trailing, null, Modifier.size(20.dp))

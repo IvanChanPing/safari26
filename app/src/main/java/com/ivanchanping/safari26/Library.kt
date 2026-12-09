@@ -277,7 +277,7 @@ fun AddBookmarkSheet(b: Browser, ui: Ui, draft: BookmarkDraft) {
 private fun LibMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, checked: Boolean = false, sub: String? = null,
                        chevron: Boolean = false, chevronDown: Boolean = false, onClick: () -> Unit) {
     // iOS clip 4055 (panel x84..333): check centred 27 pt in, icon centred 54 pt, title from 78 pt, 17 pt text, 42 pt rows
-    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(onClick = onClick).padding(start = 18.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).iosPressRow(onClick = onClick).padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Filled.Check, null, Modifier.size(15.dp)) }
         Spacer(Modifier.width(8.dp))
         if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(14.dp)) } else Spacer(Modifier.width(34.dp))
