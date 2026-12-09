@@ -265,6 +265,10 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // no TabGroupBanner band any more (user 2026-12-09 "Tab group pill should not have a bar"): page runs under the pill
                 .graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
         )
+        // 1b. websiteTint — status-bar strip in the page's colour (TintExt.kt); Compact / Bottom only, not Private
+        val tintC = tab?.tint
+        if (b.websiteTint && tintC != null && tab.url != null && !private && !topLayout && !ui.fullscreen)
+            Box(Modifier.fillMaxWidth().windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars).background(tintC))
         // 1a. topFade — Top layout: soft page-coloured fade over the status bar + upper pill area once content runs under
         //     the pill (iOS 1195: text scrolling under the status bar fades out instead of showing a hard band)
         if (topLayout && tab?.url != null && !ui.overview && topShown < 1f) {

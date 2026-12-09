@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "browser_specific_settings": { "gecko": { "id": "tint@safari26" } },
+  "name": "Safari26 website tinting",
+  "version": "1.0",
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["tint.js"], "run_at": "document_idle" }
+  ],
+  "permissions": ["geckoViewAddons", "nativeMessaging", "nativeMessagingFromContent", "<all_urls>"]
+}

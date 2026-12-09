@@ -115,6 +115,7 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     var pinned by mutableStateOf(false)
     var thumb by mutableStateOf<ImageBitmap?>(null)
     var readerable by mutableStateOf(false)        // Firefox reader extension says this page can be shown in Reader
+    var tint by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)   // Website Tinting colour (TintExt.kt)
     val blockedHosts = mutableStateListOf<String>() // tracker hosts blocked on the current page (Privacy Report)
     var lastUsed = System.currentTimeMillis()
     var session: GeckoSession? = null
@@ -180,6 +181,8 @@ class Browser(val ctx: Context) {
     /** Settings > AutoFill > "Use Phone AutoFill Service": lets Android's autofill service (Google, Bitwarden, 1Password…)
      *  fill web forms through GeckoView.setAutofillEnabled (Chrome's "Autofill using another service"). Default on. */
     var androidAutofill by mutableStateOf(prefs.getBoolean("set:androidAutofill", true))
+    /** Settings > Tabs > "Allow Website Tinting" (default on, as iOS). */
+    var websiteTint by mutableStateOf(prefs.getBoolean("set:websiteTint", true))
     /** Settings > Open Links (iOS safrc-1009): "In Background" = link "Open in New Tab" keeps the current tab showing. */
     val openLinksInBackground get() = prefs.getString("set:openLinks", "In New Tab") == "In Background"
     private val main = Handler(Looper.getMainLooper())
@@ -340,6 +343,7 @@ class Browser(val ctx: Context) {
         load()
         runtime.setAutocompleteStorageDelegate(logins)   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
+        TintExt.install(runtime)                              // Allow Website Tinting colour reporter
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
         runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
             override fun onInstallPromptRequest(ext: org.mozilla.geckoview.WebExtension, permissions: Array<String>, origins: Array<String>,
@@ -400,7 +404,7 @@ class Browser(val ctx: Context) {
             recentlyClosed.add(0, Bookmark(System.nanoTime(), t.title.ifBlank { t.host }, t.url!!, ""))
             while (recentlyClosed.size > 10) recentlyClosed.removeAt(recentlyClosed.lastIndex)
         }
-        ReaderExt.detach(t)
+        ReaderExt.detach(t); TintExt.detach(t)
         t.session?.close(); t.session = null
         if (!t.private) io.execute { File(thumbDir, "${t.id}.jpg").delete() }
         val wasCurrent = currentTab === t
@@ -635,6 +639,7 @@ class Browser(val ctx: Context) {
             override fun onDismissClipboardPermissionRequest(session: GeckoSession) = basicSel.onDismissClipboardPermissionRequest(session)
         })
         ReaderExt.attach(t, s)
+        TintExt.attach(t, s)
         s.setScrollDelegate(object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) { onScroll?.invoke(t, scrollY) }
         })
@@ -698,7 +703,7 @@ class Browser(val ctx: Context) {
         Diag.log("content process $why on ${t.host}")
         main.post {
             // Firefox (CrashMiddleware) keeps the crashed tab's last session state and rebuilds the tab from it.
-            ReaderExt.detach(t)
+            ReaderExt.detach(t); TintExt.detach(t)
             t.session?.close(); t.session = null
             wake(t)
         }

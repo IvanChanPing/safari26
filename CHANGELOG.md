@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Allow Website Tinting now works: the strip above the page takes the colour of the website’s top bar or background.
 - Profiles: keep Work, School or other browsing apart, each with its own tabs, history, cookies and website data; switch from the tab overview.
 - Your phone’s AutoFill service (Google or another password manager) can fill passwords and forms on websites (Settings > AutoFill).
 - Downloaded files keep the right file type, so a saved picture opens as a picture instead of an unnamed file.
