@@ -9,6 +9,9 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Stronger privacy after testing against fingerprinting sites: video-call code can no longer see your local IP address, your font list is hidden, links no longer prefetch, and the page you came from is trimmed when you visit another site.
+- New Strongest Protection (Settings > Advanced > Advanced Tracking and Fingerprinting Protection) makes you look like every other user, and video calls only use relay servers so your IP address is never shown.
+- Opening Google AMP links as the original page can now be turned off.
 - Advanced Tracking and Fingerprinting Protection now covers the same things Safari 26 protects: screen and window size, number of processor cores, the list of voices, web audio, and canvas and WebGL drawing.
 - Preload Top Hit: while you type, the browser starts connecting to the best history or bookmark match so it opens faster (not in Private Browsing).
 - Automatically Save Offline: pages you add to the Reading List are kept on the phone, and open from there when you have no connection.

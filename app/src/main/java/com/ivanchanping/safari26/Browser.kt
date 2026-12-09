@@ -77,7 +77,15 @@ object Gecko {
             val cfg = java.io.File(ctx.filesDir, "geckoview-config.yaml")
             // always_tilt: start selection handle = ".left", end = ".right", so the iOS handle CSS patched into omni.ja
             // (app/build.gradle.kts iosSelectionHandles) can put the dot above the start and below the end.
-            runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n  layout.accessiblecaret.always_tilt: true\n") }
+            // privacyPrefs (box red-team 2026-12-09, safari26-fp/): WebRTC showed the public IP to CreepJS via STUN; no_host +
+            // default_address_only hide local addresses, proxy_only_if_behind_proxy keeps WebRTC inside a proxy (LibreWolf),
+            // relay_only (Strongest mode) blocked every candidate. Prefetch off + cross-origin referrer trimmed = LibreWolf.
+            val relayOnly = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:strongestFp", false)
+            runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n  layout.accessiblecaret.always_tilt: true\n" +
+                "  media.peerconnection.ice.no_host: true\n  media.peerconnection.ice.default_address_only: true\n" +
+                "  media.peerconnection.ice.proxy_only_if_behind_proxy: true\n  media.peerconnection.ice.relay_only: $relayOnly\n" +
+                "  network.prefetch-next: false\n  network.dns.disablePrefetch: true\n  network.dns.disablePrefetchFromHTTPS: true\n" +
+                "  network.http.referer.XOriginTrimmingPolicy: 2\n") }
             val settings = GeckoRuntimeSettings.Builder()
                 .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)
@@ -162,7 +170,7 @@ const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-
 /** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings). */
 const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
     "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate,+CanvasRandomization," +
-    "+EfficientCanvasRandomization,+WebGLRandomization"
+    "+EfficientCanvasRandomization,+WebGLRandomization,+FontVisibilityBaseSystem,+FontVisibilityLangPack"
 val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
     "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
     "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid",
@@ -251,7 +259,12 @@ class Browser(val ctx: Context) {
         // screen dimensions, hardware concurrency, SpeechSynthesis voices, web audio readback, 2D canvas) plus the noise
         // Safari adds to WebGL readback, as Gecko RFPTargets (RFPTargets.inc) added on top of Firefox's defaults.
         // Apple Pay has no Gecko equivalent. Format: comma list of +Target (nsRFPService::CreateOverridesFromText).
-        s.setFingerprintingProtectionOverrides(SAFARI_FP_TARGETS)
+        // strongestFp — Settings > Advanced > Strongest Fingerprinting Protection: every Gecko target everywhere (same result as
+        // Firefox resistFingerprinting / LibreWolf: box test 2026-12-09, CreepJS ID identical across sessions = everyone looks
+        // alike); WebRTC relay-only is in the startup YAML below (needs an app restart)
+        val strongest = prefs.getBoolean("set:strongestFp", false)
+        if (strongest) { s.setFingerprintingProtection(true); s.setFingerprintingProtectionPrivateBrowsing(true) }
+        s.setFingerprintingProtectionOverrides(if (strongest) "+AllTargets" else SAFARI_FP_TARGETS)
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
         // Safari anti-tracking (user 2026-12-09 "safari anti tracking"), mapped to Gecko's own protections:
@@ -533,7 +546,7 @@ class Browser(val ctx: Context) {
             // De-AMP (Brave "Auto-redirect AMP pages", user 2026-12-09 "all Brave stuff"; on with Prevent Cross-Site Tracking):
             // an AMP cache / Google AMP viewer address is turned into the publisher's own page before anything loads.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
-                val real = if (prefs.getBoolean("set:preventTracking", true)) deAmp(request.uri) else null
+                val real = if (prefs.getBoolean("set:preventTracking", true) && prefs.getBoolean("set:deAmp", true)) deAmp(request.uri) else null
                 if (real == null) return GeckoResult.allow()
                 Diag.log("deAmp ${hostOf(request.uri)} -> ${hostOf(real)}")
                 main.post { session.loadUri(real) }

@@ -15,7 +15,7 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Stops "bounce" trackers: sites that quickly send you through a tracking address on the way to the page you wanted.
 - Blocks email trackers in Private Browsing.
 - Asks every website not to sell or share your data (Global Privacy Control, as Brave does).
-- Skips AMP copies: links to Google AMP pages open the publisher's own page instead (Brave's "de-AMP").
+- Skips AMP copies: links to Google AMP pages open the publisher's own page instead (Brave's "de-AMP"); can be turned off.
 - Hide IP Address > From Trackers turns on the strongest tracker blocking. There is no relay service, so the
   websites you visit directly still see your IP address.
 
@@ -25,6 +25,11 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing (default) / All Browsing.
   Where it applies it covers what Safari 26 protects: websites get fixed screen and window sizes and processor
   count, no list of speech voices, and slightly randomised web audio, canvas and WebGL readings.
+- Strongest Protection (same page): every fingerprinting protection the engine has, in all browsing, so every user
+  looks alike (like Firefox's resistFingerprinting and LibreWolf). Video calls then only use relay servers.
+- Video-call code (WebRTC) never sees your local IP address, and stays inside a proxy when you use one.
+- Fonts installed on the phone are hidden from websites where fingerprinting protection applies.
+- No link prefetching, and the address of the page you came from is cut to the site name for other sites (LibreWolf settings).
 - Link tracking protection: removes click-tracking codes from web addresses (fbclid, gclid, msclkid, ttclid, twclid,
   igshid, mc_eid, HubSpot, Marketo and more). It applies in Private Browsing, or everywhere with All Browsing.
 

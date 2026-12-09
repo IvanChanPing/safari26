@@ -229,6 +229,8 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     }
     Group("Privacy & Security", link = "About Safari & Privacy…", onLink = { open("about") }) {
         Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
+        // deAmpRow — Android-only (user 2026-12-09 "AMP redirect should be optional"): Google AMP links open the publisher page
+        Flag(prefs, "Open AMP Links as Original Page", "deAmp", true)
         // blockAdsRow — Android/Brave-only (user 2026-12-09): uBlock Origin on/off (Browser.setBlockAds)
         Flag(prefs, "Block Ads", "blockAds", false) { b.setBlockAds(it) }
         SRow("Hide IP Address", value = prefs.getString("set:hideIp", "Off")) { open("hideip") }
@@ -362,7 +364,7 @@ private fun AboutPrivacyPage() {
     val sections = listOf(
         null to "Safari is designed to protect your information and enable you to choose what you share. Use Safari settings to remove and block data that websites can use to track you.",
         "Prevent Cross-Site Tracking" to "Some websites use third-party content providers that can follow you from site to site. With this option on, known trackers are blocked, third-party cookies are kept separate for each site, tracker cookies are cleared regularly, bounce trackers are stopped, known tracking codes are removed from links in Private Browsing, and websites are asked not to sell or share your data.",
-        "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked and some device details are always hidden. In Private Browsing (or everywhere, if you choose All Browsing) websites also see randomised values for things like canvas drawing and screen size, and tracking codes are removed from links.",
+        "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked, some device details are always hidden, and your local IP address is never shown to video-call code. In Private Browsing (or everywhere, if you choose All Browsing) websites also get the same protections as Safari: fixed screen and window size, processor count and font list, no list of speech voices, randomised canvas and WebGL drawing, and tracking codes removed from links. Strongest Protection goes further and makes everyone using it look the same.",
         "Hide IP Address" to "From Trackers turns on the strongest tracker blocking so known trackers never receive your connection. This app has no relay service, so websites you visit directly still see your IP address.",
         "Fraudulent Website Warning" to "When this is on, Safari checks the websites you visit against Google Safe Browsing lists and warns you about suspected phishing or malware sites.",
         "Private Browsing" to "When Private Browsing is on, Safari doesn’t remember the pages you visit, your searches or AutoFill information, and the tabs are not saved. Cookies and website data are thrown away when the tabs close. Screenshots are blocked while Private Browsing is on.",
@@ -612,6 +614,10 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
                 sel = name; prefs.edit().putString("set:fpProtect", name).commit(); b.applyEngineSettings()
             }
         }
+    }
+    // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection")
+    Group(footer = "Strongest protection makes this browser look the same as every other browser using it, in all browsing: fixed time zone, screen size, fonts and timers, randomised drawing, and video calls only through relay servers so your IP address is never shown. Some websites may look or work differently. Video call changes apply after you restart the app.") {
+        Flag(prefs, "Strongest Protection", "strongestFp", false, divider = false) { b.applyEngineSettings() }
     }
 }
 
