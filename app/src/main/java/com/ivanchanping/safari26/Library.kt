@@ -84,8 +84,7 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                     val sortDim = menuDim(sortOpen, 0.45f)
                     var sortRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }   // tapped row y + height
                     androidx.compose.animation.SharedTransitionLayout { Box {
-                        GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f))
-                            .graphicsLayer { alpha = sortDim }, radius = 26.dp) {
+                        GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)), contentAlpha = { sortDim }, radius = 26.dp) {
                             Box(Modifier.onGloballyPositioned { c -> sortRow = androidx.compose.ui.geometry.Offset(c.positionInParent().y, c.size.height.toFloat()) }) { SubMenuRow(sortOpen, "sort", 26.dp) { LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevron = true) { sortOpen = true } } }
                             LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
                             LibMenuDivider()

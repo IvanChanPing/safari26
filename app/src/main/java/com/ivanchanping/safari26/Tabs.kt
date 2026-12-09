@@ -193,7 +193,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                         // arrangeRow — y + height of the tapped row, so the submenu header opens exactly on it (user video 12:54)
                         var arrangeRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                         androidx.compose.animation.SharedTransitionLayout { Box {
-                            GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = arrangeDim }, radius = 34.dp) {
+                            GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)), contentAlpha = { arrangeDim }, radius = 34.dp) {
                                 Spacer(Modifier.height(10.dp))
                                 TabMenuRow("Manage Tab Groups", Icons.AutoMirrored.Outlined.List) { menu = false; ui.manageGroups = true }
                                 TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; selecting = true; selected.clear() }
@@ -501,7 +501,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                 val moveDim = menuDim(moveMenu)
                 var moveRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }   // tapped row y + height
                 androidx.compose.animation.SharedTransitionLayout { Box {
-                    GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).alertPop().graphicsLayer { alpha = moveDim }, radius = 34.dp) {
+                    GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).alertPop(), contentAlpha = { moveDim }, radius = 34.dp) {
                         Spacer(Modifier.height(10.dp))
                         if (t.url != null) TabMenuRow("Copy Link", Icons.Outlined.Link) { menu = false; b.copy(t.url!!); ui.toast = "Link copied" }
                         TabMenuRow(if (t.pinned) "Unpin Tab" else "Pin Tab", Icons.Outlined.PushPin) { menu = false; t.pinned = !t.pinned; b.save() }

@@ -173,6 +173,9 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("AutoFill") { open("autofill") }
         SRow("Start Page Favorites", value = "Favorites")
         Flag(prefs, "Block Pop-ups", "blockPopups", true)
+        // forceZoomRow — Android-only (user 2026-12-09): pinch-zoom every page even if it sets user-scalable=no, like iOS
+        // Safari always does (Firefox "Zoom on all websites"). Gecko: GeckoRuntimeSettings.forceUserScalableEnabled.
+        Flag(prefs, "Force Enable Zoom", "forceZoom", true) { b.applyEngineSettings() }
         // iosSelectionBarToggle — Android-only row (user 2026-12-09): off = Android's own Copy / Select all menu
         SRow("iOS Text Selection Bar", chevron = false, trailing = {
             IosToggle(b.iosSelectionBar) { b.iosSelectionBar = it }

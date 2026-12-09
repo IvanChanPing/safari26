@@ -9,6 +9,10 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Website permission choices (Camera, Microphone, Location: Ask / Deny / Allow) now open in Safari's glass pop-up menu.
+- While a submenu is open, the menu behind it stays as a solid panel with greyed rows instead of fading away.
+- The tab group pill now floats over the page with a soft shadow; the white strip and line under it are gone.
+- New Settings switch "Force Enable Zoom" (on by default, like Safari): pinch to zoom works even on pages that try to block it.
 - Text selection handles now look like Safari's: a thin blue line with a dot above the start and below the end, instead of Android-style drops.
 - Swiping the address bar sideways now moves the page with your finger and slides the next or previous tab in beside it, like Firefox. Let go early and it slides back.
 - Fixed a typo in the AutoFill code that stopped the last four builds from compiling.

@@ -202,6 +202,7 @@ class Browser(val ctx: Context) {
         s.setFingerprintingProtection(fp == "All Browsing")
         s.setFingerprintingProtectionPrivateBrowsing(fp != "Off")
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
+        s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
     }
 
     val tabs = mutableStateListOf<Tab>()

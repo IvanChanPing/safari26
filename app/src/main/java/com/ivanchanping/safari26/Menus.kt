@@ -225,10 +225,20 @@ private fun AskRow(b: Browser, host: String, title: String, key: String) {
             Text(v.replaceFirstChar { it.uppercase() }, fontSize = 17.sp, color = Ios.Secondary)
             Icon(Icons.Filled.UnfoldMore, null, Modifier.size(16.dp), tint = Ios.Secondary)
         }) { open = true }
-        DropdownMenu(open, { open = false }) {
-            listOf("ask", "deny", "allow").forEach { opt ->
-                DropdownMenuItem(text = { Text(opt.replaceFirstChar { it.uppercase() }) }, onClick = { v = opt; b.setSite(host, key, opt); open = false },
-                    leadingIcon = { if (v == opt) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) })
+        // askPullDown — iOS glass pull-down that grows out of the value on the right (user screenshot 14:01: the Material
+        // dropdown was purple and pinned to the left): ✓ column, then Ask / Deny / Allow; same pop animation as every menu.
+        val dens = androidx.compose.ui.platform.LocalDensity.current
+        AnimatedPopup(open, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd,
+            offset = androidx.compose.ui.unit.IntOffset(with(dens) { (-8).dp.roundToPx() }, with(dens) { 46.dp.roundToPx() }),
+            onDismissRequest = { open = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
+            GlassPanel(Modifier.padding(horizontal = 8.dp).width(200.dp).pop(TransformOrigin(0.9f, 0f)), radius = 26.dp) {
+                listOf("ask", "deny", "allow").forEach { opt ->
+                    Row(Modifier.fillMaxWidth().height(48.dp).iosPressRow { v = opt; b.setSite(host, key, opt); open = false }.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(30.dp)) { if (v == opt) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = Color.Black) }
+                        Text(opt.replaceFirstChar { it.uppercase() }, fontSize = 17.sp, color = Color.Black)
+                    }
+                }
             }
         }
     }

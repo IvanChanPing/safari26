@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,12 +53,16 @@ object Ios {
 
 /** glassPanel — rounded translucent-white panel with soft shadow (menus, bars, sheets). */
 @Composable
-fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean = false, contentAlpha: (() -> Float)? = null,
+               content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier.shadow(18.dp, RoundedCornerShape(radius), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
             .clip(RoundedCornerShape(radius)).background(if (dark) Ios.GlassDark else Ios.Glass),
-        content = content
-    )
+    ) {
+        // contentAlpha — greys out only the rows while a submenu sits on top; the glass panel itself stays solid
+        // (user video 14:03: dimming the whole panel made the parent menu's rows float over the tab cards)
+        if (contentAlpha == null) content() else Column(Modifier.fillMaxWidth().graphicsLayer { alpha = contentAlpha() }, content = content)
+    }
 }
 
 /** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search). */

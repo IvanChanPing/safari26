@@ -257,7 +257,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         AndroidView(
             factory = { pageHost },
             modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding())
-                .padding(top = if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // Top layout offset = topPageSlide translationY; TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
+                // no TabGroupBanner band any more (user 2026-12-09 "Tab group pill should not have a bar"): page runs under the pill
                 .graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
         )
         // 1a. topFade — Top layout: soft page-coloured fade over the status bar + upper pill area once content runs under
@@ -282,7 +282,6 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         val swipeTo = swipe.target
         if (swipeTo != null) {
             Box(Modifier.fillMaxSize().then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding())
-                .padding(top = if (groupName != null && !ui.fullscreen && swipeTo.url != null) 68.dp else 0.dp)
                 .graphicsLayer {
                     translationX = if (swipe.committed) 0f else swipe.x.value + swipe.dir * (swipe.widthPx + swipe.gapPx)
                     alpha = swipe.previewAlpha.value
@@ -301,7 +300,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
             Row(
                 Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp + topOffNow).height(47.dp)
-                    .shadow(8.dp, CircleShape, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
+                    // pill shadow stronger now that it floats over the page itself (user 2026-12-09 "Also shadow where it goes")
+                    .shadow(14.dp, CircleShape, ambientColor = Color(0x33000000), spotColor = Color(0x40000000))
                     .clip(CircleShape).background(Color(0xFFFCFCFC)).clickable { openOverview() }
                     .padding(start = 16.dp, end = 9.dp),   // end 16 pt minus the 7 dp blank right of the 21 dp chevron glyph
                 verticalAlignment = Alignment.CenterVertically
@@ -310,11 +310,6 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // 21 dp Material chevron: glyph ~6.5x10.5 dp with ~7.5 dp blank on its left = the 7 pt gap after the name
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(21.dp), tint = Ios.Secondary)
             }
-        }
-        // 3a. tabGroupBandHairline — thin grey line across the screen under the pill's band (iOS shots 0928/0951: line at
-        //     y≈130 pt where the web page starts), shown whenever the pill shows
-        if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
-            Box(Modifier.statusBarsPadding().padding(top = 68.dp + topOffNow).fillMaxWidth().height(0.5.dp).background(Ios.Separator))
         }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
         Overlay(ui.search) { SearchOverlay(b, ui, tab) }
