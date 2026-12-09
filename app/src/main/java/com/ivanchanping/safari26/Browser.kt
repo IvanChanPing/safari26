@@ -2,16 +2,13 @@ package com.ivanchanping.safari26
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,6 +94,9 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     val blockedHosts = mutableStateListOf<String>() // tracker hosts blocked on the current page (Privacy Report)
     var lastUsed = System.currentTimeMillis()
     var session: GeckoSession? = null
+    /** Gecko's back/forward history + scroll/form state, from ProgressDelegate.onSessionStateChange (as Firefox's
+     *  GeckoEngineSessionState). Saved to disk for normal tabs and handed to restoreState() when the tab comes back. */
+    var state: GeckoSession.SessionState? = null
     val host: String get() = hostOf(url)
 }
 
@@ -113,6 +113,7 @@ class Browser(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(2)
+    private val stateFile by lazy { android.util.AtomicFile(File(ctx.filesDir, "tab_session_state.json")) }
 
     var fontFactor by mutableFloatStateOf(prefs.getFloat("fontFactor", 1f))
     val runtime: GeckoRuntime = Gecko.runtime(ctx, fontFactor)
@@ -286,6 +287,7 @@ class Browser(private val ctx: Context) {
             override fun onPageStart(session: GeckoSession, url: String) { t.loading = true; t.progress = 5 }
             override fun onPageStop(session: GeckoSession, success: Boolean) { t.loading = false; t.progress = 100 }
             override fun onProgressChange(session: GeckoSession, progress: Int) { t.progress = progress }
+            override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) { t.state = sessionState }
             override fun onSecurityChange(session: GeckoSession, securityInfo: GeckoSession.ProgressDelegate.SecurityInformation) { t.secure = securityInfo }
         })
         s.setContentDelegate(object : GeckoSession.ContentDelegate {
@@ -364,15 +366,32 @@ class Browser(private val ctx: Context) {
     private fun recover(t: Tab, why: String) {
         Diag.log("content process $why on ${t.host}")
         main.post {
-            val url = t.url
+            // Firefox (CrashMiddleware) keeps the crashed tab's last session state and rebuilds the tab from it.
+            ReaderExt.detach(t)
             t.session?.close(); t.session = null
-            if (url != null) load(t, url)
+            wake(t)
         }
     }
 
     // ---------------------------------------------------------------- site settings (Website Settings)
     fun site(host: String, key: String, def: String = "ask"): String = prefs.getString("site:$host:$key", def) ?: def
-    fun setSite(host: String, key: String, value: String) { prefs.edit().putString("site:$host:$key", value).apply() }
+    fun setSite(host: String, key: String, value: String) {
+        prefs.edit().putString("site:$host:$key", value).apply()
+        // GeckoView stores content-permission answers itself and never asks again (GeckoView docs, "Working with Site
+        // Permissions"), so a Website Settings change must also go into Gecko's store, as Firefox does via
+        // StorageController.setPermission. Camera/microphone are media permissions Gecko does not store.
+        if (key == "location") {
+            val v = when (value) {
+                "allow" -> GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                "deny" -> GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                else -> GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT
+            }
+            runtime.storageController.allPermissions.accept({ list ->
+                list?.filter { it.permission == GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION && hostOf(it.uri) == host }
+                    ?.forEach { runtime.storageController.setPermission(it, v) }
+            }, { e -> Diag.log("setPermission: $e") })
+        }
+    }
 
     private fun decide(host: String, key: String, label: String, done: (Boolean) -> Unit) {
         main.post {
@@ -446,33 +465,29 @@ class Browser(private val ctx: Context) {
         val body = r.body ?: return
         val name = fileName(r.uri, r.headers)
         val mime = r.headers?.entries?.firstOrNull { it.key.equals("content-type", true) }?.value?.substringBefore(';') ?: "application/octet-stream"
-        io.execute {
-            try {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val cv = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, mime)
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: error("no MediaStore row")
-                    ctx.contentResolver.openOutputStream(uri)!!.use { out -> body.use { it.copyTo(out) } }
-                } else {
-                    val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir
-                    File(dir, name).outputStream().use { out -> body.use { it.copyTo(out) } }
-                }
-                main.post { onToast?.invoke("Downloaded $name") }
-            } catch (e: Exception) {
-                Diag.log("download failed $name: $e")
-                main.post { onToast?.invoke("Download failed") }
-            }
+        if (r.statusCode >= 400) { body.close(); onToast?.invoke("Download failed (${r.statusCode})"); return }
+        val length = r.headers?.entries?.firstOrNull { it.key.equals("content-length", true) }?.value?.trim()?.toLongOrNull()
+        // Firefox runs downloads in a foreground service with a progress notification (DownloadService.kt).
+        // Android 13+: the notification needs POST_NOTIFICATIONS; ask once, the download runs either way.
+        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            && !prefs.getBoolean("askedNotif", false)) {
+            prefs.edit().putBoolean("askedNotif", true).apply()
+            onAndroidPermissions?.invoke(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS)) {}
         }
+        onToast?.invoke("Downloading $name")
+        DownloadService.enqueue(ctx, DownloadService.Job(name, mime, length, body) { ok, n ->
+            main.post { onToast?.invoke(if (ok) "Downloaded $n" else "Download failed") }
+        })
     }
 
-    fun downloadLink(url: String) {
-        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-        val req = android.app.DownloadManager.Request(Uri.parse(url))
-            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName(url, null))
-        try { dm.enqueue(req); onToast?.invoke("Downloading…") } catch (e: Exception) { Diag.log("downloadLink: $e"); onToast?.invoke("Download failed") }
+    /** "Download Linked File": fetched through Gecko's own network stack (GeckoWebExecutor, as Firefox's
+     *  GeckoViewFetchClient) so the site's cookies/login apply; private tabs use FETCH_FLAGS_PRIVATE. */
+    fun downloadLink(url: String, private: Boolean = currentTab?.private == true, referrer: String? = currentTab?.url) {
+        val req = org.mozilla.geckoview.WebRequest.Builder(url).apply { referrer?.let { referrer(it) } }.build()
+        org.mozilla.geckoview.GeckoWebExecutor(runtime)
+            .fetch(req, if (private) org.mozilla.geckoview.WebRequest.FETCH_FLAGS_PRIVATE else org.mozilla.geckoview.WebRequest.FETCH_FLAGS_NONE)
+            .accept({ r -> main.post { if (r != null) saveDownload(r) else onToast?.invoke("Download failed") } },
+                { e -> Diag.log("downloadLink: $e"); main.post { onToast?.invoke("Download failed") } })
     }
 
     fun setThumb(t: Tab, bmp: Bitmap?) {
@@ -496,6 +511,16 @@ class Browser(private val ctx: Context) {
         o.put("bookmarks", list(bookmarks)); o.put("reading", list(readingList)); o.put("closed", list(recentlyClosed))
         o.put("folders", JSONArray(folders.toList()))
         o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time)) } })
+        // Tab session states go to their own file, written atomically off the main thread (Firefox SessionStorage uses
+        // AtomicFile too). Same order as the saved "tabs" list; private tabs are never written.
+        val states = JSONArray().apply { tabs.filter { !it.private }.forEach { put(it.state?.toString() ?: "") } }.toString()
+        io.execute {
+            synchronized(stateFile) {
+                val f = stateFile; var out: java.io.FileOutputStream? = null
+                try { out = f.startWrite(); out.write(states.toByteArray(Charsets.UTF_8)); f.finishWrite(out) }
+                catch (e: Exception) { out?.let { f.failWrite(it) }; Diag.log("tab state write failed: $e") }
+            }
+        }
         prefs.edit().putString("state", o.toString())
             .putInt("readerTheme", readerTheme).putInt("readerFontType", readerFontType).putInt("readerSize", readerSize)
             .putBoolean("lockPrivate", lockPrivate).putBoolean("privateIntroSeen", privateIntroSeen)
@@ -520,6 +545,11 @@ class Browser(private val ctx: Context) {
                     tabs.add(t); ids.add(t.id)
                 }
             }
+            try {
+                val st = JSONArray(String(stateFile.readFully(), Charsets.UTF_8))
+                ids.forEachIndexed { i, id -> st.optString(i).takeIf { it.isNotEmpty() }?.let { s ->
+                    tabs.firstOrNull { it.id == id }?.state = GeckoSession.SessionState.fromString(s) } }
+            } catch (_: java.io.FileNotFoundException) {} catch (e: Exception) { Diag.log("tab state read failed: $e") }
             o.optJSONObject("current")?.let { c -> c.keys().forEach { k -> ids.getOrNull(c.getInt(k))?.let { currentId[k] = it } } }
             space = o.optString("space", SPACE_DEFAULT).takeIf { s -> s == SPACE_DEFAULT || groups.any { it.id == s } } ?: SPACE_DEFAULT
             fun read(key: String, into: MutableList<Bookmark>) = o.optJSONArray(key)?.let { a ->
@@ -532,7 +562,13 @@ class Browser(private val ctx: Context) {
     }
 
     /** Tabs restored from disk get their session (and page) when first shown. */
-    fun wake(t: Tab) { if (t.url != null && t.session == null) { ensureSession(t).loadUri(t.url!!) } }
+    fun wake(t: Tab) {
+        if (t.url == null || t.session != null) return
+        val s = ensureSession(t)
+        // As Firefox GeckoEngineSession.restoreState: an empty state is skipped (bug 1687523), then fall back to the URL.
+        val st = t.state
+        if (!st.isNullOrEmpty()) s.restoreState(st) else s.loadUri(t.url!!)
+    }
 
     fun onBackground() { privateUnlocked = false; save() }
 

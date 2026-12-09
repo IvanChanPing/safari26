@@ -2,6 +2,16 @@
 
 - Adds real browsing on GeckoView 162 with strict privacy, plus Safari-style bar, search, page menus, reader view, link previews, tab groups, private browsing, bookmarks, reading list and history, built as per-ABI APKs signed with the 0.1 key.
 
+## 0.5 — 2026-12-09
+- Tabs keep their history like Firefox: each tab's Back/Forward list and scroll position (GeckoView session state) is
+  saved on the phone and restored when the tab is opened again after the app restarts, and after a page crash.
+- Downloads now run like Firefox's: a foreground download service with a "Downloading <file>" notification and progress
+  bar (keeps going if you leave the app), then "Download complete". Files go to the phone's Downloads folder.
+- "Download Image" / "Download Linked File" now download through the browser engine itself, so files that need you to be
+  logged in download correctly; private tabs download privately.
+- Website Settings > Location now really changes what the site gets (the engine remembers its own answer, so the setting
+  is passed to it, as Firefox does).
+
 ## 0.4 — 2026-12-09
 - Reader view is now FIREFOX'S OWN reader (Mozilla's readerview web extension, copied unchanged): it reads the page you
   already have open, so logged-in and script-built pages work. "Show Reader" only lights up when Firefox says the page
