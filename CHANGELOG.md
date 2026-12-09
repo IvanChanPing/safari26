@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Tab overview: dragging a card near the top or bottom edge now scrolls the grid so you can move it to tabs off screen.
 - Smoother scrolling: the app now asks the phone for its fastest screen refresh rate (it was running at 60 Hz on a 120 Hz screen).
 - Tab overview: hold a tab card and drag it to move it to a new place (the menu closes as soon as you move; other cards slide aside; the new order is saved).
 - Tab overview opens already scrolled to the current tab, so the page zooms straight into its card (it used to open at the top and then scroll down).

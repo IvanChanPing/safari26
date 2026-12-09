@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
@@ -121,7 +122,46 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
     var dragId by remember { mutableStateOf<Long?>(null) }                 // card being dragged to a new place
     var dragOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var dragLive by remember { mutableStateOf(false) }                     // finger still down (glide after drop does not auto-scroll)
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = list.indexOf(b.currentTab).coerceAtLeast(0))
+    // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
+    // drag offset by the slot change so the card stays under the finger
+    fun dragHit(t: Tab) {
+        val info = gridState.layoutInfo.visibleItemsInfo
+        val me = info.firstOrNull { it.key == t.id } ?: return
+        val cx = me.offset.x + me.size.width / 2f + dragOff.x; val cy = me.offset.y + me.size.height / 2f + dragOff.y
+        val over = info.firstOrNull { it.key != t.id && cx >= it.offset.x && cx <= it.offset.x + it.size.width &&
+            cy >= it.offset.y && cy <= it.offset.y + it.size.height }
+        val ot = over?.let { o -> list.firstOrNull { it.id == o.key } }
+        if (over != null && ot != null && ot.pinned == t.pinned) {
+            b.moveTab(t, ot)
+            dragOff += androidx.compose.ui.geometry.Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat())
+        }
+    }
+    // dragAutoScroll — while a dragged card is within 48 dp of the grid's top edge or of the toolbar (bottom content
+    // padding), scroll the grid every frame; speed grows quadratically to 1500 px/s at the edge (compose-dnd
+    // DragAutoScroll defaults). The scrolled amount is added to dragOff so the card stays under the finger.
+    val edgePx = with(LocalDensity.current) { 48.dp.toPx() }
+    LaunchedEffect(dragId) {
+        val id = dragId ?: return@LaunchedEffect
+        var last = androidx.compose.runtime.withFrameMillis { it }
+        while (dragId == id && dragLive) {
+            val now = androidx.compose.runtime.withFrameMillis { it }
+            val dt = (now - last).coerceAtMost(50L); last = now
+            val li = gridState.layoutInfo
+            val me = li.visibleItemsInfo.firstOrNull { it.key == id } ?: continue
+            val top = me.offset.y + dragOff.y - li.viewportStartOffset
+            val bottom = li.viewportEndOffset - li.afterContentPadding - (me.offset.y + me.size.height + dragOff.y)
+            val speed = when {
+                top < edgePx -> -1500f * ((edgePx - top) / edgePx).coerceIn(0f, 1f).let { it * it }
+                bottom < edgePx -> 1500f * ((edgePx - bottom) / edgePx).coerceIn(0f, 1f).let { it * it }
+                else -> 0f
+            }
+            if (speed == 0f) continue
+            val used = gridState.scrollBy(speed * dt / 1000f)
+            if (used != 0f) { dragOff += androidx.compose.ui.geometry.Offset(0f, used); list.firstOrNull { it.id == id }?.let { dragHit(it) } }
+        }
+    }
     val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
     // singleGrow — iOS run 48252101113 t≈449.6: when the second-last tab closes, the last card moves to the big centred slot
@@ -209,25 +249,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                             else Modifier.animateItem(fadeInSpec = tween(220, easing = IosEase), placementSpec = tween(220, easing = IosEase), fadeOutSpec = null))
                             .then(if (single) Modifier.graphicsLayer { scaleX = grow.value; scaleY = grow.value } else Modifier)
                             .zIndex(if (dragId == t.id) 2f else if (liftedId == t.id) 1f else 0f),
-                        onDragStart = { dragId = t.id; dragOff = androidx.compose.ui.geometry.Offset.Zero },
-                        onDrag = { d ->
-                            dragOff += d
-                            // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
-                            // drag offset by the slot change so the card stays under the finger
-                            val info = gridState.layoutInfo.visibleItemsInfo
-                            val me = info.firstOrNull { it.key == t.id }
-                            if (me != null) {
-                                val cx = me.offset.x + me.size.width / 2f + dragOff.x; val cy = me.offset.y + me.size.height / 2f + dragOff.y
-                                val over = info.firstOrNull { it.key != t.id && cx >= it.offset.x && cx <= it.offset.x + it.size.width &&
-                                    cy >= it.offset.y && cy <= it.offset.y + it.size.height }
-                                val ot = over?.let { o -> list.firstOrNull { it.id == o.key } }
-                                if (over != null && ot != null && ot.pinned == t.pinned) {
-                                    b.moveTab(t, ot)
-                                    dragOff += androidx.compose.ui.geometry.Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat())
-                                }
-                            }
-                        },
+                        onDragStart = { dragId = t.id; dragLive = true; dragOff = androidx.compose.ui.geometry.Offset.Zero },
+                        onDrag = { d -> dragOff += d; dragHit(t) },
                         onDragEnd = {
+                            dragLive = false
                             b.save()
                             flyScope.launch {   // dragDrop — glide into the new slot, then hand the card back to the grid
                                 val a = Animatable(dragOff, androidx.compose.ui.geometry.Offset.VectorConverter)
