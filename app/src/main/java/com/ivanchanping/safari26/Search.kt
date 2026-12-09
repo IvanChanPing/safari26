@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -14,7 +16,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.NorthWest
+import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material3.Icon
@@ -91,31 +93,42 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
         if (!touched || v.text.isBlank()) {
             StartPage(b, private, onOpen = { go(it) }, onCustomize = { ui.customize = true }, topInset = 0.dp)
         } else {
-            LazyColumn(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 90.dp).imePadding()) {
+            // typing: plain white page behind the list (iOS clip 616 f43+), not the grey Start Page background
+            LazyColumn(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Color.White).statusBarsPadding().padding(bottom = 90.dp).imePadding()) {
                 if (suggestions.isNotEmpty()) {
-                    item { Text("Google Suggestions", fontSize = 13.sp, color = Ios.Secondary, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 6.dp)) }
+                    item { Text("Google Suggestions", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 8.dp, bottom = 4.dp)) }
                     suggestions.forEachIndexed { i, s ->
                         item {
-                            // suggestionRow — first row highlighted grey pill; ↖ fills the field without searching
-                            Row(Modifier.padding(horizontal = 10.dp).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp))
-                                .background(if (i == 0) Ios.Fill else Color.Transparent).clickable { go(s) }.padding(start = 12.dp),
+                            // suggestionRow (iOS clip 616): 52 pt rows; first row sits on a grey capsule (x16..386); black magnifier
+                            // at x36, text from x64 — the letters you typed in black, the rest of the suggestion grey; on the right a
+                            // thin grey circle with ↙ (points at the field below) fills the field without searching
+                            val ink = if (private) Color.White else Color.Black
+                            Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
+                                .background(if (i == 0) Ios.Fill else Color.Transparent).clickable { go(s) }.padding(start = 20.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Search, null, Modifier.size(18.dp), tint = Ios.Secondary)
-                                Spacer(Modifier.width(12.dp))
-                                Text(s, fontSize = 17.sp, modifier = Modifier.weight(1f), color = if (private) Color.White else Color.Black)
+                                Icon(Icons.Filled.Search, null, Modifier.size(17.dp), tint = ink)
+                                Spacer(Modifier.width(11.dp))
+                                val typed = v.text.trim()
+                                val split = if (typed.isNotEmpty() && s.startsWith(typed, ignoreCase = true)) typed.length else 0
+                                Text(androidx.compose.ui.text.buildAnnotatedString {
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = ink)) { append(s.take(split)) }
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = if (split == 0) ink else Ios.Secondary)) { append(s.drop(split)) }
+                                }, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
                                 Box(Modifier.size(44.dp).clickable { v = TextFieldValue(s, TextRange(s.length)) }, contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.NorthWest, "Fill in", Modifier.size(16.dp), tint = Ios.Secondary)
+                                    Box(Modifier.size(18.dp).border(1.dp, Ios.Secondary, CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.SouthWest, "Fill in", Modifier.size(11.dp), tint = Ios.Secondary)
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 if (onPage > 0) {
-                    item { Text("On This Page ($onPage matches)", fontSize = 13.sp, color = Ios.Secondary, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp)) }
+                    item { Text("On This Page ($onPage matches)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 4.dp)) }
                     item {
-                        Row(Modifier.fillMaxWidth().height(46.dp).clickable { ui.search = false; ui.find = v.text.trim() }.padding(start = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.FindInPage, null, Modifier.size(18.dp), tint = Ios.Secondary)
-                            Spacer(Modifier.width(12.dp))
+                        Row(Modifier.fillMaxWidth().height(52.dp).clickable { ui.search = false; ui.find = v.text.trim() }.padding(start = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.FindInPage, null, Modifier.size(17.dp), tint = if (private) Color.White else Color.Black)
+                            Spacer(Modifier.width(11.dp))
                             Text("Find “${v.text.trim()}”", fontSize = 17.sp, color = if (private) Color.White else Color.Black)
                         }
                     }
