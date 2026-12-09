@@ -14,7 +14,7 @@ Source of truth: WebKit audit `answer.md` (rev cacd76e6 + iOS 27.2.1 24B156 WebC
 | WebGL readPixels not noised | exact (left alone) | - | - |
 | Known-script solid RGBA image + PNG quirk (taint) | omitted; known fingerprinting scripts are blocked by Gecko instead | Gecko ETP fingerprinting list | - |
 | Minimal vs Enhanced (tainted-script) gates | equivalent only for Minimal: noise applies where ATFP applies (Private / All / Strongest) | FpNoiseExt.kt fpNoiseMode | none |
-| Offline audio noise N(1,sd) table 1025..2048 cells | exact (table + draw); sd from create* call counts, not the real graph | noise.js startRendering | none |
+| Offline audio noise N(1,sd) table 1025..2048 cells | approx: table + draw ported; sd from create* factory calls (oscillator, compressor, biquad, delay, wave shaper, IIR), not constructors or the real graph | noise.js startRendering | none |
 | AudioBufferSource pending/loop multiplier | omitted | - | - |
 | One-time buffer noise | exact (WeakSet) | noise.js done | none |
 | Analyser FFT noise sd 0.25 on linear magnitude | approx: native dB converted back to linear then noised and converted | noise.js noisedDb (41a4982) | none |
@@ -24,7 +24,7 @@ Source of truth: WebKit audit `answer.md` (rev cacd76e6 + iOS 27.2.1 24B156 WebC
 | CPU 4 or 8 | equivalent (protected 4; everyone else tiered 4/8) | NavigatorHWConcurrency(+Tiered) | Gecko source read |
 | No speech voices | equivalent | +SpeechSynthesis | none |
 | GPU identity fixed | equivalent but different string ("Mozilla", not "Apple GPU") | WebGLRendererConstant/VendorConstant | Gecko source read |
-| navigator.languages primary only | equivalent (also changes Accept-Language) | runtime locales | none |
+| navigator.languages primary only | NOT effective: GeckoRuntimeSettings.computeAcceptLanguages appends the system locales after the requested one | runtime locales | GeckoView source read |
 | PDF plugin list | not checked | - | - |
 | Media device IDs salted + permission filtering | equivalent (Gecko per-origin device IDs) | Gecko default | none |
 | System-only fonts | equivalent | FontVisibility targets | box: 8/51 -> 4/51 CreepJS fonts |
@@ -34,3 +34,7 @@ Source of truth: WebKit audit `answer.md` (rev cacd76e6 + iOS 27.2.1 24B156 WebC
 | URL / referrer filtering for tracker scripts | approx: query stripping + strict referrer for everyone, not per tainted script | Gecko query stripping | none |
 | localStorage / cookie cap / form values for tracker scripts | omitted (needs engine taint tracking) | - | - |
 | Apple Pay | n/a | - | - |
+
+Full native implementation design (5 packages, 28 acceptance cases) by a peer session:
+`agent-work/Codex/2026-10-29-read-this-chat-gpt-ses-https/docs/SAFARI_FP_IMPLEMENTATION_DESIGN.md`
+(sha256 e2228d8e...). Package A (existing owners) is next; B-E need engine-level work.

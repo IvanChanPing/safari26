@@ -3,7 +3,7 @@
  *  - AudioUtilities::applyNoise: every sample x != 0 is multiplied by m = table[hash(x) % size], each table cell one
  *    normal draw N(1, sd) made lazily; size = 2048 - (random & 0x3ff) = 1025..2048; a fresh table per call.
  *  - OfflineAudioContext: rendered buffer noised once, sd = 0.001 base + 0.01 per oscillator / dynamics compressor /
- *    biquad ("AudioBasicProcessorNode") made on that context (WebKit sums the nodes in the rendered graph).
+ *    AudioBasicProcessorNode (biquad / delay / wave shaper / IIR filter) made on that context (WebKit sums the nodes in the rendered graph).
  *  - AnalyserNode getFloat/ByteFrequencyData: sd 0.25 on the linear FFT magnitude (= +20*log10(m) dB here).
  * Runs in the page's world through exportFunction (Firefox content-script Xrays), so page code sees normal functions.
  * Gecko itself has no audio noise target (box test 2026-12-09), hence this script. Status: phone UNVERIFIED. */
@@ -96,7 +96,7 @@
   const nodes = new WeakMap();      // context -> count of oscillator / compressor / biquad nodes
   const done = new WeakSet();       // buffers already noised (WebKit clears the pending multiplier after one pass)
   const BAC = W.BaseAudioContext.prototype;
-  for (const name of ["createOscillator", "createDynamicsCompressor", "createBiquadFilter"]) {
+  for (const name of ["createOscillator", "createDynamicsCompressor", "createBiquadFilter", "createDelay", "createWaveShaper", "createIIRFilter"]) {
     const orig = BAC[name];
     if (typeof orig !== "function") continue;
     exportFunction(function () { nodes.set(this, (nodes.get(this) || 0) + 1); return orig.apply(this, arguments); },
