@@ -241,6 +241,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(21.dp), tint = Ios.Secondary)
             }
         }
+        // 3a. tabGroupBandHairline — thin grey line across the screen under the pill's band (iOS shots 0928/0951: line at
+        //     y≈130 pt where the web page starts), shown whenever the pill shows
+        if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
+            Box(Modifier.statusBarsPadding().padding(top = 68.dp).fillMaxWidth().height(0.5.dp).background(Ios.Separator))
+        }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
         Overlay(ui.search) { SearchOverlay(b, ui, tab) }
         // 4. bottomBar (or the hidden-toolbar domain chip)

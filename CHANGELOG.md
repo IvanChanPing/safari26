@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Pages inside a tab group now show the thin grey line under the band that holds the group name, like on iPhone.
 - Opening a tab from the all-tabs page (and opening the all-tabs page) now zooms the page picture to exactly where the real page sits on screen, so it no longer ends up the wrong size or shifted and jumps when the live page takes over.
 - Closing the last tab in a tab group now deletes that tab group; you are taken back to your normal tabs. (Tab groups can still also be deleted from ••• > Manage Tab Groups > Edit > the group's ••• > Delete.)
 - Recently Closed Tabs on the Start Page now look like iPhone: each closed tab is its own white rounded row showing just the title, with small gaps between rows.
