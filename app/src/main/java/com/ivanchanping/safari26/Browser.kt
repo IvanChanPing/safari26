@@ -332,6 +332,14 @@ class Browser(val ctx: Context) {
         save()
     }
 
+    /** moveTab — drag-to-reorder in the tab overview: puts [t] where [over] is (after it when moving down, before it when
+     *  moving up) in the one shared tab list; callers save() once the drag ends. */
+    fun moveTab(t: Tab, over: Tab) {
+        val from = tabs.indexOf(t); val to = tabs.indexOf(over)
+        if (from < 0 || to < 0 || from == to) return
+        tabs.removeAt(from); tabs.add(to, t)
+    }
+
     fun arrange(byTitle: Boolean) {
         val inSpace = tabsIn(space); tabs.removeAll(inSpace)
         tabs.addAll(if (byTitle) inSpace.sortedBy { it.title.lowercase() } else inSpace.sortedBy { it.host })

@@ -1,8 +1,13 @@
 package com.ivanchanping.safari26
 
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -15,7 +20,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -115,6 +119,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // in place; a tab with no snapshot (Start Page) shows at once.
     val overviewReady = !flying || flyThumb == null || (curRect != null && rootRect != null)
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
+    var dragId by remember { mutableStateOf<Long?>(null) }                 // card being dragged to a new place
+    var dragOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = list.indexOf(b.currentTab).coerceAtLeast(0))
     val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
@@ -198,9 +204,37 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                         dimmed = liftedId != null && liftedId != t.id,
                         // cardReflow — iOS run 48252101113 t≈439.1: a closed card is gone at once and the rest slide into the
                         // freed slot in ~0.2 s (tween, no physics: animateItem's defaults are bounce specs, so all three are set).
-                        modifier = Modifier.animateItem(fadeInSpec = tween(220, easing = IosEase), placementSpec = tween(220, easing = IosEase), fadeOutSpec = null)
+                        // dragged card follows the finger (no slot animation on it); the others keep animateItem so they slide aside
+                        modifier = (if (dragId == t.id) Modifier.graphicsLayer { translationX = dragOff.x; translationY = dragOff.y }
+                            else Modifier.animateItem(fadeInSpec = tween(220, easing = IosEase), placementSpec = tween(220, easing = IosEase), fadeOutSpec = null))
                             .then(if (single) Modifier.graphicsLayer { scaleX = grow.value; scaleY = grow.value } else Modifier)
-                            .zIndex(if (liftedId == t.id) 1f else 0f),
+                            .zIndex(if (dragId == t.id) 2f else if (liftedId == t.id) 1f else 0f),
+                        onDragStart = { dragId = t.id; dragOff = androidx.compose.ui.geometry.Offset.Zero },
+                        onDrag = { d ->
+                            dragOff += d
+                            // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
+                            // drag offset by the slot change so the card stays under the finger
+                            val info = gridState.layoutInfo.visibleItemsInfo
+                            val me = info.firstOrNull { it.key == t.id }
+                            if (me != null) {
+                                val cx = me.offset.x + me.size.width / 2f + dragOff.x; val cy = me.offset.y + me.size.height / 2f + dragOff.y
+                                val over = info.firstOrNull { it.key != t.id && cx >= it.offset.x && cx <= it.offset.x + it.size.width &&
+                                    cy >= it.offset.y && cy <= it.offset.y + it.size.height }
+                                val ot = over?.let { o -> list.firstOrNull { it.id == o.key } }
+                                if (over != null && ot != null && ot.pinned == t.pinned) {
+                                    b.moveTab(t, ot)
+                                    dragOff += androidx.compose.ui.geometry.Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat())
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            b.save()
+                            flyScope.launch {   // dragDrop — glide into the new slot, then hand the card back to the grid
+                                val a = Animatable(dragOff, androidx.compose.ui.geometry.Offset.VectorConverter)
+                                a.animateTo(androidx.compose.ui.geometry.Offset.Zero, tween(200, easing = IosEase)) { dragOff = value }
+                                dragId = null
+                            }
+                        },
                         onLift = { up -> if (up) liftedId = t.id else if (liftedId == t.id) liftedId = null }) {
                         if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else closeOverview { b.select(t) }
                     }
@@ -353,12 +387,15 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
 @Composable
 private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = null, ui: Ui? = null, onSelectTabs: () -> Unit = {},
                     dimmed: Boolean = false, modifier: Modifier = Modifier, onLift: (Boolean) -> Unit = {},
-                    onThumbBounds: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null, hideForFly: Boolean = false, onOpen: () -> Unit) {
+                    onThumbBounds: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null, hideForFly: Boolean = false,
+                    onDragStart: () -> Unit = {}, onDrag: (androidx.compose.ui.geometry.Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
+                    onOpen: () -> Unit) {
     // cardMenu — long-press a card (iOS capture 0581-0587): glass menu Copy Link / Pin Tab / Duplicate Tab / Select Tabs /
     // Move Tab > (stacked submenu: groups with ✓ on the current one + New Tab Group) / red Close Tab.
     // cardLift — while its menu is open the card grows a little and loses its X; every other card dims (capture 0581-0585).
     var menu by remember { mutableStateOf(false) }
     var moveMenu by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // swipeToClose — drag a card left (iOS capture 0449-0451): it follows the finger and fades; let go past ~35% of its
     // width and it slides off and the tab closes (other cards reflow), otherwise it slides back. Off in Select Tabs mode.
     val swipeX = remember { Animatable(0f) }
@@ -391,7 +428,41 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
         Box(Modifier.graphicsLayer { alpha = if (hideForFly) 0f else 1f }.onGloballyPositioned { c -> onThumbBounds?.invoke(c.boundsInWindow()) }
             .fillMaxWidth().aspectRatio(0.72f).shadow(if (current) 10.dp else 4.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp)).background(Color.White)
-            .combinedClickable(onLongClick = if (selected == null && ui != null) ({ menu = true }) else null, onClick = onOpen)) {
+            // cardGesture — tap opens; hold lifts the card + opens its menu (as before); moving after the hold closes the menu
+            // and DRAGS the card to a new place (user 2026-12-09 "long press ... drag and reposition", iOS does the same).
+            // A move before the hold is left unconsumed so the sideways swipe-to-close and the grid's scroll still work.
+            .pointerInput(t.id, selected == null && ui != null) {
+                val canLift = selected == null && ui != null
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
+                    var moved = false
+                    val up = withTimeoutOrNull(if (canLift) viewConfiguration.longPressTimeoutMillis else Long.MAX_VALUE) {
+                        var r: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (c.changedToUp()) { r = c; break }
+                            if (c.isConsumed || (c.position - down.position).getDistance() > slop) { moved = true; break }
+                        }
+                        r
+                    }
+                    if (up != null) { if (!up.isConsumed) { up.consume(); onOpen() }; return@awaitEachGesture }
+                    if (moved || !canLift) return@awaitEachGesture
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    menu = true
+                    var dragging = false
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (c.changedToUp()) { c.consume(); break }
+                        if (!dragging && (c.position - down.position).getDistance() > slop) {
+                            dragging = true; menu = false; moveMenu = false; onDragStart()
+                        }
+                        if (dragging) onDrag(c.positionChange())
+                        c.consume()
+                    }
+                    if (dragging) onDragEnd()
+                }
+            }) {
             // cardMenu (iOS captures 0583/0586): 250 pt glass panel centred under the lifted card, just below its caption,
             // 42 pt rows (no separators): Copy Link, Pin Tab, Duplicate Tab, Select Tabs, Move Tab >, red Close Tab.
             // Move Tab > stacks a second panel over the lower rows (header "Move Tab ⌄", ✓ current group, New Tab Group);
