@@ -132,6 +132,23 @@ data class Visit(val title: String, val url: String, val time: Long)
 
 /** Known tracking query parameters (PrivacyTests.org "Tracking query parameter tests", the list Apple's Link Tracking
  *  Protection was taken from; read 2026-12-09). Stripped by Gecko per Browser.applyEngineSettings. */
+/** AMP cache / viewer address -> the publisher's own address, or null. Formats: AMP Toolbox cache-url README
+ *  ("https://www-example-com.cdn.ampproject.org/c/s/www.example.com/" = https://www.example.com/, no "s/" = http) and
+ *  Google's AMP viewer google.<tld>/amp/s/<host>/<path>. */
+fun deAmp(url: String): String? {
+    val u = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+    val host = u.host ?: return null
+    val path = u.encodedPath ?: return null
+    val rest: String = when {
+        host.endsWith(".cdn.ampproject.org") && (path.startsWith("/c/") || path.startsWith("/v/")) -> path.substring(3)
+        (host.startsWith("www.google.") || host.startsWith("google.")) && path.startsWith("/amp/") -> path.substring(5)
+        else -> return null
+    }
+    val (scheme, target) = if (rest.startsWith("s/")) "https" to rest.substring(2) else "http" to rest
+    if (target.isBlank() || !target.contains('.')) return null
+    return "$scheme://$target" + (u.encodedQuery?.let { "?$it" } ?: "")
+}
+
 const val UBO_ID = "uBlock0@raymondhill.net"
 const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
 
@@ -452,6 +469,15 @@ class Browser(val ctx: Context) {
                 // Website Settings > Request Desktop Website is per site: apply it whenever we arrive on that site.
                 if (!reader && newHost) { val want = site(hostOf(page), "desktop", "no") == "yes"; if (want != t.desktop) setDesktop(t, want) }
                 if (!t.private) { save(); learnSiteSearch(page) }
+            }
+            // De-AMP (Brave "Auto-redirect AMP pages", user 2026-12-09 "all Brave stuff"; on with Prevent Cross-Site Tracking):
+            // an AMP cache / Google AMP viewer address is turned into the publisher's own page before anything loads.
+            override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
+                val real = if (prefs.getBoolean("set:preventTracking", true)) deAmp(request.uri) else null
+                if (real == null) return GeckoResult.allow()
+                Diag.log("deAmp ${hostOf(request.uri)} -> ${hostOf(real)}")
+                main.post { session.loadUri(real) }
+                return GeckoResult.deny()
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { t.canBack = canGoBack }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward }

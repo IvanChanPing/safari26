@@ -15,6 +15,7 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Stops "bounce" trackers: sites that quickly send you through a tracking address on the way to the page you wanted.
 - Blocks email trackers in Private Browsing.
 - Asks every website not to sell or share your data (Global Privacy Control, as Brave does).
+- Skips AMP copies: links to Google AMP pages open the publisher's own page instead (Brave's "de-AMP").
 - Hide IP Address > From Trackers turns on the strongest tracker blocking. There is no relay service, so the
   websites you visit directly still see your IP address.
 

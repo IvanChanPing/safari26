@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Links to Google AMP copies of pages now open the real page, like Brave (on with Prevent Cross-Site Tracking).
 - First-run tip in the tab overview, as Safari shows it: "Quickly Access All Tabs" (swipe up from the address bar); close it with its x.
 - The README now lists every privacy feature in the app.
 - New Block Ads switch (Settings > Privacy & Security) like Brave Shields: turns on the uBlock Origin ad blocker (you confirm the install once). Also removes TikTok, X, Instagram and Google app tracking codes from links.
