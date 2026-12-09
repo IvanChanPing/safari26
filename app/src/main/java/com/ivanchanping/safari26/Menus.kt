@@ -387,17 +387,21 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url, select = !b.openLinksInBackground); ui.library = false; done() }
             MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {
                 Icon(if (groupsOpen) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
-            }) { groupsOpen = !groupsOpen }
+            }) { groupsOpen = !groupsOpen; Diag.log("linkMenu openInTabGroup expanded=$groupsOpen url=${hostOf(spec.url)}") }
             if (groupsOpen) {
                 // Open in Tab Group expands inline: New Tab Group / every space
                 MenuRow("New Tab Group", Icons.Outlined.AddBox) {
+                    Diag.log("linkMenu newTabGroup url=${hostOf(spec.url)}")
                     done()
                     ui.alert = AlertSpec("Open in New Tab Group", "This will open “${hostOf(spec.url)}” in a new Tab Group.") { name ->
                         b.newTab(b.createGroup(name).id, spec.url)
                     }
                 }
                 (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
-                    MenuRow(b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) { b.newTab(s, spec.url); ui.library = false; done() }
+                    MenuRow(b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
+                        val t = b.newTab(s, spec.url); ui.library = false; done()
+                        Diag.log("linkMenu openInGroup space='${b.spaceName(s)}' url=${hostOf(spec.url)} tab=${t.id} current=${b.currentTab?.id == t.id}")
+                    }
                 }
             } else if (fav != null) {
                 MenuDivider()

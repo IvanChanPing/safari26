@@ -160,7 +160,7 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SectionHeader("History"); Spacer(Modifier.weight(1f))
-                        Text("Clear", color = Ios.Blue, fontSize = 17.sp, modifier = Modifier.padding(end = 24.dp, top = 14.dp).clickable { b.history.clear(); b.save() })
+                        Text("Clear", color = Ios.Blue, fontSize = 17.sp, modifier = Modifier.padding(end = 24.dp, top = 14.dp).clickable { ui.clearHistory = true })
                     }
                     WhiteGroup {
                         b.history.take(200).forEach { v ->

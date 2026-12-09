@@ -91,6 +91,7 @@ class Ui {
     var addBookmark by mutableStateOf<BookmarkDraft?>(null)
     var alert by mutableStateOf<AlertSpec?>(null)
     var confirm by mutableStateOf<ConfirmSpec?>(null)
+    var clearHistory by mutableStateOf(false)          // Clear History sheet (ClearHistory.kt)
     var link by mutableStateOf<LinkSpec?>(null)
     var textPill by mutableStateOf(false)
     var hideToolbar by mutableStateOf(false)
@@ -103,7 +104,7 @@ class Ui {
     var fullscreen by mutableStateOf(false)            // a page (video) asked for full screen: hide all bars
     var backHistory by mutableStateOf(false)          // long-press Back: back-history popover over the bar
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
-    fun anyOpen() = pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
+    fun anyOpen() = clearHistory || pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
         addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize || settings
     fun closeTop(): Boolean {
         when {
@@ -115,6 +116,7 @@ class Ui {
             manageGroups -> manageGroups = false
             security -> security = false
             privacy -> privacy = false
+            clearHistory -> clearHistory = false
             customize -> customize = false
             pageSheet -> pageSheet = false
             library -> library = false
@@ -360,6 +362,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
         Overlay(ui.library) { LibrarySheet(b, ui) }
         Overlay(ui.settings) { SettingsScreen(b, ui) }    // before the alerts: its Clear History confirm draws on top
+        Overlay(ui.clearHistory) { ClearHistorySheet(b, ui) }   // over History (Library) and Settings, both open it
         Overlay(ui.link) { LinkMenu(b, ui, it) }          // after the Bookmarks sheet: its rows open this menu on top
         Overlay(ui.customize) { CustomizeSheet(b) { ui.customize = false } }
         Overlay(ui.addBookmark) { AddBookmarkSheet(b, ui, it) }

@@ -220,12 +220,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("Import", chevron = false, color = Ios.Blue) { importer.launch(arrayOf("text/html", "application/zip", "application/json", "*/*")) }
         SRow("Export", chevron = false, color = Ios.Blue) { exporter.launch("Safari Export.zip") }
         SRow("Clear History and Website Data", chevron = false, color = Ios.Blue, divider = false) {
-            ui.confirm = ConfirmSpec("Clear History and Website Data?", "This will remove history, cookies and other browsing data.",
-                "Clear History and Data", destructive = true) {
-                b.history.clear(); b.save()
-                b.runtime.storageController.clearData(StorageController.ClearFlags.ALL)
-                ui.toast = "History cleared"
-            }
+            ui.clearHistory = true   // iOS Clear History sheet (ClearHistory.kt)
         }
     }
     Group("Settings for Websites") {
@@ -532,7 +527,7 @@ private fun Flag(prefs: SharedPreferences, title: String, key: String, def: Bool
 
 /** iosToggle — iOS 26 pill switch (64x28 track, 38x24 pill knob), green when on; tween slide, no physics. */
 @Composable
-private fun IosToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun IosToggle(on: Boolean, onChange: (Boolean) -> Unit) {
     val x by animateDpAsState(if (on) 24.dp else 2.dp, tween(200, easing = IosEase), label = "toggleX")
     val c by animateColorAsState(if (on) SetGreen else Color(0x29787880), tween(200, easing = IosEase), label = "toggleC")
     Box(Modifier.size(64.dp, 28.dp).clip(CircleShape).background(c).clickable { onChange(!on) }) {
