@@ -115,3 +115,4 @@
 - New project. Base screen = iOS 26.5 Safari start page (onboarding "Start Page" card, Privacy Report card, Edit pill,
   floating Back / "Search or enter website" / More bar), built from the simulator capture in
   coord/safari-sim-20261207/SPEC/START_PAGE.md. Close (x) hides the onboarding card.
+- Opening the tab overview now shrinks the page slightly past its card and settles back, like iOS; the tab-group ••• menu is now a glass menu beside its button.

@@ -35,8 +35,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -103,12 +101,14 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val flyThumb = b.currentTab?.thumb
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withTimeoutOrNull(150) { snapshotFlow { curRect }.first { it != null } }
-        fly.animateTo(1f, tween(480, easing = IosEase))
+        // the card overshoots past its slot (≈0.8x its size, frames t≈8131.28 / 1473.65) then settles: overshoot ease, no physics
+        fly.animateTo(1f, tween(560, easing = CubicBezierEasing(0.3f, 0.9f, 0.25f, 1.6f)))
     }
     fun closeOverview(then: () -> Unit = {}) {
         flyScope.launch { then(); kotlinx.coroutines.delay(32); fly.animateTo(0f, tween(220, easing = IosEase)); ui.overview = false }
     }
     val chrome = ((fly.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
+    val flying = fly.isRunning || fly.value < 1f
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
     val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
@@ -172,7 +172,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
                         onThumbBounds = if (t === b.currentTab) ({ r -> curRect = r }) else null,
-                        hideForFly = t === b.currentTab && t.thumb != null && fly.value < 1f,
+                        hideForFly = t === b.currentTab && t.thumb != null && flying,
                         onSelectTabs = { selecting = true; selected.add(t.id) },
                         dimmed = liftedId != null && liftedId != t.id,
                         modifier = Modifier.zIndex(if (liftedId == t.id) 1f else 0f),
@@ -296,14 +296,14 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
       }
         // flyingPage — the current page's snapshot travelling between full screen and its card's thumbnail slot (pageZoom)
         val cr = curRect; val rr = rootRect
-        if (fly.value < 1f && flyThumb != null && cr != null && rr != null) {
+        if (flying && flyThumb != null && cr != null && rr != null) {
             val f = fly.value
             fun mix(a: Float, z: Float) = a + (z - a) * f
             val x = mix(0f, cr.left - rr.left); val y = mix(0f, cr.top - rr.top)
             val w = mix(rr.width, cr.width); val h = mix(rr.height, cr.height)
             val dens = LocalDensity.current
             Image(flyThumb, null, Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
-                .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).clip(RoundedCornerShape((22f * f).dp)),
+                .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).clip(RoundedCornerShape((22f * f.coerceIn(0f, 1f)).dp)),
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
     }
@@ -471,14 +471,22 @@ private fun GroupRow(name: String, icon: androidx.compose.ui.graphics.vector.Ima
     MenuRow(name, icon, trailing = {
         if (editGroup != null && b != null && ui != null) Box {
             Icon(Icons.Outlined.MoreHoriz, "More", Modifier.size(26.dp).clip(CircleShape).clickable { more = true }, tint = Ios.Blue)
-            DropdownMenu(more, { more = false }) {
-                DropdownMenuItem(text = { Text("Copy Links") }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = {
+            // groupMoreMenu (iOS capture 0273): 250 pt glass panel, right edge on the •••, centred on it vertically:
+            // [Copy Links] | [Rename, red Delete]
+            if (more) androidx.compose.ui.window.Popup(popupPositionProvider = GroupMenuPosition, onDismissRequest = { more = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+              GlassPanel(Modifier.width(250.dp).alertPop(), radius = 34.dp) {
+                Spacer(Modifier.height(10.dp))
+                TabMenuRow("Copy Links", Icons.Outlined.Link) {
                     more = false; b.copy(b.tabsIn(editGroup.id).mapNotNull { it.url }.joinToString("\n")); ui.toast = "Links copied"
-                })
-                DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = {
+                }
+                Box(Modifier.fillMaxWidth().height(21.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 27.dp, end = 22.dp), thickness = 0.5.dp, color = Ios.Separator)
+                }
+                TabMenuRow("Rename", Icons.Outlined.Edit) {
                     more = false; ui.alert = AlertSpec("Rename Tab Group", null, initial = editGroup.name) { b.renameGroup(editGroup.id, it) }
-                })
-                DropdownMenuItem(text = { Text("Delete", color = Ios.Red) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Ios.Red) }, onClick = {
+                }
+                TabMenuRow("Delete", Icons.Outlined.Delete, color = Ios.Red) {
                     more = false
                     // iOS (capture 0539-0546): a group holding only an empty Start Page tab is deleted at once; a group with real
                     // pages asks first. Wording for exactly 1 tab / 3+ tabs not captured yet — "one other tab" is the verified case.
@@ -491,7 +499,9 @@ private fun GroupRow(name: String, icon: androidx.compose.ui.graphics.vector.Ima
                         ui.confirm = ConfirmSpec("Are you sure you want to permanently delete “${editGroup.name}”?",
                             "$what be closed immediately when you delete this Tab Group.", "Delete", destructive = true) { b.deleteGroup(editGroup.id) }
                     }
-                })
+                }
+                Spacer(Modifier.height(10.dp))
+              }
             }
         } else if (checked) Icon(Icons.Filled.Check, null, tint = Ios.Blue)
     }, onClick = onClick)
@@ -558,6 +568,16 @@ private class CardMenuPosition(private val gapPx: Int) : androidx.compose.ui.win
         val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(8, (windowSize.width - popupContentSize.width - 8).coerceAtLeast(8))
         val below = anchorBounds.bottom + gapPx
         val y = if (below + popupContentSize.height <= windowSize.height) below else (anchorBounds.top - popupContentSize.height - 8).coerceAtLeast(8)
+        return androidx.compose.ui.unit.IntOffset(x, y)
+    }
+}
+
+/** groupMenuPosition — Tab Groups ••• menu: right edge on the button's right edge, vertically centred on it, kept on screen. */
+private object GroupMenuPosition : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                                   layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+        val x = (anchorBounds.right - popupContentSize.width).coerceIn(8, (windowSize.width - popupContentSize.width - 8).coerceAtLeast(8))
+        val y = (anchorBounds.center.y - popupContentSize.height / 2).coerceIn(8, (windowSize.height - popupContentSize.height - 8).coerceAtLeast(8))
         return androidx.compose.ui.unit.IntOffset(x, y)
     }
 }
