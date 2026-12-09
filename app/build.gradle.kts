@@ -1,5 +1,10 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+// zip classes imported by name: inside a build script `java` is the Java plugin's extension, so X does not resolve
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     alias(libs.plugins.android.application)
@@ -90,8 +95,8 @@ fun patchCaretCss(omni: File) {
     val cssPath = "chrome/toolkit/res/accessiblecaret.css"
     val tmp = File(omni.path + ".tmp")
     var state = "missing"
-    java.util.zip.ZipFile(omni).use { zin ->
-        java.util.zip.ZipOutputStream(tmp.outputStream()).use { zout ->
+    ZipFile(omni).use { zin ->
+        ZipOutputStream(tmp.outputStream()).use { zout ->
             for (e in zin.entries()) {
                 var bytes = zin.getInputStream(e).readBytes()
                 if (e.name == cssPath) {
@@ -99,11 +104,11 @@ fun patchCaretCss(omni: File) {
                     state = if (css.contains("safari26-ios-handles")) "already" else "patched"
                     if (state == "patched") bytes = (css + iosCaretCss).toByteArray(Charsets.UTF_8)
                 }
-                val out = java.util.zip.ZipEntry(e.name).apply {
+                val out = ZipEntry(e.name).apply {
                     time = e.time; method = e.method
-                    if (e.method == java.util.zip.ZipEntry.STORED) {
+                    if (e.method == ZipEntry.STORED) {
                         size = bytes.size.toLong(); compressedSize = bytes.size.toLong()
-                        crc = java.util.zip.CRC32().apply { update(bytes) }.value
+                        crc = CRC32().apply { update(bytes) }.value
                     }
                 }
                 zout.putNextEntry(out); zout.write(bytes); zout.closeEntry()
