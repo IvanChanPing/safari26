@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings used by BasicGeckoViewPrompt.java (copied from Mozilla GeckoView example, MPL 2.0). -->
+<resources>
+    <string name="before_unload_leave_page">Leave Page</string>
+    <string name="before_unload_message">This page is asking you to confirm that you want to leave - data you have entered may not be saved</string>
+    <string name="before_unload_stay">Stay on Page</string>
+    <string name="before_unload_title">Are you sure?</string>
+    <string name="cancel">Cancel</string>
+    <string name="clear_field">Clear</string>
+    <string name="folder_upload_confirm_accept">Upload</string>
+    <string name="folder_upload_confirm_cancel">Cancel</string>
+    <string name="folder_upload_message">Are you sure you want to upload all files? Only do this if you trust the site.</string>
+    <string name="folder_upload_title">Confirm Upload</string>
+    <string name="password">Password</string>
+    <string name="repost_confirm_cancel">Cancel</string>
+    <string name="repost_confirm_message">To display this page, Safari must send information that will repeat any action (such as a search or order confirmation) that was performed earlier.</string>
+    <string name="repost_confirm_resend">Resend</string>
+    <string name="repost_confirm_title">Are you sure?</string>
+    <string name="stop">Stop</string>
+    <string name="username">Username</string>
+    <string name="wait">Wait</string>
+    <string name="save_login_title">Save password for %1$s?</string>
+    <string name="save_login_save">Save Password</string>
+    <string name="save_login_never">Not Now</string>
+</resources>

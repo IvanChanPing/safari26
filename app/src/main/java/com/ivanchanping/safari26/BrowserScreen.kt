@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import org.mozilla.geckoview.GeckoSession
-import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import kotlin.math.abs
 
@@ -88,6 +87,8 @@ class Ui {
     var permission by mutableStateOf<PermissionAsk?>(null)
     var toast by mutableStateOf<String?>(null)
     var customize by mutableStateOf(false)
+    var privacy by mutableStateOf(false)               // Privacy Report sheet
+    var fullscreen by mutableStateOf(false)            // a page (video) asked for full screen: hide all bars
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
     var switchDir = 0                                 // +1/-1 while a tab-switch swipe is animating the page in
     fun anyOpen() = pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
@@ -101,6 +102,7 @@ class Ui {
             privateIntro -> privateIntro = false
             manageGroups -> manageGroups = false
             security -> security = false
+            privacy -> privacy = false
             customize -> customize = false
             pageSheet -> pageSheet = false
             library -> library = false
@@ -150,12 +152,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false }
     val private = b.space == SPACE_PRIVATE
 
-    // Which session the GeckoView shows: the tab's own, or the shared reader session while Reader is on.
-    val shown: GeckoSession? = when {
-        tab == null || tab.url == null -> null
-        tab.reader -> b.readerSession
-        else -> tab.session
-    }
+    // The GeckoView always shows the tab's own session (Firefox's Reader view loads inside the same tab).
+    val shown: GeckoSession? = if (tab == null || tab.url == null) null else tab.session
     LaunchedEffect(tab?.id, tab?.url != null) { tab?.let { b.wake(it) } }
     LaunchedEffect(shown) {
         val s = shown
@@ -168,23 +166,17 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
         }
     }
-    // Reader view (re)render when Reader turns on, the URL changes, or theme/font change.
-    LaunchedEffect(tab?.reader, tab?.url, b.readerTheme, b.readerFont) {
-        val t = tab ?: return@LaunchedEffect
-        if (!t.reader || t.url == null) return@LaunchedEffect
-        val rs = b.readerSession ?: GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(true).build()).also { it.open(b.runtime); b.readerSession = it }
-        Reader.show(t.url!!, rs, b.readerTheme, b.readerFont) { t.reader = false; ui.toast = "Reader is not available for this page" }
-    }
     LaunchedEffect(ui.toast) { if (ui.toast != null) { delay(2200); ui.toast = null } }
 
     fun capture(t: Tab?) { if (t != null && t.url != null && pageView.session != null) pageView.capturePixels().accept({ bmp -> b.setThumb(t, bmp) }, { }) }
     fun openOverview() { capture(tab); ui.overview = true }
 
     BackHandler(enabled = true) {
-        if (ui.closeTop()) return@BackHandler
         val t = b.currentTab
+        if (ui.fullscreen) { t?.session?.exitFullScreen(); return@BackHandler }
+        if (ui.closeTop()) return@BackHandler
         when {
-            t?.reader == true -> t.reader = false
+            t?.reader == true -> ReaderExt.hide(t)
             t?.canBack == true -> t.session?.goBack()
             else -> (ctx as? android.app.Activity)?.moveTaskToBack(true)
         }
@@ -195,8 +187,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // 1. pageView
         AndroidView(
             factory = { pageView },
-            modifier = Modifier.fillMaxSize().background(Color.White).statusBarsPadding()
-                .padding(top = if (groupName != null) 40.dp else 0.dp)
+            modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen) Modifier else Modifier.statusBarsPadding())
+                .padding(top = if (groupName != null && !ui.fullscreen) 40.dp else 0.dp)
                 .graphicsLayer { translationX = slide.value; alpha = fade.value }
         )
         // 2. Start Page for an empty tab
@@ -206,7 +198,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 topInset = if (groupName != null) 40.dp else 0.dp)
         }
         // 3. tabGroupPill
-        if (groupName != null && !ui.overview) {
+        if (groupName != null && !ui.overview && !ui.fullscreen) {
             Row(
                 Modifier.statusBarsPadding().padding(start = 16.dp, top = 4.dp).height(32.dp).clip(CircleShape)
                     .background(Ios.Glass).clickable { openOverview() }.padding(horizontal = 12.dp),
@@ -217,7 +209,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
         }
         // 4. bottomBar (or the hidden-toolbar domain chip)
-        if (!ui.overview && !ui.search && ui.find == null) {
+        if (!ui.overview && !ui.search && ui.find == null && !ui.fullscreen) {
             if (ui.hideToolbar && tab?.url != null) {
                 Text(tab.host, style = TextStyle(fontSize = 13.sp, color = Color.Black),
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
@@ -251,6 +243,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
         Overlay(tab?.takeIf { ui.pageSheet }) { PageMenuSheet(b, ui, it) }
         Overlay(tab?.takeIf { ui.security }) { SecuritySheet(it) { ui.security = false } }
+        Overlay(tab?.takeIf { ui.privacy }) { PrivacySheet(b, it) { ui.privacy = false } }
         Overlay(ui.overview) { TabOverview(b, ui, unlockPrivate) }
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
@@ -296,7 +289,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         } else {
             // backCircle — disabled grey chevron on the Start Page / first page
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", fill = fill, tint = ink,
-                enabled = tab?.reader == true || tab?.canBack == true) { if (tab?.reader == true) tab.reader = false else tab?.session?.goBack() }
+                enabled = tab?.canBack == true) { tab?.session?.goBack() }
         }
         // addressCapsule
         Box(

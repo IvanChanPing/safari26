@@ -23,7 +23,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import org.json.JSONArray
 import org.json.JSONObject
-import org.mozilla.geckoview.AllowOrDeny
+import android.app.Activity
+import org.mozilla.geckoview.BasicSelectionActionDelegate
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -92,6 +93,8 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     var reader by mutableStateOf(false)
     var pinned by mutableStateOf(false)
     var thumb by mutableStateOf<ImageBitmap?>(null)
+    var readerable by mutableStateOf(false)        // Firefox reader extension says this page can be shown in Reader
+    val blockedHosts = mutableStateListOf<String>() // tracker hosts blocked on the current page (Privacy Report)
     var lastUsed = System.currentTimeMillis()
     var session: GeckoSession? = null
     val host: String get() = hostOf(url)
@@ -123,8 +126,9 @@ class Browser(private val ctx: Context) {
     val readingList = mutableStateListOf<Bookmark>()
     val history = mutableStateListOf<Visit>()
     val recentlyClosed = mutableStateListOf<Bookmark>()
-    var readerTheme by mutableIntStateOf(prefs.getInt("readerTheme", 0))
-    var readerFont by mutableStateOf(prefs.getString("readerFont", "System") ?: "System")
+    var readerTheme by mutableIntStateOf(prefs.getInt("readerTheme", 0).coerceIn(0, 2))   // Firefox: light/sepia/dark
+    var readerFontType by mutableIntStateOf(prefs.getInt("readerFontType", 0))           // Firefox: sans-serif/serif
+    var readerSize by mutableIntStateOf(prefs.getInt("readerSize", 3))                   // Firefox: 1..9, default 3
     var lockPrivate by mutableStateOf(prefs.getBoolean("lockPrivate", false))
     var privateIntroSeen by mutableStateOf(prefs.getBoolean("privateIntroSeen", false))
     var privateUnlocked by mutableStateOf(false)
@@ -143,13 +147,19 @@ class Browser(private val ctx: Context) {
     var onAndroidPermissions: ((Array<String>, (Boolean) -> Unit) -> Unit)? = null
     var onToast: ((String) -> Unit)? = null
     var onCurrentChanged: (() -> Unit)? = null
+    var onFullScreen: ((Tab, Boolean) -> Unit)? = null
+    /** Website prompts (alert/confirm/text, <select>, file upload, date/time/color, login, auth, repost, pop-ups) —
+     *  GeckoView's own BasicGeckoViewPrompt from Mozilla's example app (MPL 2.0). */
+    val prompt = BasicGeckoViewPrompt(ctx as Activity)
+    private val activity = ctx as Activity
     var onScroll: ((Tab, Int) -> Unit)? = null           // page scroll Y -> bottom bar minimizes (iOS 26)
-    var highlightsSeen by mutableStateOf(prefs.getBoolean("highlightsSeen", false))
-    var highlightsOn by mutableStateOf(prefs.getBoolean("highlightsOn", false))
     var searchIntroSeen by mutableStateOf(prefs.getBoolean("searchIntroSeen", false))
-    var readerSession: GeckoSession? = null
-
-    init { load(); if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null) }
+    init {
+        load()
+        runtime.setAutocompleteStorageDelegate(Logins(ctx))   // saved passwords (encrypted on the phone)
+        ReaderExt.install(runtime, this)                      // Firefox's reader view extension
+        if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null)
+    }
 
     // ---------------------------------------------------------------- tabs
     fun tabsIn(s: String): List<Tab> = tabs.filter { it.groupId == s }.sortedByDescending { it.pinned }
@@ -181,6 +191,7 @@ class Browser(private val ctx: Context) {
             recentlyClosed.add(0, Bookmark(System.nanoTime(), t.title.ifBlank { t.host }, t.url!!, ""))
             while (recentlyClosed.size > 10) recentlyClosed.removeAt(recentlyClosed.lastIndex)
         }
+        ReaderExt.detach(t)
         t.session?.close(); t.session = null
         val wasCurrent = currentTab === t
         tabs.remove(t)
@@ -249,8 +260,16 @@ class Browser(private val ctx: Context) {
     private fun wire(t: Tab, s: GeckoSession) {
         s.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
-                if (url != null && !url.startsWith("data:")) { t.url = url; if (!t.private) save() }
-                t.blocked = 0
+                if (url == null || url.startsWith("data:")) return
+                val reader = ReaderExt.isReaderUrl(url)
+                t.reader = reader
+                val page = ReaderExt.articleUrl(url) ?: url       // Reader pages keep the article's address
+                val newHost = hostOf(page) != t.host
+                t.url = page
+                if (!reader) { t.readerable = false; t.blockedHosts.clear(); t.blocked = 0 }
+                // Website Settings > Request Desktop Website is per site: apply it whenever we arrive on that site.
+                if (!reader && newHost) { val want = site(hostOf(page), "desktop", "no") == "yes"; if (want != t.desktop) setDesktop(t, want) }
+                if (!t.private) save()
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { t.canBack = canGoBack }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward }
@@ -276,17 +295,21 @@ class Browser(private val ctx: Context) {
             }
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) { saveDownload(response) }
             override fun onCloseRequest(session: GeckoSession) { closeTab(t) }
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { onFullScreen?.invoke(t, fullScreen) }
             override fun onCrash(session: GeckoSession) { recover(t, "crash") }
             override fun onKill(session: GeckoSession) { recover(t, "kill") }
         })
         s.setContentBlockingDelegate(object : ContentBlocking.Delegate {
             override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {
-                main.post { t.blocked += 1; if (!t.private) countTracker() }
+                val h = hostOf(event.uri)
+                main.post {
+                    if (h.isNotBlank() && h !in t.blockedHosts) { t.blockedHosts.add(h); t.blocked = t.blockedHosts.size; if (!t.private) countTracker() }
+                }
             }
         })
         s.setHistoryDelegate(object : GeckoSession.HistoryDelegate {
             override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean>? {
-                if (t.private || url.startsWith("data:") || url.startsWith("about:")) return GeckoResult.fromValue(false)
+                if (t.private || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("moz-extension:")) return GeckoResult.fromValue(false)
                 main.post {
                     history.removeAll { it.url == url }
                     history.add(0, Visit(t.title.ifBlank { hostOf(url) }, url, System.currentTimeMillis()))
@@ -296,6 +319,9 @@ class Browser(private val ctx: Context) {
                 return GeckoResult.fromValue(true)
             }
         })
+        s.setPromptDelegate(prompt)
+        s.setSelectionActionDelegate(BasicSelectionActionDelegate(activity))   // Copy / Select All / Search on selected text
+        ReaderExt.attach(t, s)
         s.setScrollDelegate(object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) { onScroll?.invoke(t, scrollY) }
         })
@@ -471,11 +497,11 @@ class Browser(private val ctx: Context) {
         o.put("folders", JSONArray(folders.toList()))
         o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time)) } })
         prefs.edit().putString("state", o.toString())
-            .putInt("readerTheme", readerTheme).putString("readerFont", readerFont)
+            .putInt("readerTheme", readerTheme).putInt("readerFontType", readerFontType).putInt("readerSize", readerSize)
             .putBoolean("lockPrivate", lockPrivate).putBoolean("privateIntroSeen", privateIntroSeen)
             .putBoolean("showFavorites", showFavorites).putBoolean("showPrivacy", showPrivacy).putBoolean("showRecentlyClosed", showRecentlyClosed)
             .putBoolean("onboardingClosed", onboardingClosed)
-            .putBoolean("highlightsSeen", highlightsSeen).putBoolean("highlightsOn", highlightsOn).putBoolean("searchIntroSeen", searchIntroSeen).putBoolean("foldersOnTop", foldersOnTop).putBoolean("compactRows", compactRows)
+            .putBoolean("searchIntroSeen", searchIntroSeen).putBoolean("foldersOnTop", foldersOnTop).putBoolean("compactRows", compactRows)
             .apply()
     }
 
@@ -510,5 +536,4 @@ class Browser(private val ctx: Context) {
 
     fun onBackground() { privateUnlocked = false; save() }
 
-    @Suppress("unused") private val keepAllowOrDeny: AllowOrDeny? = null
 }

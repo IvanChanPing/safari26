@@ -1,0 +1,24 @@
+# Toolchain copied from iosmaps-native-ui (AGP 9.2.0 / Kotlin 2.4.0 / Gradle 9.4.1 / compileSdk 37.2).
+# GeckoView 162 needs compileSdk 37.2; its androidx.core 1.19.1 needs AGP >= 9.1 (aar-metadata read 2026-12-09).
+[versions]
+agp = "9.2.0"
+kotlin = "2.4.0"
+coreKtx = "1.18.0"
+activityCompose = "1.13.0"
+composeBom = "2026.11.01"
+geckoview = "162.0.20261204170453"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+androidx-foundation = { group = "androidx.compose.foundation", name = "foundation" }
+androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+geckoview = { group = "org.mozilla.geckoview", name = "geckoview", version.ref = "geckoview" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

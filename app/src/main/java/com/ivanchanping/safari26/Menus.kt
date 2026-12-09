@@ -71,87 +71,58 @@ fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
         // pageMenuPanel — grows out of the page-menu button (bottom-left)
         GlassPanel(Modifier.fillMaxWidth().pop(TransformOrigin(0.15f, 1f)), radius = 32.dp) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!b.highlightsSeen) HighlightsCard(b) else if (b.highlightsOn && tab.url != null && !tab.reader) SummaryCard(tab.url!!)
-                if (tab.reader) ReaderCard(b)
+                if (tab.reader) ReaderCard(b, tab)
                 // controlRow — [find] [A | A] [•••], each a grey rounded tile
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Ios.Fill).clickable { ui.pageMenu = false; ui.find = "" }, contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.FindInPage, "Find on Page", Modifier.size(24.dp))
                     }
                     Row(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp)).background(Ios.Fill)) {
-                        Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor - 0.1f); ui.pageMenu = false }, contentAlignment = Alignment.Center) { Text("A", fontSize = 14.sp) }
-                        Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor + 0.1f); ui.pageMenu = false; ui.textPill = true }, contentAlignment = Alignment.Center) { Text("A", fontSize = 22.sp) }
+                        // smaller / larger text: Reader's own size steps while Reader is on, else the engine's text zoom
+                        Box(Modifier.weight(1f).fillMaxHeight().clickable { if (tab.reader) ReaderExt.changeSize(tab, -1) else { b.setTextSize(b.fontFactor - 0.1f); ui.pageMenu = false } }, contentAlignment = Alignment.Center) { Text("A", fontSize = 14.sp) }
+                        Box(Modifier.weight(1f).fillMaxHeight().clickable { if (tab.reader) ReaderExt.changeSize(tab, 1) else { b.setTextSize(b.fontFactor + 0.1f); ui.pageMenu = false; ui.textPill = true } }, contentAlignment = Alignment.Center) { Text("A", fontSize = 22.sp) }
                     }
                     Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Ios.Fill).clickable { ui.pageMenu = false; ui.pageSheet = true }, contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.MoreHoriz, "Page Menu", Modifier.size(24.dp))
                     }
                 }
-                BluePill(if (tab.reader) "Hide Reader" else "Show Reader", Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Outlined.ChromeReaderMode) {
-                    tab.reader = !tab.reader; ui.pageMenu = false
+                // showReaderPill — blue when Firefox's reader says the page is readable; grey "Reader Not Available" otherwise
+                val canRead = tab.reader || tab.readerable
+                BluePill(if (tab.reader) "Hide Reader" else if (canRead) "Show Reader" else "Reader Not Available", Modifier.fillMaxWidth(),
+                    icon = Icons.AutoMirrored.Outlined.ChromeReaderMode, color = if (canRead) Ios.Blue else Color(0x1F767680), textColor = if (canRead) Color.White else Ios.Secondary) {
+                    if (!canRead) return@BluePill
+                    if (tab.reader) ReaderExt.hide(tab) else ReaderExt.show(tab); ui.pageMenu = false
                 }
             }
         }
     }
 }
 
-/** highlightsCard — first-use grey card: "Highlights", explainer, "You can adjust this in Settings.", Not Now / Turn On pills. */
+/** readerCard — "Reader" label, font popup (Firefox: Sans-serif / Serif) and 3 theme circles (Firefox: light / sepia / dark). */
 @Composable
-private fun HighlightsCard(b: Browser) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Fill).padding(16.dp)) {
-        Text("Highlights", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-        Spacer(Modifier.height(6.dp))
-        Text("Safari intelligently displays summaries, previews, and suggestions from the web, nearby locations, and more.", fontSize = 14.sp)
-        Spacer(Modifier.height(8.dp))
-        Text("You can adjust this in Settings.", fontSize = 14.sp, color = Ios.Secondary)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BluePill("Not Now", Modifier.weight(1f), color = Color(0x1F767680), textColor = Color.Black) { b.highlightsSeen = true; b.save() }
-            BluePill("Turn On", Modifier.weight(1f)) { b.highlightsSeen = true; b.highlightsOn = true; b.save() }
-        }
-    }
-}
-
-/** summaryCard — Highlights on: "Summary" + first two sentences of the article (Readability text). */
-@Composable
-private fun SummaryCard(url: String) {
-    var text by remember(url) { mutableStateOf<String?>(null) }
-    var loading by remember(url) { mutableStateOf(true) }
-    LaunchedEffect(url) { Reader.summary(url) { text = it; loading = false } }
-    if (!loading && text == null) return
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Fill).padding(16.dp)) {
-        Text("Summary", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-        Spacer(Modifier.height(6.dp))
-        Text(text ?: "Summarizing\u2026", fontSize = 14.sp, color = if (text == null) Ios.Secondary else Color.Black)
-    }
-}
-
-/** readerCard — "Reader" label, font popup (name + up/down chevrons) and 4 theme circles (white/sepia/gray/black). */
-@Composable
-private fun ReaderCard(b: Browser) {
+private fun ReaderCard(b: Browser, tab: Tab) {
     var fontMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Fill).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Reader", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
             Box {
                 Row(Modifier.clip(CircleShape).clickable { fontMenu = true }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(b.readerFont, fontSize = 15.sp); Icon(Icons.Filled.UnfoldMore, null, Modifier.size(16.dp))
+                    Text(if (b.readerFontType == 1) "Serif" else "Sans-serif", fontSize = 15.sp); Icon(Icons.Filled.UnfoldMore, null, Modifier.size(16.dp))
                 }
                 DropdownMenu(fontMenu, { fontMenu = false }) {
-                    Reader.fonts.forEach { (name, css) ->
-                        val fam = when { css.startsWith("serif") -> FontFamily.Serif; css.startsWith("monospace") -> FontFamily.Monospace; else -> FontFamily.SansSerif }
-                        DropdownMenuItem(text = { Text(name, fontFamily = fam) }, onClick = { b.readerFont = name; b.save(); fontMenu = false },
-                            leadingIcon = { if (b.readerFont == name) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) })
+                    listOf("Sans-serif" to FontFamily.SansSerif, "Serif" to FontFamily.Serif).forEachIndexed { i, (name, fam) ->
+                        DropdownMenuItem(text = { Text(name, fontFamily = fam) }, onClick = { ReaderExt.setFont(tab, i); fontMenu = false },
+                            leadingIcon = { if (b.readerFontType == i) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) })
                     }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-            Reader.themes.forEachIndexed { i, th ->
-                val c = Color(android.graphics.Color.parseColor(th.bg))
+            listOf(Color.White, Color(0xFFF4ECD8), Color(0xFF1C1B22)).forEachIndexed { i, c ->
                 Box(Modifier.size(56.dp).clip(CircleShape).background(c).border(1.dp, Color(0x22000000), CircleShape)
-                    .clickable { b.readerTheme = i; b.save() }, contentAlignment = Alignment.Center) {
-                    if (b.readerTheme == i) Icon(Icons.Filled.Check, null, tint = if (i >= 2) Color.White else Color.Black)
+                    .clickable { ReaderExt.setTheme(tab, i) }, contentAlignment = Alignment.Center) {
+                    if (b.readerTheme == i) Icon(Icons.Filled.Check, null, tint = if (i == 2) Color.White else Color.Black)
                 }
             }
         }
@@ -174,7 +145,7 @@ fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
             SectionHeader("Page Actions")
             WhiteGroup {
                 MenuRow("Privacy Report", Icons.Outlined.Shield, subtitle = if (tab.blocked == 0) "No Trackers Contacted" else "${tab.blocked} Trackers Blocked") {
-                    ui.toast = "Trackers blocked this week: ${b.trackersWeek}"
+                    ui.privacy = true
                 }
                 MenuDivider()
                 MenuRow("Hide Toolbar", Icons.Outlined.OpenInFull) { ui.hideToolbar = true; ui.pageSheet = false }
@@ -280,6 +251,30 @@ private fun printPage(ctx: Context, session: GeckoSession, title: String, ui: Ui
             }
         }
     }, { e -> Diag.log("print failed: $e"); ui.toast = "Can’t print this page" })
+}
+
+/** privacySheet — Privacy Report: trackers blocked this week + every tracker host the engine blocked on this page. */
+@Composable
+fun PrivacySheet(b: Browser, tab: Tab, onClose: () -> Unit) {
+    Scrim(Color(0x33000000), onClose)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.sheet().fillMaxWidth().fillMaxHeight(0.8f).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
+            Box(Modifier.fillMaxWidth().padding(14.dp)) {
+                CircleButton(Icons.Filled.Close, "Close", size = 44.dp, onClick = onClose)
+                Text("Privacy Report", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 30.dp)) {
+                WhiteGroup {
+                    MenuRow("Trackers prevented in the last 7 days", Icons.Outlined.Shield, trailing = { Text("${b.trackersWeek}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }) {}
+                }
+                SectionHeader("Blocked on ${tab.host}")
+                WhiteGroup {
+                    if (tab.blockedHosts.isEmpty()) MenuRow("No trackers contacted", enabled = false) {}
+                    tab.blockedHosts.forEachIndexed { i, h -> if (i > 0) MenuDivider(); MenuRow(h, Icons.Outlined.Block) {} }
+                }
+            }
+        }
+    }
 }
 
 /** securitySheet — Connection Security Details: secure/not secure, host, certificate issuer + validity. */

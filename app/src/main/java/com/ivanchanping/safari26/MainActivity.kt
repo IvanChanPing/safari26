@@ -11,6 +11,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.graphics.Color as AColor
 
 /**
@@ -42,6 +45,13 @@ class MainActivity : ComponentActivity() {
             onPermissionAsk = { ui.permission = it }
             onToast = { ui.toast = it }
             onAndroidPermissions = { perms, done -> permDone = done; permLauncher.launch(perms) }
+            // Full-screen video: hide our bars (BrowserScreen) and Android's status/navigation bars.
+            onFullScreen = { _, full ->
+                ui.fullscreen = full
+                val c = WindowCompat.getInsetsController(window, window.decorView)
+                c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (full) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
         handleIntent(intent)
         setContent { BrowserScreen(browser, ui, ::unlockPrivate) }
@@ -57,6 +67,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() { super.onStop(); browser.onBackground() }
+
+    /** File upload (<input type=file>): the engine's prompt code starts the picker; hand the result back to it. */
+    @Deprecated("Needed: BasicGeckoViewPrompt uses startActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == browser.prompt.filePickerRequestCode) browser.prompt.onFileCallbackResult(resultCode, data)
+        else @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+    }
 
     /** Locked Private Browsing: biometric or device screen lock (API 28+). Below API 28 there is no system prompt -> opens directly. */
     private fun unlockPrivate(onOk: () -> Unit) {

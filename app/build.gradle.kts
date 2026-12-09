@@ -15,8 +15,8 @@ android {
         applicationId = "com.ivanchanping.safari26"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
         // Error/crash reporter host (Diag.kt), injected from CI secret SAFARI26_DIAG_HOST; blank = reporter off.
         val diagHost = providers.environmentVariable("SAFARI26_DIAG_HOST").orElse("").get().trimEnd('/')
         require(diagHost.isEmpty() || diagHost.matches(Regex("https://[A-Za-z0-9._:-]+")))
@@ -71,10 +71,5 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.geckoview)
-    // Reader view: Mozilla Readability port. Its pom drags okhttp 3 / jackson / logback; Reader only needs jsoup.
-    implementation(libs.readability4j) {
-        exclude(group = "com.squareup.okhttp3"); exclude(group = "com.fasterxml.jackson.module")
-        exclude(group = "ch.qos.logback"); exclude(group = "com.googlecode.java-diff-utils")
-    }
-    implementation(libs.jsoup)
+    // Reader view = Firefox's own readerview web extension (app/src/main/assets/extensions/readerview, MPL 2.0).
 }

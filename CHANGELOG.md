@@ -2,6 +2,21 @@
 
 - Adds real browsing on GeckoView 162 with strict privacy, plus Safari-style bar, search, page menus, reader view, link previews, tab groups, private browsing, bookmarks, reading list and history, built as per-ABI APKs signed with the 0.1 key.
 
+## 0.4 — 2026-12-09
+- Reader view is now FIREFOX'S OWN reader (Mozilla's readerview web extension, copied unchanged): it reads the page you
+  already have open, so logged-in and script-built pages work. "Show Reader" only lights up when Firefox says the page
+  can be read. Themes Light / Sepia / Dark, fonts Sans-serif / Serif, and the A buttons change Reader's text size.
+- Website pop-ups and pickers now work, using GeckoView's own prompt code from Mozilla: alert / confirm / text boxes,
+  dropdown lists, file uploads, date / time / colour pickers, site logins, "leave this page?", resend form, pop-up windows.
+- Save Password: asks "Save password for <site>?"; saved logins fill in automatically (picker when there are several).
+  Stored encrypted on the phone (Android Keystore).
+- Selecting text shows Copy / Select All / Search (GeckoView's built-in selection toolbar).
+- Full-screen video hides all bars; Back leaves full screen.
+- Website Settings "Request Desktop Website" now applies every time you visit that site; "Use Reader Automatically" opens
+  Reader by itself on that site.
+- Privacy Report row opens a real Privacy Report: trackers blocked this week + every tracker blocked on this page.
+- Removed: my own re-download Reader and the Highlights "summary" (it was not a real summary).
+
 ## 0.3 — 2026-12-09
 - Animations everywhere (iOS timing curves, durations measured from the iOS 26.5 screen recording): menus grow out of the
   button you tapped, sheets slide up, alerts settle into place, the search field and Find bar rise from the bottom, the
