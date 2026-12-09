@@ -109,6 +109,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     }
     val chrome = ((fly.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
     val flying = fly.isRunning || fly.value < 1f
+    // overviewReady — no layer fade any more, so stay see-through (live page shows) until the page snapshot can be drawn
+    // in place; a tab with no snapshot (Start Page) shows at once.
+    val overviewReady = !flying || flyThumb == null || (curRect != null && rootRect != null)
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
     val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
@@ -121,7 +124,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         wasSingle = single
     }
     // Private keeps the same light blue gradient as the normal tab screen (iOS capture 0714, light mode).
-    Box(Modifier.fillMaxSize().background(overviewBg).onGloballyPositioned { rootRect = it.boundsInWindow() }) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (overviewReady) 1f else 0f }.background(overviewBg)
+        .onGloballyPositioned { rootRect = it.boundsInWindow() }) {
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {   // overviewChrome — everything except the background
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // topRow — hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)

@@ -2,6 +2,8 @@ package com.ivanchanping.safari26
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -178,7 +180,16 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     LaunchedEffect(ui.toast) { if (ui.toast != null) { delay(2200); ui.toast = null } }
 
     fun capture(t: Tab?) { if (t != null && t.url != null && pageView.session != null) pageView.capturePixels().accept({ bmp -> b.setThumb(t, bmp) }, { }) }
-    fun openOverview() { capture(tab); ui.overview = true }
+    // openOverview — take a FRESH page snapshot first, then open: the overview has no fade (user 2026-12-09 "No fad plz"),
+    // so the snapshot zooming into its card must be the current page, not an old one. Never waits more than 250 ms.
+    fun openOverview() {
+        val t = tab
+        if (t == null || t.url == null || pageView.session == null) { ui.overview = true; return }
+        var done = false
+        val open: () -> Unit = { if (!done) { done = true; ui.overview = true } }
+        pageView.capturePixels().accept({ bmp -> b.setThumb(t, bmp); open() }, { open() })
+        pageView.postDelayed({ open() }, 250)
+    }
 
     BackHandler(enabled = true) {
         val t = b.currentTab
@@ -251,7 +262,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(tab?.takeIf { ui.pageSheet }) { PageMenuSheet(b, ui, it) }
         Overlay(tab?.takeIf { ui.security }) { SecuritySheet(it) { ui.security = false } }
         Overlay(tab?.takeIf { ui.privacy }) { PrivacySheet(b, it) { ui.privacy = false } }
-        Overlay(ui.overview) { TabOverview(b, ui, unlockPrivate) }
+        // tab overview: NO layer fade (user video 2026-12-09 frames 77-80: the fade showed the live page and the shrinking
+        // card at once). The page snapshot zooming into its card is the whole open/close motion (Tabs.kt pageZoom).
+        Overlay(ui.overview, enter = EnterTransition.None, exit = ExitTransition.None) { TabOverview(b, ui, unlockPrivate) }
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
         Overlay(ui.library) { LibrarySheet(b, ui) }

@@ -4,6 +4,8 @@ package com.ivanchanping.safari26
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -43,18 +45,22 @@ object Dur { const val MENU = 350; const val MENU_OUT = 220; const val SHEET = 4
 
 val LocalOverlayScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
-/** overlayLayer — fades the whole overlay (scrim + panel) in/out and remembers the last value so it can animate away. */
+/** overlayLayer — fades the whole overlay (scrim + panel) in/out and remembers the last value so it can animate away.
+ *  Pass EnterTransition.None / ExitTransition.None for an overlay that animates itself (tab overview: no layer fade). */
 @Composable
-fun <T : Any> Overlay(value: T?, content: @Composable (T) -> Unit) {
+fun <T : Any> Overlay(value: T?, enter: EnterTransition = fadeIn(tween(Dur.FADE, easing = IosEase)),
+                      exit: ExitTransition = fadeOut(tween(Dur.FADE, easing = IosEase)), content: @Composable (T) -> Unit) {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    AnimatedVisibility(value != null, enter = fadeIn(tween(Dur.FADE, easing = IosEase)), exit = fadeOut(tween(Dur.FADE, easing = IosEase))) {
+    AnimatedVisibility(value != null, enter = enter, exit = exit) {
         CompositionLocalProvider(LocalOverlayScope provides this) { last?.let { content(it) } }
     }
 }
 
 @Composable
-fun Overlay(visible: Boolean, content: @Composable () -> Unit) = Overlay(if (visible) Unit else null) { content() }
+fun Overlay(visible: Boolean, enter: EnterTransition = fadeIn(tween(Dur.FADE, easing = IosEase)),
+            exit: ExitTransition = fadeOut(tween(Dur.FADE, easing = IosEase)), content: @Composable () -> Unit) =
+    Overlay(if (visible) Unit else null, enter, exit) { content() }
 
 /** pop — menu grows from [origin] (0..1 fractions of the panel) with a small overshoot; shrinks back on close. */
 @Composable
