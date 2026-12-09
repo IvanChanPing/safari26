@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Close All Tabs now takes you straight to the new Start Page, like Safari.
 - Smoother page scrolling: on Android 14 and newer the web page now draws straight to the screen instead of being copied through the app on every frame.
 - Tab overview: dragging a card near the top or bottom edge now scrolls the grid so you can move it to tabs off screen.
 - Smoother scrolling: the app now asks the phone for its fastest screen refresh rate (it was running at 60 Hz on a 120 Hz screen).

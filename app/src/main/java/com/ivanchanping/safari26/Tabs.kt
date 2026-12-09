@@ -377,6 +377,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     BluePill("Close All $n Tab${if (n == 1) "" else "s"}", Modifier.fillMaxWidth(), color = Ios.Red) {
                         closeAllConfirm = false; b.tabsIn(b.space).toList().forEach { b.closeTab(it) }
+                        // iOS capture 0458-0459: confirming lands straight on the fresh Start Page (overview gone, Recently
+                        // Closed Tabs lists what was just closed)
+                        if (b.space != SPACE_PRIVATE) ui.overview = false
                     }
                 }
             }
