@@ -33,7 +33,7 @@ import androidx.compose.ui.graphics.TransformOrigin
  *
  * Use: wrap an overlay in Overlay(value) { … } (whole layer fades in/out, content kept alive while it animates out), and
  * give the moving panel one modifier: pop(origin) for menus, sheet() for bottom sheets, alertPop() for alerts,
- * rise() for bottom bars that come up with the keyboard, zoom() for the tab overview.
+ * rise() for bottom bars that come up with the keyboard; the tab overview animates itself (pageZoom in Tabs.kt).
  */
 val IosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 val IosEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)

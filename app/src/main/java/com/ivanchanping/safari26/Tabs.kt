@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -223,12 +224,25 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     onLongClick = { if (b.space != SPACE_PRIVATE && b.recentlyClosed.isNotEmpty()) recentMenu = true }) {
                     b.newTab(b.space, null); ui.overview = false
                 }
-                DropdownMenu(recentMenu, { recentMenu = false }) {
-                    Text("Recently Closed Tabs", style = TextStyle(fontSize = 15.sp, color = Ios.Secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    b.recentlyClosed.take(10).forEach { r ->
-                        DropdownMenuItem(text = { Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { LetterIcon(r.url, 24.dp, 5.dp) }, onClick = {
-                            recentMenu = false; b.recentlyClosed.remove(r); b.newTab(b.space, r.url); ui.overview = false
-                        })
+                // recentlyClosedMenu (captures 0578-0580): 250 pt glass panel covering the + (x29.7, bottom = bar bottom),
+                // grey "Recently Closed Tabs" header 28 pt in, then 42 pt rows: favicon + one-line title.
+                if (recentMenu) androidx.compose.ui.window.Popup(alignment = Alignment.BottomStart,
+                    offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 8.dp.roundToPx() }, 0),
+                    onDismissRequest = { recentMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                    GlassPanel(Modifier.width(250.dp).heightIn(max = 460.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.15f, 1f)), radius = 34.dp) {
+                        Text("Recently Closed Tabs", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary),
+                            modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 8.dp))
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            b.recentlyClosed.take(10).forEach { r ->
+                                Row(Modifier.fillMaxWidth().height(42.dp).clickable {
+                                    recentMenu = false; b.recentlyClosed.remove(r); b.newTab(b.space, r.url); ui.overview = false
+                                }.padding(start = 20.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    LetterIcon(r.url, 26.dp, 6.dp); Spacer(Modifier.width(14.dp))
+                                    Text(r.title, style = TextStyle(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
                     }
                 }
             }
@@ -252,11 +266,16 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     onLongClick = { if (count > 0) closeAllMenu = true }) {
                     if (b.currentTab == null) { b.newTab(b.space, null); ui.overview = false } else closeOverview()
                 }
-                DropdownMenu(closeAllMenu, { closeAllMenu = false }) {
-                    val label = "Close All $count Tab${if (count == 1) "" else "s"}"
-                    DropdownMenuItem(text = { Text(label, color = Ios.Red) }, leadingIcon = { Icon(Icons.Filled.Close, null, tint = Ios.Red) }, onClick = {
-                        closeAllMenu = false; closeAllConfirm = true
-                    })
+                // closeAllMenu (captures 0452-0454): one-row 250 pt glass panel covering the ✓ (x122.7..372.7, bottom = bar
+                // bottom), red × "Close All N Tabs".
+                if (closeAllMenu) androidx.compose.ui.window.Popup(alignment = Alignment.BottomEnd,
+                    offset = androidx.compose.ui.unit.IntOffset(with(LocalDensity.current) { 9.dp.roundToPx() }, 0),
+                    onDismissRequest = { closeAllMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                    GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.9f, 1f)), radius = 34.dp) {
+                        Spacer(Modifier.height(10.dp))
+                        TabMenuRow("Close All $count Tab${if (count == 1) "" else "s"}", Icons.Filled.Close, color = Ios.Red) { closeAllMenu = false; closeAllConfirm = true }
+                        Spacer(Modifier.height(10.dp))
+                    }
                 }
             }
         }
@@ -331,31 +350,40 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
             .fillMaxWidth().aspectRatio(0.72f).shadow(if (current) 10.dp else 4.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp)).background(Color.White)
             .combinedClickable(onLongClick = if (selected == null && ui != null) ({ menu = true }) else null, onClick = onOpen)) {
-            if (ui != null) DropdownMenu(menu, { menu = false }) {
-                if (t.url != null) DropdownMenuItem(text = { Text("Copy Link") }, leadingIcon = { Icon(Icons.Outlined.Link, null) },
-                    onClick = { menu = false; b.copy(t.url!!); ui.toast = "Link copied" })
-                DropdownMenuItem(text = { Text(if (t.pinned) "Unpin Tab" else "Pin Tab") }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
-                    onClick = { menu = false; t.pinned = !t.pinned; b.save() })
-                DropdownMenuItem(text = { Text("Duplicate Tab") }, leadingIcon = { Icon(Icons.Outlined.LibraryAdd, null) },
-                    onClick = { menu = false; b.newTab(t.groupId, t.url); ui.overview = false })
-                DropdownMenuItem(text = { Text("Select Tabs") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
-                    onClick = { menu = false; onSelectTabs() })
-                if (!t.private) DropdownMenuItem(text = { Text("Move Tab") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowForward, null) },
-                    trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }, onClick = { menu = false; moveMenu = true })
-                DropdownMenuItem(text = { Text("Close Tab", color = Ios.Red) }, leadingIcon = { Icon(Icons.Filled.Close, null, tint = Ios.Red) },
-                    onClick = { menu = false; b.closeTab(t) })
-            }
-            if (ui != null) DropdownMenu(moveMenu, { moveMenu = false }) {
-                (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
-                    DropdownMenuItem(text = { Text(b.spaceName(s)) }, leadingIcon = { if (t.groupId == s) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
-                        onClick = { moveMenu = false; t.groupId = s; b.save() })
-                }
-                DropdownMenuItem(text = { Text("New Tab Group") }, leadingIcon = { Icon(Icons.Outlined.LibraryAdd, null) }, onClick = {
-                    moveMenu = false
-                    ui.alert = AlertSpec("New Tab Group", "This will create a new Tab Group from “${t.host}”.", ok = "Save") { name ->
-                        t.groupId = b.createGroup(name).id; b.save()
+            // cardMenu (iOS captures 0583/0586): 250 pt glass panel centred under the lifted card, just below its caption,
+            // 42 pt rows (no separators): Copy Link, Pin Tab, Duplicate Tab, Select Tabs, Move Tab >, red Close Tab.
+            // Move Tab > stacks a second panel over the lower rows (header "Move Tab ⌄", ✓ current group, New Tab Group);
+            // the first panel greys out behind it.
+            if (ui != null && (menu || moveMenu)) androidx.compose.ui.window.Popup(popupPositionProvider = CardMenuPosition(with(LocalDensity.current) { 34.dp.roundToPx() }),
+                onDismissRequest = { menu = false; moveMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                Box {
+                    GlassPanel(Modifier.width(250.dp).alertPop().graphicsLayer { alpha = if (moveMenu) 0.5f else 1f }, radius = 34.dp) {
+                        Spacer(Modifier.height(10.dp))
+                        if (t.url != null) TabMenuRow("Copy Link", Icons.Outlined.Link) { menu = false; b.copy(t.url!!); ui.toast = "Link copied" }
+                        TabMenuRow(if (t.pinned) "Unpin Tab" else "Pin Tab", Icons.Outlined.PushPin) { menu = false; t.pinned = !t.pinned; b.save() }
+                        TabMenuRow("Duplicate Tab", Icons.Outlined.LibraryAdd) { menu = false; b.newTab(t.groupId, t.url); ui.overview = false }
+                        TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; onSelectTabs() }
+                        if (!t.private) TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight) { moveMenu = true }
+                        TabMenuRow("Close Tab", Icons.Filled.Close, color = Ios.Red) { menu = false; b.closeTab(t) }
+                        Spacer(Modifier.height(10.dp))
                     }
-                })
+                    if (moveMenu) GlassPanel(Modifier.padding(top = 105.dp).width(250.dp).alertPop(), radius = 34.dp) {
+                        TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.Filled.KeyboardArrowDown, bold = true) { moveMenu = false }
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
+                        (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                            TabMenuRow((if (t.groupId == s) "✓  " else "") + b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
+                                moveMenu = false; menu = false; t.groupId = s; b.save()
+                            }
+                        }
+                        TabMenuRow("New Tab Group", Icons.Outlined.LibraryAdd) {
+                            moveMenu = false; menu = false
+                            ui.alert = AlertSpec("New Tab Group", "This will create a new Tab Group from “${t.host}”.", ok = "Save") { name ->
+                                t.groupId = b.createGroup(name).id; b.save()
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
             }
             val th = t.thumb
             when {
@@ -514,10 +542,22 @@ private fun PrivateEmptyBody() {
 /** tabMenuRow — one row of the tab-overview ••• menu (iOS: icon centred 43 pt in, title from 67 pt, 17 pt, ≥42 pt tall, wraps). */
 @Composable
 private fun TabMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
-                       bold: Boolean = false, onClick: () -> Unit) {
+                       bold: Boolean = false, color: Color = Color.Black, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(onClick = onClick).padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(22.dp)); Spacer(Modifier.width(21.dp))
-        Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal), modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+        Icon(icon, null, Modifier.size(22.dp), tint = color); Spacer(Modifier.width(21.dp))
+        Text(title, style = TextStyle(fontSize = 17.sp, color = color, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal), modifier = Modifier.weight(1f).padding(vertical = 6.dp))
         if (trailing != null) Icon(trailing, null, Modifier.size(20.dp))
+    }
+}
+
+/** cardMenuPosition — puts the card menu centred under its card (below the caption, [gapPx]), kept 8 px inside the window;
+ *  flips above the card when there is no room below. */
+private class CardMenuPosition(private val gapPx: Int) : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                                   layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+        val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(8, (windowSize.width - popupContentSize.width - 8).coerceAtLeast(8))
+        val below = anchorBounds.bottom + gapPx
+        val y = if (below + popupContentSize.height <= windowSize.height) below else (anchorBounds.top - popupContentSize.height - 8).coerceAtLeast(8)
+        return androidx.compose.ui.unit.IntOffset(x, y)
     }
 }

@@ -18,6 +18,7 @@
 - Tab screen ••• menu is now iPhone's glass menu (Manage Tab Groups, Select Tabs | Rename, Arrange Tabs By >, Copy Links, Add Bookmarks) over the ••• button; Arrange Tabs By opens a second panel on top with By Title / By Website.
 - Opening All Tabs: the page now shrinks into its card (the blue tab screen is already behind it, the other cards and buttons fade in at the end), and tapping a card grows it back into the page, like iPhone. The bar's shrink to the small pill is quicker (like iPhone), and in Private it reads "site — Private".
 - Long-press Back list now pops up and goes away instantly, like iPhone.
+- Tab screen long-press menus are now iPhone's glass menus: long-press a card (Copy Link, Pin, Duplicate, Select Tabs, Move Tab > with a stacked group list, red Close Tab) under the lifted card; long-press ✓ (red Close All N Tabs over the ✓); long-press + (Recently Closed Tabs over the +).
 
 ## 0.8 — 2026-12-09
 - Tapping the address bar: the address pill itself becomes the search field — it widens, rides up with the keyboard, the whole address is selected, Back fades away and ••• turns into the X. No second bar any more.
