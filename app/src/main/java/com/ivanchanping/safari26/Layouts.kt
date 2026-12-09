@@ -215,13 +215,14 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding()
         .padding(start = 14.dp, end = 14.dp, bottom = lerp(13.dp, 10.dp, m))) {
         val innerW = maxWidth - 33.dp
+        val maxW = maxWidth   // captured here: nested Column/Box lambdas cannot reach the BoxWithConstraints scope (LayoutScopeMarker)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .shadow(14.dp * (1f - m), shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(shape)
             .background(fill.copy(alpha = fill.alpha * (1f - m)))
             .padding(start = lerp(16.dp, 0.dp, m), end = lerp(17.dp, 0.dp, m), top = lerp(15.dp, 0.dp, m), bottom = lerp(10.dp, 0.dp, m)),
             horizontalAlignment = Alignment.CenterHorizontally) {
             // addressCapsule — grey capsule (panel) that narrows into the glass mini domain pill
-            Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxWidth), m)).height(lerp(48.dp, 34.dp, m))
+            Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
                 .barGestures(tab?.id, px, onSwitch, onOverview).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
