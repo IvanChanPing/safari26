@@ -95,7 +95,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).clickable { editing = !editing },
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
-                "hideip" -> "Hide IP Address"
+                "hideip" -> "Hide IP Address"; "extensions" -> "Extensions"
                 else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
                 Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
@@ -112,6 +112,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "engine" -> EnginePage(prefs)
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
+                    "extensions" -> ExtensionsPage(b, ui)
                     "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
                     in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"), editing)
                     else -> MainPage(b, ui, prefs) { page = it }
@@ -163,7 +164,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("iOS Text Selection Bar", chevron = false, trailing = {
             IosToggle(b.iosSelectionBar) { b.iosSelectionBar = it }
         })
-        SRow("Extensions")
+        SRow("Extensions", value = b.extensions.size.takeIf { it > 0 }?.toString()) { open("extensions") }
         SRow("Downloads", value = "On My iPhone", divider = false)
     }
     Group("Tabs", footer = "Allow Safari to automatically close tabs that haven't recently been viewed.") {
@@ -334,6 +335,27 @@ private fun SiteList(b: Browser, prefs: SharedPreferences, key: String, editing:
             if (i < sites.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = Ios.Separator)
         }
     }
+}
+
+/** extensionsPage — iOS Settings > Safari > Extensions (dump safrc: header "No Extensions Installed", footer
+ *  "Extensions customize the way Safari works…", [More Extensions >]). Ours runs real Firefox add-ons through
+ *  GeckoView: each installed add-on is a row with an on/off switch (tap the name to remove it); More Extensions opens
+ *  addons.mozilla.org, where "Add to Firefox" installs (Browser.installExtension, after the Add “name”? alert).
+ *  Not built yet: add-on toolbar buttons / popups (browserAction) and their options pages. */
+@Composable
+private fun ExtensionsPage(b: Browser, ui: Ui) {
+    LaunchedEffect(Unit) { b.refreshExtensions() }
+    val list = b.extensions
+    Group(if (list.isEmpty()) "No Extensions Installed" else null,
+        footer = "Extensions customize the way Safari works. Extensions can change the appearance or behavior of web content, add buttons to Safari, and more.") {
+        list.forEachIndexed { i, e ->
+            val name = e.metaData.name ?: e.id
+            SRow(name, chevron = false, divider = i < list.lastIndex, trailing = {
+                IosToggle(e.metaData.enabled) { on -> b.setExtensionEnabled(e, on) }
+            }) { ui.confirm = ConfirmSpec("Remove “$name”?", "The extension and its data will be removed.", "Remove", destructive = true) { b.removeExtension(e) } }
+        }
+    }
+    Group { SRow("More Extensions", divider = false) { b.newTab(b.space, "https://addons.mozilla.org/android/"); ui.settings = false } }
 }
 
 /** choicePage — plain check-mark list stored in one pref (Hide IP Address: From Trackers / Off, iOS dump safrc-1024).

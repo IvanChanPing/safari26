@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Extensions now runs real Firefox add-ons: Settings > Extensions lists installed add-ons with an on/off switch (tap a name to remove it); More Extensions opens addons.mozilla.org, and "Add to Firefox" there asks "Add …?" and installs it.
 - Submenus (Arrange Tabs By, Move Tab, Sort By) now unfold downward out of the row you tapped and fold back into it, like the reference recording, instead of scaling in.
 - Animations: the Arrange Tabs By, Move Tab and Bookmarks Sort By submenus now grow open and shrink closed (they used to pop in instantly), the menu behind them fades to grey, and the tab overview bottom bar slides/fades between the normal bar and Select Tabs (Done / Close Tabs).
 - Import / Export work: Export saves "Safari Export.zip" (Bookmarks.html + History.json); Import reads that zip or a bookmarks file exported from Chrome, Firefox, Edge or Safari (folders kept) or a History.json. Settings for Websites pages now list each site you set yourself under "Other Websites" (tap to change, Edit to remove), like iOS.

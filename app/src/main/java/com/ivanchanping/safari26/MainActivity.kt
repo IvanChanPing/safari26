@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                 ui.link = LinkSpec(tab, (el.linkUri ?: el.srcUri ?: "").toString(), (el.title ?: el.linkText ?: "").toString(), isImage)
             }
             onPermissionAsk = { ui.permission = it }
+            onExtensionAsk = { name, what, answer -> ui.confirm = ConfirmSpec("Add “$name”?", what, "Add", onNo = { answer(false) }) { answer(true) } }
             onToast = { ui.toast = it }
             onAndroidPermissions = { perms, done -> permDone = done; permLauncher.launch(perms) }
             // Full-screen video: hide our bars (BrowserScreen) and Android's status/navigation bars.

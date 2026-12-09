@@ -234,6 +234,24 @@ class Browser(val ctx: Context) {
         load()
         runtime.setAutocompleteStorageDelegate(Logins(ctx))   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
+        // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
+        runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
+            override fun onInstallPromptRequest(ext: org.mozilla.geckoview.WebExtension, permissions: Array<String>, origins: Array<String>,
+                                                dataCollectionPermissions: Array<String>): GeckoResult<org.mozilla.geckoview.WebExtension.PermissionPromptResponse> {
+                val r = GeckoResult<org.mozilla.geckoview.WebExtension.PermissionPromptResponse>()
+                val what = buildList {
+                    if (permissions.isNotEmpty()) add("use: " + permissions.take(6).joinToString(", "))
+                    if (origins.isNotEmpty()) add("read and change data on " + (if (origins.any { it.contains("<all_urls>") || it.startsWith("*://*/") }) "all websites" else "${origins.size} website(s)"))
+                }.joinToString("; ").ifBlank { "It doesn't ask for any extra access." }.let { if (it.startsWith("It")) it else "It will be able to $it." }
+                main.post {
+                    val ask = onExtensionAsk
+                    if (ask == null) r.complete(org.mozilla.geckoview.WebExtension.PermissionPromptResponse(false, false, false))
+                    else ask(ext.metaData.name ?: "this extension", what) { ok -> r.complete(org.mozilla.geckoview.WebExtension.PermissionPromptResponse(ok, false, false)) }
+                }
+                return r
+            }
+        }
+        refreshExtensions()
         io.execute { ImageShare.cleanup(ctx) }                // Firefox clears its share cache on start
         // Full-screen video asking for landscape (screen.orientation.lock): geckoview_example ExampleOrientationDelegate.
         runtime.orientationController.delegate = object : OrientationController.OrientationDelegate {
@@ -580,6 +598,31 @@ class Browser(val ctx: Context) {
         s.reload()
     }
 
+    // ---------------------------------------------------------------- Firefox extensions (add-ons, Settings > Extensions)
+    /** Installed add-ons (built-ins like our Reader helper are hidden). Filled by refreshExtensions(). */
+    val extensions = mutableStateListOf<org.mozilla.geckoview.WebExtension>()
+    /** Install confirmation: (name, what it can do, answer). Set by MainActivity -> iOS-style alert. */
+    var onExtensionAsk: ((String, String, (Boolean) -> Unit) -> Unit)? = null
+    fun refreshExtensions() {
+        runtime.webExtensionController.list().accept({ l -> main.post { extensions.clear(); l?.filter { !it.isBuiltIn }?.let { extensions.addAll(it) } } },
+            { e -> Diag.log("ext list: $e") })
+    }
+    /** install — an add-on page/link (.xpi). Gecko downloads it, onInstallPromptRequest asks the user, then it runs. */
+    fun installExtension(url: String) {
+        onToast?.invoke("Getting extension…")
+        runtime.webExtensionController.install(url, org.mozilla.geckoview.WebExtensionController.INSTALLATION_METHOD_MANAGER).accept(
+            { e -> main.post { refreshExtensions(); onToast?.invoke("Added ${e?.metaData?.name ?: "extension"}") } },
+            { err -> Diag.log("ext install: $err"); main.post { onToast?.invoke("Extension not added") } })
+    }
+    fun setExtensionEnabled(e: org.mozilla.geckoview.WebExtension, on: Boolean) {
+        val c = runtime.webExtensionController
+        val src = org.mozilla.geckoview.WebExtensionController.EnableSource.USER
+        (if (on) c.enable(e, src) else c.disable(e, src)).accept({ main.post { refreshExtensions() } }, { err -> Diag.log("ext enable: $err") })
+    }
+    fun removeExtension(e: org.mozilla.geckoview.WebExtension) {
+        runtime.webExtensionController.uninstall(e).accept({ main.post { refreshExtensions(); onToast?.invoke("Extension removed") } }, { err -> Diag.log("ext remove: $err") })
+    }
+
     fun setTextSize(f: Float) {
         fontFactor = f.coerceIn(0.5f, 3f)
         runtime.settings.setFontSizeFactor(fontFactor)
@@ -635,6 +678,8 @@ class Browser(val ctx: Context) {
         val name = fileName(r.uri, r.headers)
         val mime = r.headers?.entries?.firstOrNull { it.key.equals("content-type", true) }?.value?.substringBefore(';') ?: "application/octet-stream"
         if (r.statusCode >= 400) { body.close(); onToast?.invoke("Download failed (${r.statusCode})"); return }
+        // A Firefox add-on file (e.g. "Add to Firefox" on addons.mozilla.org) is installed, not saved
+        if (name.endsWith(".xpi", true) || mime == "application/x-xpinstall") { body.close(); installExtension(r.uri); return }
         val length = r.headers?.entries?.firstOrNull { it.key.equals("content-length", true) }?.value?.trim()?.toLongOrNull()
         // Firefox runs downloads in a foreground service with a progress notification (DownloadService.kt).
         // Android 13+: the notification needs POST_NOTIFICATIONS; ask once, the download runs either way.
