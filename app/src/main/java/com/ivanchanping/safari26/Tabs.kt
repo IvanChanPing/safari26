@@ -137,8 +137,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     // [Manage Tab Groups, Select Tabs] | [Rename Tab Group (named group only), Arrange Tabs By >, Copy N Links,
                     // Add Bookmarks for N Tabs]. Arrange Tabs By opens a second panel on top (main menu greys out):
                     // bold "Arrange Tabs By ⌄" header, hairline, "Arrange Tabs By Title" (⇅) / "Arrange Tabs By Website" (globe).
-                    if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 6.dp.roundToPx() }, 0),
-                        onDismissRequest = { menu = false; arrange = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                    AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 6.dp.roundToPx() }, 0),
+                        onDismissRequest = { menu = false; arrange = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                         val urls = list.mapNotNull { it.url }
                         Box {
                             GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = if (arrange) 0.5f else 1f }, radius = 34.dp) {
@@ -242,9 +242,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
                 // recentlyClosedMenu (captures 0578-0580): 250 pt glass panel covering the + (x29.7, bottom = bar bottom),
                 // grey "Recently Closed Tabs" header 28 pt in, then 42 pt rows: favicon + one-line title.
-                if (recentMenu) androidx.compose.ui.window.Popup(alignment = Alignment.BottomStart,
+                AnimatedPopup(recentMenu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.BottomStart,
                     offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 8.dp.roundToPx() }, 0),
-                    onDismissRequest = { recentMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                    onDismissRequest = { recentMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                     GlassPanel(Modifier.width(250.dp).heightIn(max = 460.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.15f, 1f)), radius = 34.dp) {
                         Text("Recently Closed Tabs", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary),
                             modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 8.dp))
@@ -284,9 +284,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
                 // closeAllMenu (captures 0452-0454): one-row 250 pt glass panel covering the ✓ (x122.7..372.7, bottom = bar
                 // bottom), red × "Close All N Tabs".
-                if (closeAllMenu) androidx.compose.ui.window.Popup(alignment = Alignment.BottomEnd,
+                AnimatedPopup(closeAllMenu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.BottomEnd,
                     offset = androidx.compose.ui.unit.IntOffset(with(LocalDensity.current) { 9.dp.roundToPx() }, 0),
-                    onDismissRequest = { closeAllMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                    onDismissRequest = { closeAllMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                     GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.9f, 1f)), radius = 34.dp) {
                         Spacer(Modifier.height(10.dp))
                         TabMenuRow("Close All $count Tab${if (count == 1) "" else "s"}", Icons.Filled.Close, color = Ios.Red) { closeAllMenu = false; closeAllConfirm = true }
@@ -375,8 +375,9 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
             // 42 pt rows (no separators): Copy Link, Pin Tab, Duplicate Tab, Select Tabs, Move Tab >, red Close Tab.
             // Move Tab > stacks a second panel over the lower rows (header "Move Tab ⌄", ✓ current group, New Tab Group);
             // the first panel greys out behind it.
-            if (ui != null && (menu || moveMenu)) androidx.compose.ui.window.Popup(popupPositionProvider = CardMenuPosition(with(LocalDensity.current) { 34.dp.roundToPx() }),
-                onDismissRequest = { menu = false; moveMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+            AnimatedPopup(ui != null && (menu || moveMenu), { c -> androidx.compose.ui.window.Popup(popupPositionProvider = CardMenuPosition(with(LocalDensity.current) { 34.dp.roundToPx() }),
+                onDismissRequest = { menu = false; moveMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
+                if (ui == null) return@AnimatedPopup   // keeps the smart cast the old `if (ui != null && …)` gave
                 Box {
                     GlassPanel(Modifier.width(250.dp).alertPop().graphicsLayer { alpha = if (moveMenu) 0.5f else 1f }, radius = 34.dp) {
                         Spacer(Modifier.height(10.dp))
@@ -495,8 +496,8 @@ private fun GroupRow(name: String, icon: androidx.compose.ui.graphics.vector.Ima
             Icon(Icons.Outlined.MoreHoriz, "More", Modifier.size(26.dp).clip(CircleShape).clickable { more = true }, tint = Ios.Blue)
             // groupMoreMenu (iOS capture 0273): 250 pt glass panel, right edge on the •••, centred on it vertically:
             // [Copy Links] | [Rename, red Delete]
-            if (more) androidx.compose.ui.window.Popup(popupPositionProvider = GroupMenuPosition, onDismissRequest = { more = false },
-                properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+            AnimatedPopup(more, { c -> androidx.compose.ui.window.Popup(popupPositionProvider = GroupMenuPosition, onDismissRequest = { more = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
               GlassPanel(Modifier.width(250.dp).alertPop(), radius = 34.dp) {
                 Spacer(Modifier.height(10.dp))
                 TabMenuRow("Copy Links", Icons.Outlined.Link) {

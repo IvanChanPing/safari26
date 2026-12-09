@@ -76,8 +76,8 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                 // •••, three groups split by hairlines: [Sort By (grey current value under it) >, ✓ Show Folders on Top],
                 // [Large, ✓ Compact], [New Folder]. Left column holds the check, then an icon, then the title.
                 // iOS also has "Select Bookmarks" and a Sort By submenu; neither was opened in a capture yet, so they are not built.
-                if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { menu = false },
-                    properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { menu = false },
+                    properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                     val sortNames = listOf("None", "Date Added", "Name", "Address")
                     Box {
                         GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f))

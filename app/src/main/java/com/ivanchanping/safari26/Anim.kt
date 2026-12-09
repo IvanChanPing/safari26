@@ -62,6 +62,21 @@ fun Overlay(visible: Boolean, enter: EnterTransition = fadeIn(tween(Dur.FADE, ea
             exit: ExitTransition = fadeOut(tween(Dur.FADE, easing = IosEase)), content: @Composable () -> Unit) =
     Overlay(if (visible) Unit else null, enter, exit) { content() }
 
+/** animatedPopup — a Popup (anchored ••• / card / group menu) that animates like every Overlay menu. A bare Popup has no
+ *  AnimatedVisibility scope, so Modifier.pop() inside it was a no-op and those menus just appeared (user 2026-12-09 "you
+ *  forgot to ani those": tab-overview ••• and Bookmarks ••• menus). [popup] builds the Popup around the given content;
+ *  the Popup stays mounted until the exit animation (pop shrink) has finished. */
+@Composable
+fun AnimatedPopup(visible: Boolean, popup: @Composable (content: @Composable () -> Unit) -> Unit, content: @Composable () -> Unit) {
+    val state = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    state.targetState = visible
+    if (state.currentState || state.targetState || !state.isIdle) popup {
+        AnimatedVisibility(state, enter = EnterTransition.None, exit = ExitTransition.None) {
+            CompositionLocalProvider(LocalOverlayScope provides this) { content() }
+        }
+    }
+}
+
 /** pop — menu grows from [origin] (0..1 fractions of the panel) with a small overshoot; shrinks back on close. */
 @Composable
 fun Modifier.pop(origin: TransformOrigin): Modifier {
