@@ -233,6 +233,8 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Open AMP Links as Original Page", "deAmp", true)
         // blockAdsRow — Android/Brave-only (user 2026-12-09): uBlock Origin on/off (Browser.setBlockAds)
         Flag(prefs, "Block Ads", "blockAds", false) { b.setBlockAds(it) }
+        // userScriptsRow — Android-only (user 2026-12-09 "ability to use user scripts"): Violentmonkey from AMO
+        Flag(prefs, "User Scripts", "userScripts", false) { b.setUserScripts(it) }
         SRow("Hide IP Address", value = prefs.getString("set:hideIp", "Off")) { open("hideip") }
         SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
             IosToggle(b.lockPrivate) { b.lockPrivate = it; b.save() }

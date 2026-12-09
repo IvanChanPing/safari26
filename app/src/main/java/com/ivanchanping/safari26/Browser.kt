@@ -166,6 +166,9 @@ fun deAmp(url: String): String? {
 
 const val UBO_ID = "uBlock0@raymondhill.net"
 const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
+/** User Scripts (Settings): Violentmonkey (MIT), "Available on Firefox for Android" on AMO; id read from its manifest 2.50.0. */
+const val VM_ID = "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}"
+const val VM_URL = "https://addons.mozilla.org/firefox/downloads/latest/violentmonkey/latest.xpi"
 
 /** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings). */
 const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
@@ -799,15 +802,18 @@ class Browser(val ctx: Context) {
      *  (same filter lists: EasyList / EasyPrivacy / uBO; also does CNAME uncloaking on Firefox). On: install it from
      *  addons.mozilla.org (the usual "Add …?" confirmation appears) or re-enable it; Off: disable it. Safari itself does not
      *  block ads (iOS sim 1355 showed the BBC ad), so this is off by default. */
-    fun setBlockAds(on: Boolean) {
+    fun setBlockAds(on: Boolean) = setAmoAddon(UBO_ID, UBO_URL, on, "blockAds")
+    /** Settings > User Scripts: install (asks once) / enable / disable Violentmonkey; scripts are managed from its page in Extensions. */
+    fun setUserScripts(on: Boolean) = setAmoAddon(VM_ID, VM_URL, on, "userScripts")
+    private fun setAmoAddon(id: String, url: String, on: Boolean, tag: String) {
         runtime.webExtensionController.list().accept({ l -> main.post {
-            val e = l?.firstOrNull { it.id == UBO_ID }
+            val e = l?.firstOrNull { it.id == id }
             when {
-                on && e == null -> installExtension(UBO_URL)
+                on && e == null -> installExtension(url)
                 e != null -> setExtensionEnabled(e, on)
             }
-            Diag.log("blockAds on=$on installed=${e != null}")
-        } }, { err -> Diag.log("blockAds list: $err") })
+            Diag.log("$tag on=$on installed=${e != null}")
+        } }, { err -> Diag.log("$tag list: $err") })
     }
 
     fun removeExtension(e: org.mozilla.geckoview.WebExtension) {
