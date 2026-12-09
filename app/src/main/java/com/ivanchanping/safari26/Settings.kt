@@ -181,7 +181,11 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     Group("Reading List", footer = "Automatically save all Reading List items from iCloud for offline reading.") {
         Flag(prefs, "Automatically Save Offline", "saveOffline", false, divider = false)
     }
-    Group { SRow("Advanced", divider = false) }
+    Group {
+        SRow("Advanced")
+        // featureFlagsRow — iOS Advanced has "Feature Flags"; ours opens the engine's about:config (all prefs, editable)
+        SRow("Feature Flags", divider = false) { b.newTab(b.space, "about:config"); ui.settings = false }
+    }
 }
 
 /** tabLayoutPicker — three phone outlines Compact / Bottom / Top with a round check under the chosen one. */

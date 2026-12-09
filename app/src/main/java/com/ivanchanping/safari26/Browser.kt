@@ -79,6 +79,9 @@ object Gecko {
             val settings = GeckoRuntimeSettings.Builder()
                 .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)
+                // about:config = Firefox's "flags" page (like chrome://flags); GeckoView ships it off
+                // (GeckoRuntimeSettings: general.aboutConfig.enable = false). Opened from Settings > Feature Flags.
+                .aboutConfigEnabled(true)
                 .globalPrivacyControlEnabled(true)
                 .automaticFontSizeAdjustment(false)
                 .fontSizeFactor(fontFactor)
