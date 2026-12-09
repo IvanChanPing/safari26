@@ -9,6 +9,9 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- New Settings > User Scripts page: turn user scripts on or off, open the script manager, and find scripts on Greasy Fork.
+- The LibreWolf settings (no link prefetching, shorter referrer for other sites) are now an opt-in switch, Extra Hardening (LibreWolf).
+- Force Enable Zoom moved to Settings > Page Zoom.
 - Hide IP Address > Through Tor now uses Tor built into the app; the Orbot app is no longer needed.
 - Long-pressing the address bar now lifts and enlarges the bar like iOS while the menu is open.
 - Compact layout: the lifted address bar stays bright above the dimmed page while that menu is open, and the side buttons fade back (as in iOS).

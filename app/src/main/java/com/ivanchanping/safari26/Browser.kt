@@ -79,13 +79,15 @@ object Gecko {
             // (app/build.gradle.kts iosSelectionHandles) can put the dot above the start and below the end.
             // privacyPrefs (box red-team 2026-12-09, safari26-fp/): WebRTC showed the public IP to CreepJS via STUN; no_host +
             // default_address_only hide local addresses, proxy_only_if_behind_proxy keeps WebRTC inside a proxy (LibreWolf),
-            // relay_only (Strongest mode) blocked every candidate. Prefetch off + cross-origin referrer trimmed = LibreWolf.
+            // relay_only (Strongest mode) blocked every candidate. Prefetch off + cross-origin referrer trimmed = LibreWolf,
+            // only with Settings > Extra Hardening (LibreWolf) on (user 2026-12-09: "LibreWolf is a little too aggressive").
             val relayOnly = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:strongestFp", false)
+            val libreWolf = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:libreWolf", false)
             runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n  layout.accessiblecaret.always_tilt: true\n" +
                 "  media.peerconnection.ice.no_host: true\n  media.peerconnection.ice.default_address_only: true\n" +
                 "  media.peerconnection.ice.proxy_only_if_behind_proxy: true\n  media.peerconnection.ice.relay_only: $relayOnly\n" +
-                "  network.prefetch-next: false\n  network.dns.disablePrefetch: true\n  network.dns.disablePrefetchFromHTTPS: true\n" +
-                "  network.http.referer.XOriginTrimmingPolicy: 2\n" + startupNetPrefs(ctx)) }
+                (if (libreWolf) "  network.prefetch-next: false\n  network.dns.disablePrefetch: true\n  network.dns.disablePrefetchFromHTTPS: true\n" +
+                "  network.http.referer.XOriginTrimmingPolicy: 2\n" else "") + startupNetPrefs(ctx)) }
             val settings = GeckoRuntimeSettings.Builder()
                 .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)

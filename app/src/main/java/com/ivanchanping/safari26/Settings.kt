@@ -96,7 +96,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     var page by remember { mutableStateOf("main") }
     var editing by remember(page) { mutableStateOf(false) }   // Settings for Websites "Edit" (per-site list delete mode)
     // subPageParent — AutoFill / Downloads have their own sub-pages; Back goes up one level (iOS navigation stack)
-    fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "fp", "webdata" -> "advanced"; "main" -> null; else -> "main" }
+    fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "fp", "webdata" -> "advanced"; "userscripts" -> "main"; "main" -> null; else -> "main" }
     val back: () -> Unit = { if (page != "main") { page = parentOf(page) ?: "main" } else { ui.settings = false } }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
@@ -109,7 +109,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
                 "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "favfolder" -> "Start Page Favorites"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
                 "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
-                "dlexpire" -> "Remove Download List Items"
+                "dlexpire" -> "Remove Download List Items"; "userscripts" -> "User Scripts"
                 else -> if (page == "newprofile") "New Profile" else if (page.startsWith("profile:")) (b.profiles.firstOrNull { "profile:${it.id}" == page }?.name ?: "Profile")
                     else WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
                 Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -128,6 +128,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "privengine" -> EnginePage(prefs, "privateSearchEngine", "DuckDuckGo")
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
+                    "userscripts" -> UserScriptsPage(b, ui, prefs)
                     "webdata" -> WebsiteDataPage(b, ui, editing)
                     "siri" -> SiriPage(b, prefs)
                     "spotlight" -> SpotlightPage(prefs)
@@ -218,9 +219,6 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("AutoFill") { open("autofill") }
         SRow("Start Page Favorites", value = prefs.getString("set:favFolder", FOLDER_FAVORITES)) { open("favfolder") }
         Flag(prefs, "Block Pop-ups", "blockPopups", true)   // read by WebPrompts.onPopupPrompt (Gecko asks for unrequested pop-ups)
-        // forceZoomRow — Android-only (user 2026-12-09): pinch-zoom every page even if it sets user-scalable=no, like iOS
-        // Safari always does (Firefox "Zoom on all websites"). Gecko: GeckoRuntimeSettings.forceUserScalableEnabled.
-        Flag(prefs, "Force Enable Zoom", "forceZoom", true) { b.applyEngineSettings() }
         // iosSelectionBarToggle — Android-only row (user 2026-12-09): off = Android's own Copy / Select all menu
         SRow("iOS Text Selection Bar", chevron = false, trailing = {
             IosToggle(b.iosSelectionBar) { b.iosSelectionBar = it }
@@ -248,8 +246,11 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Open AMP Links as Original Page", "deAmp", true)
         // blockAdsRow — Android/Brave-only (user 2026-12-09): uBlock Origin on/off (Browser.setBlockAds)
         Flag(prefs, "Block Ads", "blockAds", false) { b.setBlockAds(it) }
-        // userScriptsRow — Android-only (user 2026-12-09 "ability to use user scripts"): Violentmonkey from AMO
-        Flag(prefs, "User Scripts", "userScripts", false) { b.setUserScripts(it) }
+        // userScriptsRow — Android-only (user 2026-12-09): opens the User Scripts page (UserScriptsPage)
+        SRow("User Scripts", value = if (prefs.getBoolean("set:userScripts", false)) "On" else "Off") { open("userscripts") }
+        // libreWolfRow — Android-only, off by default (user 2026-12-09 "LibreWolf is a little too aggressive"): no link
+        // prefetching + other sites only get the site name of the page you came from; read at engine start
+        Flag(prefs, "Extra Hardening (LibreWolf)", "libreWolf", false) { ui.toast = "Reopen Safari26 to apply" }
         SRow("Hide IP Address", value = prefs.getString("set:hideIp", "Off")) { open("hideip") }
         SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
             IosToggle(b.lockPrivate) { b.lockPrivate = it; b.save() }
@@ -465,6 +466,11 @@ private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String, ed
                     }
                 }
             }
+            // forceZoomRow — Android-only (user 2026-12-09, moved here from General): pinch-zoom every page even if it sets
+            // user-scalable=no, like iOS Safari always does. Gecko: GeckoRuntimeSettings.forceUserScalableEnabled.
+            Group(footer = "Lets you pinch to zoom on every website, even ones that try to turn zooming off.") {
+                Flag(prefs, "Force Enable Zoom", "forceZoom", true, divider = false) { b.applyEngineSettings() }
+            }
         }
         "desktop", "reader" -> Group(if (key == "desktop") "Request Desktop Website On" else "Automatically Use Reader On") {
             var on by remember { mutableStateOf(prefs.getString("siteDefault:$key", "no") == "yes") }
@@ -619,6 +625,30 @@ private fun DownloadsPage(b: Browser, prefs: SharedPreferences, open: (String) -
                 }.onFailure { Diag.log("open download failed: $it") }
             }
         }
+    }
+}
+
+/** userScriptsPage — Settings > User Scripts (Android-only, user 2026-12-09 "there will need to be a user script settings
+ *  page"). Scripts run in Violentmonkey (MIT, from addons.mozilla.org, Browser.setUserScripts):
+ *  - "User Scripts" switch: installs (asks once) / enables / disables Violentmonkey.
+ *  - "Manage Scripts" (blue row): opens Violentmonkey's own dashboard (its manifest options page, WebExtension.MetaData
+ *    .optionsPageUrl) in a new tab: list, turn on/off, edit, delete, update, write a new script.
+ *  - "Find Scripts": opens greasyfork.org in a new tab; tapping a script's Install there hands it to Violentmonkey.
+ *  Status: compile-checked; phone UNVERIFIED. */
+@Composable
+private fun UserScriptsPage(b: Browser, ui: Ui, prefs: SharedPreferences) {
+    val vm = b.extensions.firstOrNull { it.id == VM_ID }
+    val openTab: (String) -> Unit = { url -> ui.settings = false; b.newTab(b.space, url) }
+    Group(footer = "User scripts are small programs that change how websites look or work. They run in Violentmonkey, which is installed from addons.mozilla.org the first time you turn this on.") {
+        Flag(prefs, "User Scripts", "userScripts", false, divider = false) { b.setUserScripts(it) }
+    }
+    Group(footer = if (vm == null) "Turn on User Scripts to manage your scripts." else "Only install scripts you trust: a script can read and change everything on the websites it runs on.") {
+        SRow("Manage Scripts", chevron = false, color = if (vm?.metaData?.optionsPageUrl != null) Ios.Blue else Ios.Secondary) {
+            val u = vm?.metaData?.optionsPageUrl
+            if (u == null) ui.toast = "Turn on User Scripts first" else openTab(u)
+            Diag.log("userscripts manage vm=${vm != null} options=$u")
+        }
+        SRow("Find Scripts (Greasy Fork)", chevron = false, color = Ios.Blue, divider = false) { openTab("https://greasyfork.org/") }
     }
 }
 
