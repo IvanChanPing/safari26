@@ -1,0 +1,7 @@
+<resources>
+    <!-- Plain framework theme; all drawing is Compose. Window background = iOS grouped background #F3F2F8. -->
+    <style name="Theme.Safari26" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackground">#F3F2F8</item>
+    </style>
+</resources>
