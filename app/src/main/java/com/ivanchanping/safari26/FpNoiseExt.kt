@@ -74,7 +74,6 @@ object FpNoiseExt {
                 Diag.log("fpnoise ready gen=$gen caps=${m.optJSONArray("capabilities")} v=${m.optString("extensionVersion")}")
             } else Diag.log("fpnoise stale ready gen=$gen (want $want) ignored")
             "error" -> if (gen == want) fail(m.optString("stage"), m.optString("code") + " " + m.optString("detail")) else Diag.log("fpnoise stale error gen=$gen")
-            "geo" -> Diag.log("DBG/geo $m")   // page geometry from geo.js (item 65)
             else -> Diag.log("fpnoise bg: $m")
         }
     }

@@ -740,9 +740,9 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
             }
         }
     }
-    // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection")
+    // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection"); ON by default (user 2026-12-10 "Make Strongest on by default")
     Group(footer = "Strongest protection makes this browser look the same as every other browser using it, in all browsing: fixed time zone, screen size, fonts and timers, randomised drawing, and video calls only through relay servers so your IP address is never shown. Some websites may look or work differently. Video call changes apply after you restart the app.") {
-        Flag(prefs, "Strongest Protection", "strongestFp", false, divider = false) { b.applyEngineSettings() }
+        Flag(prefs, "Strongest Protection", "strongestFp", true, divider = false) { b.applyEngineSettings() }
     }
 }
 
