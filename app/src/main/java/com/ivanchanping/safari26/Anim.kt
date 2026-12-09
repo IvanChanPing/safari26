@@ -9,6 +9,11 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -83,36 +88,52 @@ fun AnimatedPopup(visible: Boolean, popup: @Composable (content: @Composable () 
     }
 }
 
-// SubMenu — iOS 26 submenu (user video 12:39 + iOS shots 0254/0674; same model as HeroUI Native's iOS-style SubMenu):
-// the tapped row turns into the submenu's header and the glass panel GROWS OUT OF THAT ROW — 8dp wider on each side and
-// down to its full height — while its chevron turns right -> down (0 -> 90 deg). Closing runs it back into the row.
-// [top] = y of the tapped row inside the menu box; callers pad the parent menu 8dp each side so the wider panel fits.
-// Curve: near-critical, no overshoot (HeroUI damping 100 / stiffness 950 / mass 3 ~ 0.3 s), as a tween (no physics).
+// SubMenu — iOS 26 submenu (user video 12:39 + iOS shots 0254/0674): the tapped row turns into the submenu's header and the
+// glass panel grows out of that row, 8dp wider each side, while the chevron turns right -> down (0 -> 90 deg).
+// subMenuMorph — built with Compose's own shared-bounds container transform (developer.android.com "Shared elements with
+// AnimatedVisibility"; user 2026-12-09: "the built-in Android way, like ChatGPT, where they work together and move from
+// one to the other"): the row (SubMenuRow) and the panel (SubMenu) share one sharedBounds key, so the row's own bounds grow
+// into the panel and the panel shrinks back into exactly that row; their contents cross-fade inside the moving, clipped
+// bounds. Both must sit inside one SharedTransitionLayout. Curve: near-critical, no overshoot, tween only (no physics).
 val SubEase = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+private fun subSpec(open: Boolean) = if (open) tween<Float>(340, easing = SubEase) else tween<Float>(260, easing = IosEase)
+private fun subBounds(open: Boolean) = androidx.compose.animation.BoundsTransform { _, _ ->
+    if (open) tween(340, easing = SubEase) else tween(260, easing = IosEase) }
+
+/** subMenuRow — the row that opens a submenu. While the submenu is open its slot keeps its height (the row itself has
+ *  moved into the panel), so the main menu does not jump. */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
-fun SubMenu(visible: Boolean, top: androidx.compose.ui.unit.Dp, radius: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp = 250.dp,
-            rowH: androidx.compose.ui.unit.Dp = 50.dp, content: @Composable androidx.compose.foundation.layout.ColumnScope.(Float) -> Unit) {
-    val p = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(visible) {
-        p.animateTo(if (visible) 1f else 0f, tween(if (visible) 340 else 260, easing = if (visible) SubEase else IosEase))
-    }
-    if (!visible && p.value == 0f) return
-    val inset = 8.dp
-    androidx.compose.foundation.layout.Box(Modifier.padding(top = top).width(width + inset * 2).graphicsLayer {
-        // subMenuEdges — closed (p=0) the panel sits exactly on the main menu's edges (inset 8dp = its side padding) and
-        // grows 8dp past them on each side as it opens (user: keep the grow, but match up when it closes)
-        val f = p.value; val ins = inset.toPx() * (1f - f); val r = radius.toPx(); val rh = rowH.toPx()
-        shape = object : androidx.compose.ui.graphics.Shape {
-            override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-                                       density: androidx.compose.ui.unit.Density) = androidx.compose.ui.graphics.Outline.Rounded(
-                androidx.compose.ui.geometry.RoundRect(ins, 0f, size.width - ins, (rh + (size.height - rh) * f).coerceAtMost(size.height),
-                    androidx.compose.ui.geometry.CornerRadius(r)))
+fun androidx.compose.animation.SharedTransitionScope.SubMenuRow(open: Boolean, key: String, radius: androidx.compose.ui.unit.Dp,
+                                                              content: @Composable () -> Unit) {
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    var h by remember { mutableStateOf(0) }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()
+        .then(if (open && h > 0) Modifier.height(with(dens) { h.toDp() }) else Modifier)) {
+        AnimatedVisibility(!open, enter = fadeIn(subSpec(false)), exit = fadeOut(subSpec(true))) {
+            androidx.compose.foundation.layout.Box(Modifier
+                .onSizeChanged { if (!open) h = it.height }
+                .sharedBounds(rememberSharedContentState(key), this, boundsTransform = subBounds(open),
+                    clipInOverlayDuringTransition = OverlayClip(androidx.compose.foundation.shape.RoundedCornerShape(radius)))) { content() }
         }
-        clip = true; shadowElevation = 18.dp.toPx() * f
-        ambientShadowColor = androidx.compose.ui.graphics.Color(0x33000000); spotShadowColor = androidx.compose.ui.graphics.Color(0x33000000)
-    }) {
-        // rows move with the edges: inset 8dp when closed (header exactly on the main menu's row), 0 when fully open
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(Ios.Glass).padding(horizontal = inset * (1f - p.value))) { content(p.value) }
+    }
+}
+
+/** subMenu — the submenu panel ([width] + 8dp each side), placed at [top] (the tapped row's y in the menu box). [content]
+ *  gets 0..1 (closed..open) for the header's chevron turn / boldness. */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun androidx.compose.animation.SharedTransitionScope.SubMenu(visible: Boolean, key: String, top: androidx.compose.ui.unit.Dp,
+        radius: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp = 250.dp,
+        content: @Composable androidx.compose.foundation.layout.ColumnScope.(Float) -> Unit) {
+    AnimatedVisibility(visible, Modifier.padding(top = top), enter = fadeIn(subSpec(true)), exit = fadeOut(subSpec(false))) {
+        val p by transition.animateFloat(transitionSpec = { subSpec(targetState == androidx.compose.animation.EnterExitState.Visible) },
+            label = "subP") { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(radius)
+        androidx.compose.foundation.layout.Column(Modifier.width(width + 16.dp)
+            .sharedBounds(rememberSharedContentState(key), this, boundsTransform = subBounds(visible), clipInOverlayDuringTransition = OverlayClip(shape))
+            .shadow(18.dp, shape, ambientColor = androidx.compose.ui.graphics.Color(0x33000000), spotColor = androidx.compose.ui.graphics.Color(0x33000000))
+            .clip(shape).background(Ios.Glass)) { content(p) }
     }
 }
 
