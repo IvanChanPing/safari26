@@ -446,7 +446,7 @@ class Browser(val ctx: Context) {
                 if (!reader) { t.readerable = false; t.blockedHosts.clear(); t.blocked = 0 }
                 // Website Settings > Request Desktop Website is per site: apply it whenever we arrive on that site.
                 if (!reader && newHost) { val want = site(hostOf(page), "desktop", "no") == "yes"; if (want != t.desktop) setDesktop(t, want) }
-                if (!t.private) save()
+                if (!t.private) { save(); learnSiteSearch(page) }
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { t.canBack = canGoBack }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward }
@@ -903,6 +903,61 @@ class Browser(val ctx: Context) {
         if (!st.isNullOrEmpty()) s.restoreState(st) else s.loadUri(t.url!!)
     }
 
-    fun onBackground() { privateUnlocked = false; save() }
+    fun onBackground() { privateUnlocked = false; save(); updateSuggestedShortcuts() }
+
+    // ---------------------------------------------------------------- Quick Website Search (iOS 26 sim 1395)
+    /** host -> search URL with {q} where the words go, learned when you search inside a website (iOS: "Quick website search
+     *  shortcuts are added automatically by searching within a website"). Typing "wiki einstein" then offers Wikipedia's
+     *  own search for "einstein" (Search.kt). Never learned in Private Browsing or for the search engines themselves. */
+    val siteSearches by lazy {
+        mutableStateMapOf<String, String>().apply {
+            runCatching { JSONObject(prefs.getString("siteSearches", "{}")!!).let { o -> o.keys().forEach { k -> put(k, o.getString(k)) } } }
+        }
+    }
+    private val searchKeys = listOf("q", "query", "search", "search_query", "s", "k", "p", "text", "term")
+    private val engineHosts = listOf("google.", "bing.com", "duckduckgo.com", "yahoo.com", "ecosia.org")
+    fun learnSiteSearch(url: String) {
+        if (!prefs.getBoolean("set:qws", true)) return
+        val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
+        if (u.scheme != "https" && u.scheme != "http") return
+        val host = u.host?.removePrefix("www.") ?: return
+        if (engineHosts.any { host.contains(it) }) return
+        val key = searchKeys.firstOrNull { k -> runCatching { u.getQueryParameter(k) }.getOrNull()?.isNotBlank() == true } ?: return
+        val tmpl = "${u.scheme}://${u.host}${u.path ?: ""}?$key={q}"
+        if (siteSearches[host] == tmpl) return
+        siteSearches[host] = tmpl
+        saveSiteSearches()
+        Diag.log("qws learned $host -> $tmpl")
+    }
+    fun saveSiteSearches() = prefs.edit().putString("siteSearches", JSONObject(siteSearches.toMap()).toString()).apply()
+    /** "wiki einstein" -> (en.wikipedia.org, URL) when a learned site's name contains the first word. */
+    fun siteSearchFor(text: String): Pair<String, String>? {
+        if (!prefs.getBoolean("set:qws", true)) return null
+        val word = text.trim().substringBefore(' ').lowercase(); val rest = text.trim().substringAfter(' ', "").trim()
+        if (word.length < 2 || rest.isEmpty()) return null
+        val host = siteSearches.keys.firstOrNull { h -> h.split('.').any { it.startsWith(word) } } ?: return null
+        return host to siteSearches[host]!!.replace("{q}", URLEncoder.encode(rest, "UTF-8"))
+    }
+
+    // ---------------------------------------------------------------- Siri page -> Android app suggestions (iOS sim 1387)
+    /** Settings > Siri "Suggest App" / "Show on Home Screen": Android's equivalent of Siri app suggestions is the launcher's
+     *  dynamic shortcuts (long-press the app icon; launchers also rank them). We publish the 4 most visited sites;
+     *  "Learn from this App" off = stop learning and remove them. */
+    fun updateSuggestedShortcuts() {
+        val sm = ctx.getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+        val on = prefs.getBoolean("set:siriLearn", true) && (prefs.getBoolean("set:siriSuggest", true) || prefs.getBoolean("set:siriHome", true))
+        if (!on) { sm.removeAllDynamicShortcuts(); Diag.log("shortcuts cleared"); return }
+        val top = history.groupBy { runCatching { Uri.parse(it.url).host }.getOrNull() ?: "" }.filterKeys { it.isNotBlank() }
+            .entries.sortedByDescending { it.value.size }.take(minOf(4, sm.maxShortcutCountPerActivity))
+        val list = top.map { (host, visits) ->
+            val v = visits.maxBy { it.time }
+            android.content.pm.ShortcutInfo.Builder(ctx, "site:$host")
+                .setShortLabel(host.removePrefix("www.").take(24)).setLongLabel((v.title.ifBlank { host }).take(40))
+                .setIcon(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_launcher))
+                .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse(v.url), ctx, MainActivity::class.java)).build()
+        }
+        runCatching { sm.dynamicShortcuts = list }.onFailure { Diag.log("shortcuts failed: $it") }
+        Diag.log("shortcuts ${list.size}")
+    }
 
 }

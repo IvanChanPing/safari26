@@ -93,11 +93,11 @@ fun SettingsScreen(b: Browser, ui: Ui) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
             // editButton — top right on Settings for Websites pages (iOS dumps: "Edit" button at x328 y66)
-            if ((page.startsWith("web:") && page != "web:zoom") || page == "webdata") Text(if (editing) "Done" else "Edit",
+            if ((page.startsWith("web:") && page != "web:zoom") || page == "webdata" || page == "qws") Text(if (editing) "Done" else "Edit",
                 Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).clickable { editing = !editing },
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
-                "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
+                "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
                 "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
                 "dlexpire" -> "Remove Download List Items"
                 else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
@@ -118,6 +118,10 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
                     "webdata" -> WebsiteDataPage(b, ui, editing)
+                    "siri" -> SiriPage(b, prefs)
+                    "spotlight" -> SpotlightPage(prefs)
+                    "qws" -> QuickWebsiteSearchPage(b, prefs, editing)
+                    "about" -> AboutPrivacyPage()
                     "extensions" -> ExtensionsPage(b, ui)
                     "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
                     // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
@@ -154,15 +158,16 @@ private fun EnginePage(prefs: SharedPreferences, key: String = "searchEngine", d
 private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String) -> Unit) {
     val ctx = LocalContext.current
     Group("Allow Safari to Access") {
-        SRow("Siri", icon = { AppIcon(Brush.linearGradient(listOf(Color(0xFF1E7BFF), Color(0xFFB04BFF), Color(0xFFFF4F7A))), Icons.Filled.GraphicEq) })
-        SRow("Search", divider = false, icon = { AppIcon(Brush.linearGradient(listOf(Color(0xFF8E8E93), Color(0xFF8E8E93))), Icons.Filled.Search) })
+        SRow("Siri", onClick = { open("siri") }, icon = { AppIcon(Brush.linearGradient(listOf(Color(0xFF1E7BFF), Color(0xFFB04BFF), Color(0xFFFF4F7A))), Icons.Filled.GraphicEq) })
+        SRow("Search", divider = false, onClick = { open("spotlight") }, icon = { AppIcon(Brush.linearGradient(listOf(Color(0xFF8E8E93), Color(0xFF8E8E93))), Icons.Filled.Search) })
     }
     Group {
         SRow("Default Browser App", value = "Safari", divider = false) {
             runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
-    Group("Search", footer = "Private Browsing uses on-device information to provide search suggestions. No data is shared with the service provider. About Search & Privacy…") {
+    Group("Search", footer = "Private Browsing uses on-device information to provide search suggestions. No data is shared with the service provider.",
+        link = "About Search & Privacy…", onLink = { open("about") }) {
         SRow("Search Engine", value = prefs.getString("searchEngine", "Google")) { open("engine") }
         // privateEngineRow — "Also Use in Private Browsing" off -> a "Private Search Engine" row appears under it
         // (default DuckDuckGo); Browser.toUrl uses it for searches typed in Private Browsing.
@@ -172,7 +177,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Search Engine Suggestions", "engineSuggest", true)
         Flag(prefs, "Safari Suggestions", "safariSuggest", true)
         Flag(prefs, "Show Recent Searches", "recentSearches", true)
-        SRow("Quick Website Search", value = "On")
+        SRow("Quick Website Search", value = if (prefs.getBoolean("set:qws", true)) "On" else "Off") { open("qws") }
         Flag(prefs, "Preload Top Hit", "preloadTopHit", true, divider = false)
     }
     Group("General") {
@@ -199,7 +204,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     Group("Profiles", footer = "Profiles allow you to keep your browsing separated. You may want to set up a profile for work or school. Your history, cookies, and website data will be distinct per profile.\n\nWhen you start using profiles, a default Personal profile will automatically be created based on your current settings. You can create additional profiles, add a name and an icon to each, and also set custom Favorites to personalize the experience.") {
         SRow("New Profile", chevron = false, color = Ios.Blue, divider = false)
     }
-    Group("Privacy & Security", footer = "About Safari & Privacy…") {
+    Group("Privacy & Security", link = "About Safari & Privacy…", onLink = { open("about") }) {
         Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
         SRow("Hide IP Address", value = prefs.getString("set:hideIp", "Off")) { open("hideip") }
         SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
@@ -252,7 +257,8 @@ private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (St
     Group {
         SRow("Website Data", divider = false) { open("webdata") }
     }
-    Group("Privacy") {
+    Group("Privacy", footer = "Allow websites to check if Apple Pay is enabled and if you have an Apple Card account.",
+        link = "About Safari & Privacy…", onLink = { open("about") }) {
         val fp = prefs.getString("set:fpProtect", "Private Browsing") ?: "Private Browsing"
         Column(Modifier.fillMaxWidth().clickable { open("fp") }) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -270,6 +276,74 @@ private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (St
     }
     Group { Flag(prefs, "JavaScript", "javascript", true, divider = false) { b.applyEngineSettings() } }
     Group { SRow("Feature Flags", divider = false) { b.newTab(b.space, "about:config"); ui.settings = false } }
+}
+
+/** siriPage — Settings > Safari > Siri (iOS 26 sim 1387): "Learn from this App" + footer; "Suggestions" header with Show in
+ *  App / Show on Home Screen / Suggest App / Suggestion Notifications + footer. Android meaning: Learn + Suggest App + Show
+ *  on Home Screen drive the launcher's app shortcuts (Browser.updateSuggestedShortcuts, most-visited sites). Show in App and
+ *  Suggestion Notifications have no Android equivalent here and only keep their switch. */
+@Composable
+private fun SiriPage(b: Browser, prefs: SharedPreferences) {
+    Group(footer = "Allow Siri to learn from how you use “Safari” to make suggestions across apps.") {
+        Flag(prefs, "Learn from this App", "siriLearn", true, divider = false) { b.updateSuggestedShortcuts() }
+    }
+    Group("Suggestions", footer = "Allow suggestions and content from “Safari” and Shortcuts for the app to appear in the app, in Search, in widgets, and as notifications. These suggestions and Shortcuts are based on how you use the app.") {
+        Flag(prefs, "Show in App", "siriShowInApp", true)
+        Flag(prefs, "Show on Home Screen", "siriHome", true) { b.updateSuggestedShortcuts() }
+        Flag(prefs, "Suggest App", "siriSuggest", true) { b.updateSuggestedShortcuts() }
+        Flag(prefs, "Suggestion Notifications", "siriNotify", true, divider = false)
+    }
+}
+
+/** spotlightPage — Settings > Safari > Search (iOS sim 1391): two switches, Show App in Search / Show Content in Search.
+ *  Android launchers decide app search themselves; there is no API for a third-party app to add/remove itself, so these
+ *  only keep their switch (stated honestly here). */
+@Composable
+private fun SpotlightPage(prefs: SharedPreferences) {
+    Group {
+        Flag(prefs, "Show App in Search", "searchShowApp", true)
+        Flag(prefs, "Show Content in Search", "searchShowContent", true, divider = false)
+    }
+}
+
+/** quickWebsiteSearchPage — iOS sim 1395: switch + two-paragraph footer; "Website shortcuts" header with the learned sites
+ *  (Browser.siteSearches) + footer; Edit/Done top right removes sites (red minus). */
+@Composable
+private fun QuickWebsiteSearchPage(b: Browser, prefs: SharedPreferences, editing: Boolean) {
+    Group(footer = "Use the Smart Search field to search within websites by typing the website name as part of your search.\n\nFor example, type “wiki einstein” to show Wikipedia search results for “einstein”.") {
+        Flag(prefs, "Quick Website Search", "qws", true, divider = false)
+    }
+    val sites = b.siteSearches.keys.sorted()
+    if (sites.isNotEmpty()) Group("Website shortcuts", footer = "Quick website search shortcuts are added automatically by searching within a website.") {
+        sites.forEachIndexed { i, host ->
+            SRow(host, chevron = false, divider = i < sites.lastIndex, icon = if (editing) ({
+                Box(Modifier.padding(end = 4.dp).size(22.dp).clip(CircleShape).background(Ios.Red).clickable {
+                    b.siteSearches.remove(host); b.saveSiteSearches()
+                }, contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp, 2.dp).background(Color.White)) }
+            }) else null)
+        }
+    }
+}
+
+/** aboutPrivacyPage — opened by the blue "About Safari & Privacy…" / "About Search & Privacy…" footer links (iOS 1349:
+ *  a sheet titled "Safari & Privacy" with one section per privacy setting). Same sections as iOS, but the text is ours and
+ *  says what THIS app does (iOS's text describes Apple services we do not have: Private Relay, Apple's servers). */
+@Composable
+private fun AboutPrivacyPage() {
+    val sections = listOf(
+        null to "Safari is designed to protect your information and enable you to choose what you share. Use Safari settings to remove and block data that websites can use to track you.",
+        "Prevent Cross-Site Tracking" to "Some websites use third-party content providers that can follow you from site to site. With this option on, known trackers are blocked, third-party cookies are kept separate for each site, tracker cookies are cleared regularly, bounce trackers are stopped, known tracking codes are removed from links in Private Browsing, and websites are asked not to sell or share your data.",
+        "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked and some device details are always hidden. In Private Browsing (or everywhere, if you choose All Browsing) websites also see randomised values for things like canvas drawing and screen size, and tracking codes are removed from links.",
+        "Hide IP Address" to "From Trackers turns on the strongest tracker blocking so known trackers never receive your connection. This app has no relay service, so websites you visit directly still see your IP address.",
+        "Fraudulent Website Warning" to "When this is on, Safari checks the websites you visit against Google Safe Browsing lists and warns you about suspected phishing or malware sites.",
+        "Private Browsing" to "When Private Browsing is on, Safari doesn’t remember the pages you visit, your searches or AutoFill information, and the tabs are not saved. Cookies and website data are thrown away when the tabs close. Screenshots are blocked while Private Browsing is on.",
+    )
+    Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        sections.forEach { (h, t) ->
+            if (h != null) Text(h, style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 10.dp))
+            Text(t, style = TextStyle(fontSize = 17.sp, lineHeight = 23.sp))
+        }
+    }
 }
 
 /**
@@ -536,11 +610,17 @@ private fun TabLayoutPicker(prefs: SharedPreferences, onPick: (String) -> Unit) 
 
 /** group — optional grey header, white rounded card, optional grey footer. */
 @Composable
-private fun Group(header: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun Group(header: String? = null, footer: String? = null, link: String? = null, onLink: (() -> Unit)? = null,
+                  content: @Composable ColumnScope.() -> Unit) {
     if (header != null) Text(header, Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp), style = TextStyle(fontSize = 15.sp, color = Ios.Secondary))
     else Spacer(Modifier.height(24.dp))
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ios.Card), content = content)
-    if (footer != null) Text(footer, Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp), style = TextStyle(fontSize = 13.sp, color = Ios.Secondary, lineHeight = 17.sp))
+    // footerLink — grey footer text with a blue "About … & Privacy…" link at its end (iOS 1385 / 1301); tap opens the About page
+    if (footer != null || link != null) Text(androidx.compose.ui.text.buildAnnotatedString {
+        if (footer != null) append(footer)
+        if (link != null) { if (footer != null) append(" "); pushStyle(androidx.compose.ui.text.SpanStyle(color = Ios.Blue)); append(link); pop() }
+    }, Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp).then(if (onLink != null) Modifier.clickable(onClick = onLink) else Modifier),
+        style = TextStyle(fontSize = 13.sp, color = Ios.Secondary, lineHeight = 17.sp))
 }
 
 /** settingsRow — 52 pt row: optional app icon, title, grey value, chevron or a custom trailing control, inset hairline. */

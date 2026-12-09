@@ -130,6 +130,13 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                         }
                     }
                 }
+                // quickWebsiteSearchRow — Settings > Quick Website Search: "wiki einstein" -> search Wikipedia for "einstein"
+                val site = if (private) null else b.siteSearchFor(v.text)
+                if (site != null) item {
+                    SearchLinkRow(Icons.Filled.Search, "Search ${site.first.removePrefix("www.")}", "for “${v.text.trim().substringAfter(' ').trim()}”", private) {
+                        val t = b.currentTab ?: b.newTab(b.space, null); b.load(t, site.second); ui.search = false
+                    }
+                }
                 // recentSearchesSection — Settings > Show Recent Searches: earlier searches that contain the typed text
                 // (clock icon rows, tap = search again). Never shown or saved in Private Browsing.
                 val qt = v.text.trim()
