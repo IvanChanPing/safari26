@@ -197,7 +197,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         AndroidView(
             factory = { pageView },
             modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen) Modifier else Modifier.statusBarsPadding())
-                .padding(top = if (groupName != null && !ui.fullscreen) 40.dp else 0.dp)
+                .padding(top = if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
                 .graphicsLayer { translationX = slide.value; alpha = fade.value }
         )
         // 2. Start Page for an empty tab
@@ -205,17 +205,23 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (tab == null && private) PrivateEmpty(b, ui) else
             StartPage(b, private, onOpen = { url -> b.currentTab?.let { t -> b.load(t, url) } }, onCustomize = { ui.customize = true },
                 onLongPress = { bm -> b.currentTab?.let { t -> ui.link = LinkSpec(t, bm.url, bm.title, false, bm) } },
-                topInset = if (groupName != null) 40.dp else 0.dp)
+                topInset = 0.dp)   // iOS shows no group pill over the Start Page (shot 0861): page starts under the status bar
         }
-        // 3. tabGroupPill
-        if (groupName != null && !ui.overview && !ui.fullscreen) {
+        // 3. tabGroupPill — near-white capsule "Test ›" top-left over a LOADED page in a named group (iOS TabGroupBanner,
+        //    shots 0185/0247 measured at 3 px/pt: capsule x16 y72..120 (10 pt under the status bar), 77x47 pt, fill #FCFCFC,
+        //    faint shadow; 17 pt semibold black name, grey chevron ~6x10 pt 7 pt after it, 16 pt side insets).
+        //    Hidden on the Start Page (0861). Tap = this group's tab overview (iOS 0248 -> 0250).
+        if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
             Row(
-                Modifier.statusBarsPadding().padding(start = 16.dp, top = 4.dp).height(32.dp).clip(CircleShape)
-                    .background(Ios.Glass).clickable { openOverview() }.padding(horizontal = 12.dp),
+                Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp).height(47.dp)
+                    .shadow(8.dp, CircleShape, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
+                    .clip(CircleShape).background(Color(0xFFFCFCFC)).clickable { openOverview() }
+                    .padding(start = 16.dp, end = 9.dp),   // end 16 pt minus the 7 dp blank right of the 21 dp chevron glyph
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(groupName, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Ios.Secondary)
+                Text(groupName, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.Black))
+                // 21 dp Material chevron: glyph ~6.5x10.5 dp with ~7.5 dp blank on its left = the 7 pt gap after the name
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(21.dp), tint = Ios.Secondary)
             }
         }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field

@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- The tab group pill at the top of a page ("Test ›") now has the iPhone size and look: a bigger near-white capsule with 17-point name and grey arrow, placed like on iPhone, and it no longer shows over the Start Page.
 - New "Safari Settings" row in the ••• menu opens a Safari settings page laid out like the iPhone one; picking a Search Engine (Google, Yahoo, Bing, DuckDuckGo, Ecosia) changes where address-bar searches go, the Private Browsing lock switch works, and Clear History and Website Data really clears them. Other switches on that page are saved but do not change anything yet.
 - Long-press Back: a list of the pages behind you pops up over the bar (page title with its address under it, like on iPhone); tap one to jump straight back to it.
 - Bottom bar now sits 34 points in from each side like on iPhone (it was closer to the edges); while you search, the field and X stretch out to the edges like iPhone.
