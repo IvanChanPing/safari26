@@ -115,6 +115,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // in place; a tab with no snapshot (Start Page) shows at once.
     val overviewReady = !flying || flyThumb == null || (curRect != null && rootRect != null)
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = list.indexOf(b.currentTab).coerceAtLeast(0))
     val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
     // singleGrow — iOS run 48252101113 t≈449.6: when the second-last tab closes, the last card moves to the big centred slot
@@ -183,8 +184,11 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.weight(1f)) { PrivateEmptyBody() }
             // singleCard — one tab in the plain tab list = one big card centred (capture 0529: 268x400pt at x67 on 402pt).
             // A named group with one tab keeps the small 2-column card (clip 3543, group "Second").
+            // gridStart — the grid OPENS on the current tab's row (user video 13:05: it opened at the top, so the page snapshot
+            // had no card to zoom into and the list then visibly scrolled down to it). Lazy grids clamp at the end.
             else LazyVerticalGrid(GridCells.Fixed(if (single) 1 else 2), Modifier.weight(1f).padding(horizontal = 10.dp)
                 .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier),
+                state = gridState,
                 contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = 16.dp, bottom = 110.dp) else PaddingValues(bottom = 110.dp)) {
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,

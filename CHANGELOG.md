@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Tab overview opens already scrolled to the current tab, so the page zooms straight into its card (it used to open at the top and then scroll down).
 - Tab overview: the bottom bar no longer pops in after a card opens — it stays on screen during the zoom and cross-fades with the overview toolbar (iOS keeps the bar while the page zooms).
 - Submenus now open exactly on the row you tapped (Arrange Tabs By was landing one row too low outside a Tab Group; Move Tab and Sort By measured the same way).
 - Tab overview: page pictures on the tab cards are now saved and come back after the app restarts (was a letter/dot after every restart); closing a tab deletes its picture; private tabs are never saved.
