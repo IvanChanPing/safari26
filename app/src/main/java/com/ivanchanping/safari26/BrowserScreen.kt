@@ -85,6 +85,9 @@ class Ui {
     // pageRect — the web page's real on-screen rectangle (window px) saved when the overview opens; the page-to-card zoom
     // starts and ends exactly there so the snapshot lines up with the live page (Chromium shrink/expand offset fix 75b0d17)
     var pageRect: androidx.compose.ui.geometry.Rect? = null
+    // overviewBarAlpha — while the tab overview zooms in/out, the page's own bottom bar stays on screen ABOVE it (iOS
+    // 3543 f38-40: bar unchanged while the page leaves) and cross-fades with the overview toolbar: 1 - overview chrome.
+    var overviewBarAlpha by mutableStateOf(1f)
     var manageGroups by mutableStateOf(false)
     var library by mutableStateOf(false)
     var settings by mutableStateOf(false)              // Safari Settings page (Settings.kt), from the ••• menu
@@ -291,8 +294,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
         Overlay(ui.search) { SearchOverlay(b, ui, tab) }
-        // 4. bottomBar (or the hidden-toolbar domain chip)
-        if (!ui.overview && ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
+        // 4. bottomBar (or the hidden-toolbar domain chip) — drawn here normally, or above the tab overview while it zooms
+        val bars: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
+        if (ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
             if (ui.hideToolbar && tab?.url != null) {
                 Text(tab.host, style = TextStyle(fontSize = 13.sp, color = Color.Black),
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
@@ -314,6 +318,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             if (topPill) TopAddressPill(b, ui, tab, private, Modifier.align(Alignment.TopCenter)) { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
         }
+        }
+        if (!ui.overview) bars()
         // 5. overlays
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
         Overlay(tab?.takeIf { ui.pageMenu }) { PageMenu(b, ui, it) }
@@ -331,6 +337,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // tab overview: NO layer fade (user video 2026-12-09 frames 77-80: the fade showed the live page and the shrinking
         // card at once). The page snapshot zooming into its card is the whole open/close motion (Tabs.kt pageZoom).
         Overlay(ui.overview, enter = EnterTransition.None, exit = ExitTransition.None) { TabOverview(b, ui, unlockPrivate) }
+        if (ui.overview && ui.overviewBarAlpha > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ui.overviewBarAlpha }) { bars() }
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
         Overlay(ui.library) { LibrarySheet(b, ui) }

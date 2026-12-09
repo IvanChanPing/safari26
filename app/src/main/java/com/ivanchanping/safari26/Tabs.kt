@@ -109,6 +109,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         flyScope.launch { then(); kotlinx.coroutines.delay(32); fly.animateTo(0f, tween(220, easing = IosEase)); ui.overview = false }
     }
     val chrome = ((fly.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
+    SideEffect { ui.overviewBarAlpha = 1f - chrome }   // page bar cross-fades with the overview toolbar (BrowserScreen)
     val flying = fly.isRunning || fly.value < 1f
     // overviewReady — no layer fade any more, so stay see-through (live page shows) until the page snapshot can be drawn
     // in place; a tab with no snapshot (Start Page) shows at once.
