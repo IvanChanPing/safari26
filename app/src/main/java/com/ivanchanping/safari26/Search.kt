@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.SouthWest
+import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material3.Icon
@@ -67,6 +68,8 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var onPage by remember { mutableIntStateOf(0) }
     val private = b.space == SPACE_PRIVATE
+    // Top tab layout: the field is at the top, so the list starts under it and the fill-in arrows point up (iOS 1188)
+    val top = b.tabLayout == "Top"
     fun go(text: String) = goSearch(b, ui, text)
     LaunchedEffect(v.text, touched) {
         val q = v.text.trim()
@@ -92,10 +95,10 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
 
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         if (!touched || v.text.isBlank()) {
-            StartPage(b, private, onOpen = { go(it) }, onCustomize = { ui.customize = true }, topInset = 0.dp)
+            StartPage(b, private, onOpen = { go(it) }, onCustomize = { ui.customize = true }, topInset = if (top) TOP_BAR_SPACE else 0.dp)
         } else {
             // typing: plain white page behind the list (iOS clip 616 f43+), not the grey Start Page background
-            LazyColumn(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Color.White).statusBarsPadding().padding(bottom = 90.dp).imePadding()) {
+            LazyColumn(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Color.White).statusBarsPadding().padding(top = if (top) TOP_BAR_SPACE else 0.dp, bottom = if (top) 0.dp else 90.dp).imePadding()) {
                 if (suggestions.isNotEmpty()) {
                     item { Text("Google Suggestions", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 8.dp, bottom = 4.dp)) }
                     suggestions.forEachIndexed { i, s ->
@@ -117,7 +120,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                                 }, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
                                 Box(Modifier.size(44.dp).clickable { v = TextFieldValue(s, TextRange(s.length)) }, contentAlignment = Alignment.Center) {
                                     Box(Modifier.size(18.dp).border(1.dp, Ios.Secondary, CircleShape), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Filled.SouthWest, "Fill in", Modifier.size(11.dp), tint = Ios.Secondary)
+                                        Icon(if (top) Icons.Filled.NorthWest else Icons.Filled.SouthWest, "Fill in", Modifier.size(11.dp), tint = Ios.Secondary)
                                     }
                                 }
                             }

@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Top layout: tapping the address now types in a field at the top with a round X beside it, and the suggestions list runs down under it. Bottom layout: scrolling down now shrinks the bottom panel smoothly into the small website pill.
 - Each release page now lists only what changed in that build, not every change since the app began.
 - The Tabs setting now really changes the bar: Bottom puts the address and the Back, Forward, Share, Bookmarks and Tabs buttons in one big panel at the bottom, and Top moves the address to the top with the buttons in a separate bar at the bottom.
 - Pages inside a tab group now show the thin grey line under the band that holds the group name, like on iPhone.

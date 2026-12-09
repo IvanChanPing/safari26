@@ -12,8 +12,9 @@ package com.ivanchanping.safari26
  *   Top:    a white address pill x16..386 y62..106 (44 pt tall, soft shadow) at the top + a separate glass toolbar
  *           capsule x28..374 y797..845 at the bottom with the same five buttons.
  *   The Tabs button shows NO tab count (checked with 2-3 tabs open).
- * Scrolling down (Ui.barsMin): Bottom hands over to the Compact mini domain pill; Top shrinks its pill to the small
- * domain and slides the toolbar away. Typing (Ui.search) uses the Compact search field for now (see CHANGELOG 0.9).
+ * Scrolling down (Ui.barsMin): the Bottom panel shrinks smoothly into the small domain pill; Top shrinks its pill to the small
+ * domain and slides the toolbar away. Typing: Bottom uses the Compact field above the keyboard (iOS 1168); Top types in
+ * a field at the top with a round X beside it and the suggestions running down (iOS 1188).
  */
 
 import androidx.compose.animation.AnimatedVisibility
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Subject
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -63,6 +65,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -133,26 +136,76 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
     }
 }
 
-/** bottomPanel — the "Bottom" layout: one big glass panel, address capsule on top, toolbar row under it. */
+/** bottomPanel — the "Bottom" layout: one big glass panel, address capsule on top, toolbar row under it.
+ *  Scrolling down (Ui.barsMin) shrinks the SAME panel smoothly into the small centred domain pill (iOS shot 1176:
+ *  "en.wikipedia.org" pill at the bottom, same as Compact's): the panel glass and toolbar fade and fold away while the
+ *  address capsule narrows to the domain's width and 34 pt height, its contents cross-fading to the small domain. */
 @Composable
 internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onSwitch: (Int) -> Unit, onOverview: () -> Unit) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val ink = if (private) Color.White else Color.Black
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     val shape = RoundedCornerShape(40.dp)
-    Column(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 13.dp)
-        .shadow(14.dp, shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(shape).background(fill)
-        .padding(start = 16.dp, end = 17.dp, top = 15.dp, bottom = 10.dp)) {
-        Box(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(if (private) Color(0x33FFFFFF) else Color(0x0F000000))
-            .barGestures(tab?.id, px, onSwitch, onOverview).clickable { ui.search = true }) { AddressContent(ui, tab, private, ink) }
-        Spacer(Modifier.height(5.dp))
-        ToolbarRow(b, ui, tab, ink, Modifier.fillMaxWidth().height(48.dp), onOverview)
+    // m: 0 = full panel, 1 = scrolled-down mini pill (same 150 ms as the Compact bar's collapse)
+    val m by animateFloatAsState(if (ui.barsMin && tab?.url != null) 1f else 0f, tween(150, easing = IosEase), label = "panelMin")
+    val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = LocalDensity.current
+    val miniW = with(density) { measurer.measure((tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding()
+        .padding(start = 14.dp, end = 14.dp, bottom = lerp(13.dp, 10.dp, m))) {
+        val innerW = maxWidth - 33.dp
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .shadow(14.dp * (1f - m), shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(shape)
+            .background(fill.copy(alpha = fill.alpha * (1f - m)))
+            .padding(start = lerp(16.dp, 0.dp, m), end = lerp(17.dp, 0.dp, m), top = lerp(15.dp, 0.dp, m), bottom = lerp(10.dp, 0.dp, m)),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            // addressCapsule — grey capsule (panel) that narrows into the glass mini domain pill
+            Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxWidth), m)).height(lerp(48.dp, 34.dp, m))
+                .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
+                .background(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
+                .barGestures(tab?.id, px, onSwitch, onOverview).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
+                if (m > 0f) Text(tab?.host ?: "", style = miniStyle.copy(color = ink), maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
+            }
+            Spacer(Modifier.height(lerp(5.dp, 0.dp, m)))
+            if (m < 1f) ToolbarRow(b, ui, tab, ink, Modifier.fillMaxWidth().height(lerp(48.dp, 0.dp, m)).graphicsLayer { alpha = 1f - m }, onOverview)
+        }
     }
 }
 
-/** topAddressPill — the "Top" layout's address pill under the status bar; shrinks to the small domain on scroll. */
+/** topSearchField — the "Top" layout while typing (iOS dump 1188): the pill becomes the text field (x16..334, 44 pt,
+ *  text from x28, ⊗ clear inside on the right) and a round white X (Close, x342..386) sits beside it; the suggestions
+ *  list runs downward under it (SearchOverlay). Go on the keyboard searches/opens, X closes. */
 @Composable
-internal fun TopAddressPill(ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onSwitch: (Int) -> Unit) {
+private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modifier) {
+    val ink = if (private) Color.White else Color.Black
+    val pillFill = if (private) Color(0xFF3A3A3C) else Color(0xFFFCFCFC)
+    val fr = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } }
+    Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).fillMaxSize().shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+            .clip(CircleShape).background(pillFill).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.text.BasicTextField(ui.query, { ui.query = it; ui.queryTouched = true }, singleLine = true,
+                textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { goSearch(b, ui, ui.query.text) }),
+                modifier = Modifier.weight(1f).focusRequester(fr))
+            if (ui.query.text.isNotEmpty()) Box(Modifier.size(40.dp).clickable { ui.query = androidx.compose.ui.text.input.TextFieldValue(""); ui.queryTouched = true },
+                contentAlignment = Alignment.Center) { Icon(Icons.Filled.Cancel, "Clear text", Modifier.size(20.dp), tint = Color(0xFF8E8E93)) }
+        }
+        Spacer(Modifier.width(8.dp))
+        CircleButton(Icons.Filled.Close, "Close", size = 44.dp, fill = pillFill, tint = ink) { ui.search = false }
+    }
+}
+
+/** topAddressPill — the "Top" layout's address pill under the status bar; shrinks to the small domain on scroll and
+ *  turns into the top search field (TopSearchField) while typing. */
+@Composable
+internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onSwitch: (Int) -> Unit) {
+    if (ui.search) { TopSearchField(b, ui, private, modifier); return }
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val ink = if (private) Color.White else Color.Black
     val m by animateFloatAsState(if (ui.barsMin && tab?.url != null) 1f else 0f, tween(150, easing = IosEase), label = "topMin")

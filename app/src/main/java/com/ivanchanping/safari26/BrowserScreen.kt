@@ -212,7 +212,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // Settings > Tabs layout (Layouts.kt). Top: the address pill sits under the status bar, so the page, the group pill
     // and its hairline all move down by TOP_BAR_SPACE (iOS shot 1129: group pill under the top address bar).
     val layout = b.tabLayout
-    val topPill = layout == "Top" && !ui.overview && ui.find == null && !ui.fullscreen && !ui.search
+    val topPill = layout == "Top" && !ui.overview && ui.find == null && !ui.fullscreen
     val topOff = if (layout == "Top" && !ui.fullscreen) TOP_BAR_SPACE else 0.dp
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         // 1. pageView
@@ -265,14 +265,16 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // "it should all be the same pill").
                 val onSwitch: (Int) -> Unit = { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
                 when {
-                    // typing, or Bottom scrolled down: the Compact pill does the search field / small domain pill
-                    layout == "Compact" || ui.search || (layout == "Bottom" && ui.barsMin && tab?.url != null) ->
+                    // Top typing: the field is at the top (TopAddressPill -> TopSearchField), nothing at the bottom (iOS 1188)
+                    layout == "Top" && ui.search -> {}
+                    // typing in Compact/Bottom: the Compact field above the keyboard (iOS 1168: Bottom uses the same field)
+                    layout == "Compact" || ui.search ->
                         BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onSwitch = onSwitch, onOverview = { openOverview() })
                     layout == "Bottom" -> BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onSwitch, onOverview = { openOverview() })
                     else -> TopToolbar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onOverview = { openOverview() })
                 }
             }
-            if (topPill) TopAddressPill(ui, tab, private, Modifier.align(Alignment.TopCenter)) { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
+            if (topPill) TopAddressPill(b, ui, tab, private, Modifier.align(Alignment.TopCenter)) { dir -> capture(tab); ui.switchDir = dir; b.switchBy(dir) }
         }
         // 5. overlays
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
