@@ -71,10 +71,10 @@ fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean 
 @Composable
 fun CircleButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, size: Dp = 48.dp, tint: Color = Color.Black,
                  fill: Color = Ios.Glass, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, elevation: Dp = 12.dp,
-                 iconScale: Float = 0.46f, rim: Color = Color.Transparent, onClick: () -> Unit) {
+                 iconScale: Float = 0.46f, rim: Color = Color.Transparent, backdrop: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(size).shadow(elevation, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).background(fill).border(0.75.dp, rim, CircleShape)
+            .clip(CircleShape).then(backdrop).background(fill).border(0.75.dp, rim, CircleShape)
             .combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, desc, tint = if (enabled) tint else Ios.Disabled, modifier = Modifier.size(size * iconScale)) }

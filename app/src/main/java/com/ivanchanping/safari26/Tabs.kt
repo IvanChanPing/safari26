@@ -25,6 +25,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.border
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -93,9 +98,9 @@ private val OvLabel = Color(0xFF6B7C86)
 private val MagnifierGlyph: androidx.compose.ui.graphics.vector.ImageVector by lazy {
     androidx.compose.ui.graphics.vector.ImageVector.Builder("magnifier", 24.dp, 24.dp, 24f, 24f).apply {
         addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString("M10,3.6 a6.4,6.4 0 1,0 0.01,0 Z").toNodes(),
-            stroke = SolidColor(Color.Black), strokeLineWidth = 2.3f)
+            stroke = SolidColor(Color.Black), strokeLineWidth = 2.0f)
         addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString("M14.9,14.9 L20.2,20.2").toNodes(),
-            stroke = SolidColor(Color.Black), strokeLineWidth = 2.8f, strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round)
+            stroke = SolidColor(Color.Black), strokeLineWidth = 2.5f, strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round)
     }.build()
 }
 
@@ -145,6 +150,11 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var dragId by remember { mutableStateOf<Long?>(null) }                 // card being dragged to a new place
     var dragOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var dragLive by remember { mutableStateOf(false) }                     // finger still down (glide after drop does not auto-scroll)
+    // overviewHaze — the card grid is the blur source; the glass pill and round buttons blur the cards passing behind them
+    // (iOS: content under the bottom pill / top buttons is blurred, never sharp; user crops 2026-12-10)
+    val hazeState = rememberHazeState()
+    val glassStyle = remember { HazeBlurStyle { blurRadius(18.dp) } }
+    val glass = Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = glassStyle)
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = (list.indexOf(b.currentTab).coerceAtLeast(0) +
         (if (b.space != b.home && b.space != SPACE_PRIVATE) 1 else 0) + (if (b.space != SPACE_PRIVATE && !tipSeen) 1 else 0)))
     // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
@@ -204,7 +214,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             // topRow — floats over the cards (drawn last, below); hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)
             @Composable fun TopRow() = Row(Modifier.statusBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!searching) Box {
-                    CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp) { menu = true }
+                    CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { menu = true }
                     // overviewMoreMenu — iOS captures 0251/0254/0259 + clip 3668: glass panel 250 pt wide at x8 y62 (covers the •••),
                     // 42 pt rows (icon centred 43 pt in, title from 67 pt, 17 pt), 10 pt top inset, 21 pt hairline gap:
                     // [Manage Tab Groups, Select Tabs] | [Rename Tab Group (named group only), Arrange Tabs By >, Copy N Links,
@@ -249,14 +259,14 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
                 // profilePill — top centre when profiles exist (iOS 1475/1477), not in Private
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (!searching && b.profiles.isNotEmpty() && b.space != SPACE_PRIVATE) ProfilePill(b) }
-                if (!searching) CircleButton(MagnifierGlyph, "Search Tabs", size = 44.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, iconScale = 0.66f, onLongClick = { searching = true }) { searching = true }
+                if (!searching) CircleButton(MagnifierGlyph, "Search Tabs", size = 44.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, iconScale = 0.66f, tint = Color(0xFF17202C), backdrop = glass, onLongClick = { searching = true }) { searching = true }
             }
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.fillMaxSize().padding(top = topInset)) { PrivateEmptyBody() }
             // singleCard — one tab in the plain tab list = one big card centred (capture 0529: 268x400pt at x67 on 402pt).
             // A named group with one tab keeps the small 2-column card (clip 3543, group "Second").
             // gridStart — the grid OPENS on the current tab's row (user video 13:05: it opened at the top, so the page snapshot
             // had no card to zoom into and the list then visibly scrolled down to it). Lazy grids clamp at the end.
-            else LazyVerticalGrid(GridCells.Fixed(if (single) 1 else 2), Modifier.fillMaxSize().padding(horizontal = 10.dp)
+            else LazyVerticalGrid(GridCells.Fixed(if (single) 1 else 2), Modifier.fillMaxSize().hazeSource(hazeState).padding(horizontal = 10.dp)
                 .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier),
                 state = gridState,
                 contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = topInset + 16.dp, bottom = 110.dp) else PaddingValues(top = topInset, bottom = 110.dp)) {
@@ -357,7 +367,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             // rows = favicon + title; tapping a row reopens that page in a new tab. No menu when nothing was closed / in Private.
             var recentMenu by remember { mutableStateOf(false) }
             Box {
-                CircleButton(Icons.Filled.Add, "New Tab", fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp,
+                CircleButton(Icons.Filled.Add, "New Tab", fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass,
                     onLongClick = { if (b.space != SPACE_PRIVATE && b.recentlyClosed.isNotEmpty()) recentMenu = true }) {
                     b.newTab(b.space, null); ui.overview = false
                 }
@@ -385,7 +395,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             // spacePill — iOS 0445 + user crops: grey translucent track (no white glass, no shadow); selected segment = light-blue
             // glass capsule with a bright rim; both labels semibold 17, unselected slate grey
-            Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(OvTrack).horizontalScroll(rememberScrollState()).padding(4.dp),
+            Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).then(glass).background(OvTrack).horizontalScroll(rememberScrollState()).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 (listOf(SPACE_PRIVATE, b.home) + b.groups.map { it.id }).forEach { s ->
                     val sel = s == b.space
