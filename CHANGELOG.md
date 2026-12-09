@@ -117,3 +117,4 @@
   coord/safari-sim-20261207/SPEC/START_PAGE.md. Close (x) hides the onboarding card.
 - Opening the tab overview now shrinks the page slightly past its card and settles back, like iOS; the tab-group ••• menu is now a glass menu beside its button.
 - Closing a tab in the tab overview now slides the remaining cards into the empty space instead of jumping, timed from the iPhone recording.
+- When the second-last tab is closed, the last card now grows into the big centred card instead of snapping, like iOS.

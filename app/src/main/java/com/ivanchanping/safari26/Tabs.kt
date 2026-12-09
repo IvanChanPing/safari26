@@ -112,6 +112,14 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
     val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
+    // singleGrow — iOS run 48252101113 t≈449.6: when the second-last tab closes, the last card moves to the big centred slot
+    // and grows from its 2-column size (~0.68x) to full in ~0.45 s (tween; animateItem only moves it, it can't resize it).
+    val grow = remember { Animatable(1f) }
+    var wasSingle by remember { mutableStateOf(single) }
+    LaunchedEffect(single) {
+        if (single && !wasSingle && query.isBlank()) { grow.snapTo(0.68f); grow.animateTo(1f, tween(450, easing = IosEase)) }
+        wasSingle = single
+    }
     // Private keeps the same light blue gradient as the normal tab screen (iOS capture 0714, light mode).
     Box(Modifier.fillMaxSize().background(overviewBg).onGloballyPositioned { rootRect = it.boundsInWindow() }) {
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {   // overviewChrome — everything except the background
@@ -178,6 +186,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                         // cardReflow — iOS run 48252101113 t≈439.1: a closed card is gone at once and the rest slide into the
                         // freed slot in ~0.2 s (tween, no physics: animateItem's defaults are bounce specs, so all three are set).
                         modifier = Modifier.animateItem(fadeInSpec = tween(220, easing = IosEase), placementSpec = tween(220, easing = IosEase), fadeOutSpec = null)
+                            .then(if (single) Modifier.graphicsLayer { scaleX = grow.value; scaleY = grow.value } else Modifier)
                             .zIndex(if (liftedId == t.id) 1f else 0f),
                         onLift = { up -> if (up) liftedId = t.id else if (liftedId == t.id) liftedId = null }) {
                         if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else closeOverview { b.select(t) }
