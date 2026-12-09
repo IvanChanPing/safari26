@@ -285,6 +285,19 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     // sh: address bar tapped -> Back / ••• fade away and the capsule hands over to the search field drawn on top of it
     val sh by animateFloatAsState(if (ui.search) 1f else 0f, tween(Dur.FADE, easing = IosEase), label = "barSearch")
     val side = maxOf(m, sh)
+    // searchClosePinch — 60 fps capture t≈8113.0-8113.55: on Close the field rides down full width (~0.23 s), squeezes to a
+    // narrow centred host-only capsule (~0.30-0.36 s) while Back / ••• come back, then widens into the full pill (~0.55 s).
+    // Reuses the mini-pill look (m) so the narrow step is the same capsule; close-only, pages only.
+    val pinch = remember { androidx.compose.animation.core.Animatable(0f) }
+    var wasSearch by remember { mutableStateOf(ui.search) }
+    LaunchedEffect(ui.search) {
+        if (!ui.search && wasSearch && onPage) {
+            kotlinx.coroutines.delay(120); pinch.animateTo(1f, tween(180, easing = IosEase))
+            kotlinx.coroutines.delay(60); pinch.animateTo(0f, tween(190, easing = IosEase))
+        } else pinch.snapTo(0f)
+        wasSearch = ui.search
+    }
+    val mm = maxOf(m, pinch.value)
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(ui.search) { if (ui.search) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } } }
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -302,10 +315,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         val leftW = if (onPage && tab!!.canForward) 96.dp else 48.dp
         val gap = 8.dp
         val miniW = with(density) { measurer.measure((tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp
-        val capW0 = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), m)
+        val capW0 = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), mm)
         val capW = androidx.compose.ui.unit.lerp(capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
-        val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, m)
-        val capX = androidx.compose.ui.unit.lerp(androidx.compose.ui.unit.lerp(leftW + gap, (W - capW0) / 2, m), 0.dp, sh)
+        val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, mm)
+        val capX = androidx.compose.ui.unit.lerp(androidx.compose.ui.unit.lerp(leftW + gap, (W - capW0) / 2, mm), 0.dp, sh)
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
@@ -358,12 +371,12 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 } else {
                     // collapsed look of the same pill: just the domain, smaller, centred
                     // iOS Private mode: "en.wikipedia.org — Private" with the "— Private" part lighter (60 fps capture t≈7888.9)
-                    if (m > 0f) Text(androidx.compose.ui.text.buildAnnotatedString {
+                    if (mm > 0f) Text(androidx.compose.ui.text.buildAnnotatedString {
                             append(tab!!.host.ifBlank { tab.url ?: "" })
                             if (private) withStyle(androidx.compose.ui.text.SpanStyle(color = ink.copy(alpha = 0.55f))) { append(" — Private") }
                         }, style = miniStyle.copy(color = ink), maxLines = 1,
-                        modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
-                    Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }, verticalAlignment = Alignment.CenterVertically) {
+                        modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = mm })
+                    Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - mm }, verticalAlignment = Alignment.CenterVertically) {
                         // pageMenuButton — left icon; a filled blue circle with the reader glyph while Reader is on
                         Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
                             if (tab!!.reader) Box(Modifier.size(30.dp).clip(CircleShape).background(Ios.Blue), contentAlignment = Alignment.Center) {
