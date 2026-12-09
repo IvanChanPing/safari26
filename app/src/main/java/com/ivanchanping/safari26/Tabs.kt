@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.*
@@ -137,12 +136,12 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     // [Manage Tab Groups, Select Tabs] | [Rename Tab Group (named group only), Arrange Tabs By >, Copy N Links,
                     // Add Bookmarks for N Tabs]. Arrange Tabs By opens a second panel on top (main menu greys out):
                     // bold "Arrange Tabs By ⌄" header, hairline, "Arrange Tabs By Title" (⇅) / "Arrange Tabs By Website" (globe).
-                    AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 6.dp.roundToPx() }, 0),
+                    AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 14.dp.roundToPx() }, 0),
                         onDismissRequest = { menu = false; arrange = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                         val urls = list.mapNotNull { it.url }
                         val arrangeDim = menuDim(arrange)
                         Box {
-                            GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = arrangeDim }, radius = 34.dp) {
+                            GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = arrangeDim }, radius = 34.dp) {
                                 Spacer(Modifier.height(10.dp))
                                 TabMenuRow("Manage Tab Groups", Icons.AutoMirrored.Outlined.List) { menu = false; ui.manageGroups = true }
                                 TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; selecting = true; selected.clear() }
@@ -162,13 +161,13 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                                 Spacer(Modifier.height(8.dp))
                             }
                             // arrangeSubmenu — second glass panel stacked over the main one, starting over the Rename row
-                            SubMenu(arrange) { GlassPanel(Modifier.padding(top = 141.dp).width(250.dp), radius = 34.dp) {
-                                TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.Filled.KeyboardArrowDown, bold = true) { arrange = false }
+                            SubMenu(arrange, top = 141.dp, radius = 34.dp) { p ->
+                                TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, bold = true) { arrange = false }
                                 androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                                 TabMenuRow("Arrange Tabs By Title", Icons.Outlined.SwapVert) { b.arrange(true); menu = false; arrange = false }
                                 TabMenuRow("Arrange Tabs By Website", Icons.Outlined.Language) { b.arrange(false); menu = false; arrange = false }
                                 Spacer(Modifier.height(8.dp))
-                            } }
+                            }
                         }
                     }
                 }
@@ -393,7 +392,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                 if (ui == null) return@AnimatedPopup   // keeps the smart cast the old `if (ui != null && …)` gave
                 val moveDim = menuDim(moveMenu)
                 Box {
-                    GlassPanel(Modifier.width(250.dp).alertPop().graphicsLayer { alpha = moveDim }, radius = 34.dp) {
+                    GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).alertPop().graphicsLayer { alpha = moveDim }, radius = 34.dp) {
                         Spacer(Modifier.height(10.dp))
                         if (t.url != null) TabMenuRow("Copy Link", Icons.Outlined.Link) { menu = false; b.copy(t.url!!); ui.toast = "Link copied" }
                         TabMenuRow(if (t.pinned) "Unpin Tab" else "Pin Tab", Icons.Outlined.PushPin) { menu = false; t.pinned = !t.pinned; b.save() }
@@ -403,8 +402,8 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                         TabMenuRow("Close Tab", Icons.Filled.Close, color = Ios.Red) { menu = false; closeCard() }
                         Spacer(Modifier.height(10.dp))
                     }
-                    SubMenu(moveMenu) { GlassPanel(Modifier.padding(top = 105.dp).width(250.dp), radius = 34.dp) {
-                        TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.Filled.KeyboardArrowDown, bold = true) { moveMenu = false }
+                    SubMenu(moveMenu, top = 105.dp, radius = 34.dp) { p ->
+                        TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, bold = true) { moveMenu = false }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                         (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
                             TabMenuRow((if (t.groupId == s) "✓  " else "") + b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
@@ -418,7 +417,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                    } }
+                    }
                 }
             }
             val th = t.thumb
@@ -589,11 +588,11 @@ private fun PrivateEmptyBody() {
 /** tabMenuRow — one row of the tab-overview ••• menu (iOS: icon centred 43 pt in, title from 67 pt, 17 pt, ≥42 pt tall, wraps). */
 @Composable
 private fun TabMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
-                       bold: Boolean = false, color: Color = Color.Black, onClick: () -> Unit) {
+                       bold: Boolean = false, color: Color = Color.Black, trailingRot: Float = 0f, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).iosPressRow(onClick = onClick).padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(22.dp), tint = color); Spacer(Modifier.width(21.dp))
         Text(title, style = TextStyle(fontSize = 17.sp, color = color, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal), modifier = Modifier.weight(1f).padding(vertical = 6.dp))
-        if (trailing != null) Icon(trailing, null, Modifier.size(20.dp))
+        if (trailing != null) Icon(trailing, null, Modifier.size(20.dp).graphicsLayer { rotationZ = trailingRot })
     }
 }
 

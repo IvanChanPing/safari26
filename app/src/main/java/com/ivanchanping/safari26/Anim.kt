@@ -23,6 +23,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.TransformOrigin
 
 /**
@@ -77,20 +83,35 @@ fun AnimatedPopup(visible: Boolean, popup: @Composable (content: @Composable () 
     }
 }
 
-/** subMenu — a second glass panel that opens ON TOP of an already-open menu (Arrange Tabs By, Move Tab, Sort By).
- *  It needs its own visibility animation: the menu's pop()/alertPop() only animate when the WHOLE menu opens, so
- *  toggling the submenu used to make it appear/vanish instantly (user 2026-12-09 screenshots "all need ani").
- *  Grows from its header row (top of the panel) with the same overshoot curve and timing as pop(). */
+// SubMenu — iOS 26 submenu (user video 12:39 + iOS shots 0254/0674; same model as HeroUI Native's iOS-style SubMenu):
+// the tapped row turns into the submenu's header and the glass panel GROWS OUT OF THAT ROW — 8dp wider on each side and
+// down to its full height — while its chevron turns right -> down (0 -> 90 deg). Closing runs it back into the row.
+// [top] = y of the tapped row inside the menu box; callers pad the parent menu 8dp each side so the wider panel fits.
+// Curve: near-critical, no overshoot (HeroUI damping 100 / stiffness 950 / mass 3 ~ 0.3 s), as a tween (no physics).
+val SubEase = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
 @Composable
-fun SubMenu(visible: Boolean, origin: TransformOrigin = TransformOrigin(0.5f, 0f), content: @Composable () -> Unit) =
-    // Reference (user video 2026-12-09, 20 fps frames): the submenu's header sits on the tapped row and the panel
-    // unfolds DOWNWARD from it (and folds back up into the row on close, ~200 ms) while the menu behind un-dims —
-    // a vertical reveal from the top edge, not a scale from the centre. [origin] is kept for callers; unused now.
-    AnimatedVisibility(visible,
-        enter = androidx.compose.animation.expandVertically(tween(Dur.FADE + 60, easing = IosEase), expandFrom = androidx.compose.ui.Alignment.Top) +
-            fadeIn(tween(Dur.FADE, easing = IosEase)),
-        exit = androidx.compose.animation.shrinkVertically(tween(Dur.FADE, easing = IosEase), shrinkTowards = androidx.compose.ui.Alignment.Top) +
-            fadeOut(tween(Dur.FADE, easing = IosEase))) { content() }
+fun SubMenu(visible: Boolean, top: androidx.compose.ui.unit.Dp, radius: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp = 250.dp,
+            rowH: androidx.compose.ui.unit.Dp = 50.dp, content: @Composable androidx.compose.foundation.layout.ColumnScope.(Float) -> Unit) {
+    val p = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(visible) {
+        p.animateTo(if (visible) 1f else 0f, tween(if (visible) 340 else 260, easing = if (visible) SubEase else IosEase))
+    }
+    if (!visible && p.value == 0f) return
+    val inset = 8.dp
+    androidx.compose.foundation.layout.Box(Modifier.padding(top = top).width(width + inset * 2).graphicsLayer {
+        val f = p.value; val ins = inset.toPx() * (1f - f); val r = radius.toPx(); val rh = rowH.toPx()
+        shape = object : androidx.compose.ui.graphics.Shape {
+            override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                                       density: androidx.compose.ui.unit.Density) = androidx.compose.ui.graphics.Outline.Rounded(
+                androidx.compose.ui.geometry.RoundRect(ins, 0f, size.width - ins, (rh + (size.height - rh) * f).coerceAtMost(size.height),
+                    androidx.compose.ui.geometry.CornerRadius(r)))
+        }
+        clip = true; shadowElevation = 18.dp.toPx() * f
+        ambientShadowColor = androidx.compose.ui.graphics.Color(0x33000000); spotShadowColor = androidx.compose.ui.graphics.Color(0x33000000)
+    }) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(Ios.Glass)) { content(p.value) }
+    }
+}
 
 /** menuDim — the main menu greys back to half opacity behind an open submenu, faded instead of jumping. */
 @Composable

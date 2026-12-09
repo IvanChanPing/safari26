@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Submenus (Arrange Tabs By, Move Tab, Sort By) now open like iOS: the tapped row becomes the header and the panel grows out of it, a little wider than the menu, while the arrow turns from right to down; closing folds it back into the row.
 - Tab overview: the page flying to/from its card now keeps the phone's rounded screen corners and rounds down to the card corners (was square).
 - Extensions now runs real Firefox add-ons: Settings > Extensions lists installed add-ons with an on/off switch (tap a name to remove it); More Extensions opens addons.mozilla.org, and "Add to Firefox" there asks "Add …?" and installs it.
 - Submenus (Arrange Tabs By, Move Tab, Sort By) now unfold downward out of the row you tapped and fold back into it, like the reference recording, instead of scaling in.

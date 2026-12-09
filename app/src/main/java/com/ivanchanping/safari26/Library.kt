@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
@@ -76,12 +75,12 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                 // •••, three groups split by hairlines: [Sort By (grey current value under it) >, ✓ Show Folders on Top],
                 // [Large, ✓ Compact], [New Folder]. Left column holds the check, then an icon, then the title.
                 // iOS also has "Select Bookmarks" and a Sort By submenu; neither was opened in a capture yet, so they are not built.
-                AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { menu = false },
+                AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() }, 0), onDismissRequest = { menu = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                     val sortNames = listOf("None", "Date Added", "Name", "Address")
                     val sortDim = menuDim(sortOpen, 0.45f)
                     Box {
-                        GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f))
+                        GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f))
                             .graphicsLayer { alpha = sortDim }, radius = 26.dp) {
                             LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevron = true) { sortOpen = true }
                             LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
@@ -95,12 +94,12 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                         }
                         // sortSubmenu — second glass panel stacked over the first (capture 0674): header ⇅ Sort By / current +
                         // chevron-down (tap folds it back), hairline, ✓ None / Date Added / Name / Address.
-                        SubMenu(sortOpen) { GlassPanel(Modifier.width(250.dp).padding(top = 10.dp), radius = 26.dp) {
-                            LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevronDown = true) { sortOpen = false }
+                        SubMenu(sortOpen, top = 10.dp, radius = 26.dp) { p ->
+                            LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevronRot = 90f * p) { sortOpen = false }
                             LibMenuDivider()
                             sortNames.forEachIndexed { i, n -> LibMenuRow(n, null, checked = sortMode == i) { sortMode = i; sortOpen = false; menu = false } }
                             Spacer(Modifier.height(6.dp))
-                        } }
+                        }
                     }
                 }
             }
@@ -276,7 +275,7 @@ fun AddBookmarkSheet(b: Browser, ui: Ui, draft: BookmarkDraft) {
 /** libMenuRow — one row of the Bookmarks ••• glass menu: check column, icon, title (+ grey sub line), optional chevron. */
 @Composable
 private fun LibMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, checked: Boolean = false, sub: String? = null,
-                       chevron: Boolean = false, chevronDown: Boolean = false, onClick: () -> Unit) {
+                       chevron: Boolean = false, chevronRot: Float? = null, onClick: () -> Unit) {
     // iOS clip 4055 (panel x84..333): check centred 27 pt in, icon centred 54 pt, title from 78 pt, 17 pt text, 42 pt rows
     Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).iosPressRow(onClick = onClick).padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Filled.Check, null, Modifier.size(15.dp)) }
@@ -287,7 +286,7 @@ private fun LibMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.
             if (sub != null) Text(sub, style = TextStyle(fontSize = 13.sp, color = Ios.Secondary))
         }
         if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Ios.Secondary)
-        if (chevronDown) Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
+        if (chevronRot != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp).graphicsLayer { rotationZ = chevronRot })
     }
 }
 
