@@ -104,15 +104,3 @@ fun Modifier.rise(): Modifier {
     }
 }
 
-/** zoom — tab overview zooms out from the page (enter 112% -> 100%) and back in when a tab is picked. */
-@Composable
-fun Modifier.zoom(): Modifier {
-    val s = LocalOverlayScope.current ?: return this
-    return with(s) {
-        this@zoom.animateEnterExit(
-            enter = scaleIn(tween(420, easing = IosEase), initialScale = 1.12f) + fadeIn(tween(300)),
-            exit = scaleOut(tween(360, easing = IosEase), targetScale = 1.12f) + fadeOut(tween(300)),
-        )
-    }
-}
-

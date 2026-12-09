@@ -280,7 +280,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     val glass by animateFloatAsState(if (ui.moreMenu) 0f else 1f, tween(Dur.FADE, easing = IosEase), label = "barGlass")
     val sideFill = fill.copy(alpha = fill.alpha * glass)
     // m: 0 = full bar, 1 = scrolled-down mini pill. One animated value drives every piece of the same pill.
-    val m by animateFloatAsState(if (ui.barsMin && onPage) 1f else 0f, tween(320, easing = IosEase), label = "barMin")
+    val m by animateFloatAsState(if (ui.barsMin && onPage) 1f else 0f, tween(150, easing = IosEase), label = "barMin")   // 60 fps Mac capture: collapse ≈117 ms
     // sh: address bar tapped -> Back / ••• fade away and the capsule hands over to the search field drawn on top of it
     val sh by animateFloatAsState(if (ui.search) 1f else 0f, tween(Dur.FADE, easing = IosEase), label = "barSearch")
     val side = maxOf(m, sh)
@@ -300,7 +300,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         val W = maxWidth
         val leftW = if (onPage && tab!!.canForward) 96.dp else 48.dp
         val gap = 8.dp
-        val miniW = with(density) { measurer.measure(tab?.host ?: "", miniStyle).size.width.toDp() } + 36.dp
+        val miniW = with(density) { measurer.measure((tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp
         val capW0 = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), m)
         val capW = androidx.compose.ui.unit.lerp(capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
         val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, m)
@@ -356,7 +356,11 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                     }
                 } else {
                     // collapsed look of the same pill: just the domain, smaller, centred
-                    if (m > 0f) Text(tab!!.host.ifBlank { tab.url ?: "" }, style = miniStyle.copy(color = ink), maxLines = 1,
+                    // iOS Private mode: "en.wikipedia.org — Private" with the "— Private" part lighter (60 fps capture t≈7888.9)
+                    if (m > 0f) Text(androidx.compose.ui.text.buildAnnotatedString {
+                            append(tab!!.host.ifBlank { tab.url ?: "" })
+                            if (private) withStyle(androidx.compose.ui.text.SpanStyle(color = ink.copy(alpha = 0.55f))) { append(" — Private") }
+                        }, style = miniStyle.copy(color = ink), maxLines = 1,
                         modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
                     Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }, verticalAlignment = Alignment.CenterVertically) {
                         // pageMenuButton — left icon; a filled blue circle with the reader glyph while Reader is on

@@ -8,6 +8,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -88,11 +91,29 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var closeAllConfirm by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    // pageZoom — opening: the page snapshot shrinks from full screen into the current tab's card while the blue background is
+    // already there and the rest (cards, title, toolbar) fades in late; closing (tap a card / ✓): the card grows back to full
+    // screen, then the overview goes. Mac 60 fps capture run 48229520437: open t≈8130.8→8131.45 (≈0.5-0.6 s), close
+    // t≈8148.0→8148.2 (≈0.2 s). fly: 0 = page full screen, 1 = card sitting in its slot.
+    val fly = remember { Animatable(0f) }
+    var curRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var rootRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val flyScope = rememberCoroutineScope()
+    val flyThumb = b.currentTab?.thumb
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withTimeoutOrNull(150) { snapshotFlow { curRect }.first { it != null } }
+        fly.animateTo(1f, tween(480, easing = IosEase))
+    }
+    fun closeOverview(then: () -> Unit = {}) {
+        flyScope.launch { then(); kotlinx.coroutines.delay(32); fly.animateTo(0f, tween(220, easing = IosEase)); ui.overview = false }
+    }
+    val chrome = ((fly.value - 0.55f) / 0.45f).coerceIn(0f, 1f)
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
     val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
     // Private keeps the same light blue gradient as the normal tab screen (iOS capture 0714, light mode).
-    Box(Modifier.zoom().fillMaxSize().background(overviewBg)) {
+    Box(Modifier.fillMaxSize().background(overviewBg).onGloballyPositioned { rootRect = it.boundsInWindow() }) {
+      Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {   // overviewChrome — everything except the background
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // topRow — hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -149,11 +170,13 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = 16.dp, bottom = 110.dp) else PaddingValues(bottom = 110.dp)) {
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
+                        onThumbBounds = if (t === b.currentTab) ({ r -> curRect = r }) else null,
+                        hideForFly = t === b.currentTab && t.thumb != null && fly.value < 1f,
                         onSelectTabs = { selecting = true; selected.add(t.id) },
                         dimmed = liftedId != null && liftedId != t.id,
                         modifier = Modifier.zIndex(if (liftedId == t.id) 1f else 0f),
                         onLift = { up -> if (up) liftedId = t.id else if (liftedId == t.id) liftedId = null }) {
-                        if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else { b.select(t); ui.overview = false }
+                        if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else closeOverview { b.select(t) }
                     }
                 }
             }
@@ -227,8 +250,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             Box {
                 CircleButton(Icons.Filled.Check, "Done", fill = Ios.Blue, tint = Color.White,
                     onLongClick = { if (count > 0) closeAllMenu = true }) {
-                    if (b.currentTab == null) b.newTab(b.space, null)
-                    ui.overview = false
+                    if (b.currentTab == null) { b.newTab(b.space, null); ui.overview = false } else closeOverview()
                 }
                 DropdownMenu(closeAllMenu, { closeAllMenu = false }) {
                     val label = "Close All $count Tab${if (count == 1) "" else "s"}"
@@ -252,13 +274,27 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
             }
         }
+      }
+        // flyingPage — the current page's snapshot travelling between full screen and its card's thumbnail slot (pageZoom)
+        val cr = curRect; val rr = rootRect
+        if (fly.value < 1f && flyThumb != null && cr != null && rr != null) {
+            val f = fly.value
+            fun mix(a: Float, z: Float) = a + (z - a) * f
+            val x = mix(0f, cr.left - rr.left); val y = mix(0f, cr.top - rr.top)
+            val w = mix(rr.width, cr.width); val h = mix(rr.height, cr.height)
+            val dens = LocalDensity.current
+            Image(flyThumb, null, Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
+                .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).clip(RoundedCornerShape((22f * f).dp)),
+                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        }
     }
 }
 
 /** tabCard — white rounded card: page thumbnail (or Start Page placeholder), close (x) top-right, favicon + title caption below. */
 @Composable
 private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = null, ui: Ui? = null, onSelectTabs: () -> Unit = {},
-                    dimmed: Boolean = false, modifier: Modifier = Modifier, onLift: (Boolean) -> Unit = {}, onOpen: () -> Unit) {
+                    dimmed: Boolean = false, modifier: Modifier = Modifier, onLift: (Boolean) -> Unit = {},
+                    onThumbBounds: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null, hideForFly: Boolean = false, onOpen: () -> Unit) {
     // cardMenu — long-press a card (iOS capture 0581-0587): glass menu Copy Link / Pin Tab / Duplicate Tab / Select Tabs /
     // Move Tab > (stacked submenu: groups with ✓ on the current one + New Tab Group) / red Close Tab.
     // cardLift — while its menu is open the card grows a little and loses its X; every other card dims (capture 0581-0585).
@@ -291,7 +327,8 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
             ) { change, dx -> change.consume(); scope.launch { swipeX.snapTo((swipeX.value + dx).coerceAtMost(0f)) } }
         }
         .padding(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.72f).shadow(if (current) 10.dp else 4.dp, RoundedCornerShape(22.dp))
+        Box(Modifier.graphicsLayer { alpha = if (hideForFly) 0f else 1f }.onGloballyPositioned { c -> onThumbBounds?.invoke(c.boundsInWindow()) }
+            .fillMaxWidth().aspectRatio(0.72f).shadow(if (current) 10.dp else 4.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp)).background(Color.White)
             .combinedClickable(onLongClick = if (selected == null && ui != null) ({ menu = true }) else null, onClick = onOpen)) {
             if (ui != null) DropdownMenu(menu, { menu = false }) {

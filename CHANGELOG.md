@@ -16,6 +16,8 @@
 - Bookmarks ••• menu: rows, ticks, icons and separators now sit exactly where iPhone puts them (bigger text, shorter rows, inset separators).
 - Long-press a bookmark in the Bookmarks list: live preview of the site plus iPhone's menu (Copy, Open in New Tab, Open in Tab Group, Edit, Delete) instead of the plain Android menu.
 - Tab screen ••• menu is now iPhone's glass menu (Manage Tab Groups, Select Tabs | Rename, Arrange Tabs By >, Copy Links, Add Bookmarks) over the ••• button; Arrange Tabs By opens a second panel on top with By Title / By Website.
+- Opening All Tabs: the page now shrinks into its card (the blue tab screen is already behind it, the other cards and buttons fade in at the end), and tapping a card grows it back into the page, like iPhone. The bar's shrink to the small pill is quicker (like iPhone), and in Private it reads "site — Private".
+- Long-press Back list now pops up and goes away instantly, like iPhone.
 
 ## 0.8 — 2026-12-09
 - Tapping the address bar: the address pill itself becomes the search field — it widens, rides up with the keyboard, the whole address is selected, Back fades away and ••• turns into the X. No second bar any more.
