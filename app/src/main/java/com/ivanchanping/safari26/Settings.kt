@@ -129,7 +129,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Block Pop-ups", "blockPopups", true)
         // iosSelectionBarToggle — Android-only row (user 2026-12-09): off = Android's own Copy / Select all menu
         SRow("iOS Text Selection Bar", chevron = false, trailing = {
-            IosToggle(b.iosSelectionBar) { b.setIosSelectionBar(it) }
+            IosToggle(b.iosSelectionBar) { b.iosSelectionBar = it }
         })
         SRow("Extensions")
         SRow("Downloads", value = "On My iPhone", divider = false)

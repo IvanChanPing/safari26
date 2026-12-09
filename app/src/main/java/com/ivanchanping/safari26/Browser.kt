@@ -143,9 +143,12 @@ class Browser(val ctx: Context) {
     /** Settings > Tabs layout: "Compact" / "Bottom" / "Top" (pref "set:tabLayout"); BrowserScreen picks the bar from it. */
     var tabLayout by mutableStateOf(prefs.getString("set:tabLayout", "Compact") ?: "Compact")
     /** Settings > "iOS Text Selection Bar": iOS edit bar (SelectionBar.kt) vs Android's own selection menu. */
-    var iosSelectionBar by mutableStateOf(prefs.getBoolean("iosSelectionBar", true))
-        private set
-    fun setIosSelectionBar(on: Boolean) { iosSelectionBar = on; prefs.edit().putBoolean("iosSelectionBar", on).apply() }
+    // backing-state pattern: a `by mutableStateOf` property can't have a custom setter, and a separate
+    // setIosSelectionBar() fun clashed with the generated JVM setter (build 52 "Platform declaration clash")
+    private var iosSelectionBarState by mutableStateOf(prefs.getBoolean("iosSelectionBar", true))
+    var iosSelectionBar: Boolean
+        get() = iosSelectionBarState
+        set(on) { iosSelectionBarState = on; prefs.edit().putBoolean("iosSelectionBar", on).apply() }
     /** Text selection shown (Selection) or hidden (null) in [GeckoSession]; BrowserScreen shows SelectionBar for it. */
     var onSelection: ((GeckoSession, GeckoSession.SelectionActionDelegate.Selection?) -> Unit)? = null
     val runtime: GeckoRuntime = Gecko.runtime(ctx, fontFactor)
