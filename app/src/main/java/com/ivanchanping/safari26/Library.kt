@@ -84,10 +84,10 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                             .graphicsLayer { alpha = if (sortOpen) 0.45f else 1f }, radius = 26.dp) {
                             LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevron = true) { sortOpen = true }
                             LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
-                            MenuDivider()
+                            LibMenuDivider()
                             LibMenuRow("Large", Icons.Outlined.ViewAgenda, checked = !b.compactRows) { b.compactRows = false; b.save() }
                             LibMenuRow("Compact", Icons.AutoMirrored.Outlined.List, checked = b.compactRows) { b.compactRows = true; b.save() }
-                            MenuDivider()
+                            LibMenuDivider()
                             LibMenuRow("New Folder", Icons.Outlined.CreateNewFolder) { menu = false; ui.alert = AlertSpec("New Folder", null) { b.addFolder(it) } }
                             LibMenuRow("Select Bookmarks", Icons.Outlined.CheckCircle) { menu = false; selecting = true; selected.clear() }
                             Spacer(Modifier.height(6.dp))
@@ -96,7 +96,7 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                         // chevron-down (tap folds it back), hairline, ✓ None / Date Added / Name / Address.
                         if (sortOpen) GlassPanel(Modifier.width(250.dp).padding(top = 10.dp).alertPop(), radius = 26.dp) {
                             LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevronDown = true) { sortOpen = false }
-                            MenuDivider()
+                            LibMenuDivider()
                             sortNames.forEachIndexed { i, n -> LibMenuRow(n, null, checked = sortMode == i) { sortMode = i; sortOpen = false; menu = false } }
                             Spacer(Modifier.height(6.dp))
                         }
@@ -271,17 +271,24 @@ fun AddBookmarkSheet(b: Browser, ui: Ui, draft: BookmarkDraft) {
 @Composable
 private fun LibMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, checked: Boolean = false, sub: String? = null,
                        chevron: Boolean = false, chevronDown: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(onClick = onClick).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Filled.Check, null, Modifier.size(14.dp)) }
-        Spacer(Modifier.width(6.dp))
-        if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)) }
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(title, style = TextStyle(fontSize = 16.sp))
-            if (sub != null) Text(sub, style = TextStyle(fontSize = 12.sp, color = Ios.Secondary))
+    // iOS clip 4055 (panel x84..333): check centred 27 pt in, icon centred 54 pt, title from 78 pt, 17 pt text, 42 pt rows
+    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(onClick = onClick).padding(start = 18.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Filled.Check, null, Modifier.size(15.dp)) }
+        Spacer(Modifier.width(8.dp))
+        if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(14.dp)) } else Spacer(Modifier.width(34.dp))
+        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+            Text(title, style = TextStyle(fontSize = 17.sp))
+            if (sub != null) Text(sub, style = TextStyle(fontSize = 13.sp, color = Ios.Secondary))
         }
         if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Ios.Secondary)
         if (chevronDown) Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
     }
+}
+
+/** libMenuDivider — hairline between Bookmarks-menu groups, inset 46 pt left / 25 pt right like iOS (clip 4055). */
+@Composable
+private fun LibMenuDivider() {
+    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 46.dp, end = 25.dp, top = 4.dp, bottom = 4.dp), thickness = 0.5.dp, color = Ios.Separator)
 }
 
 /** sortBookmarks — iOS Sort By choices: None (as saved), Date Added (newest first), Name, Address. */
