@@ -417,6 +417,8 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     val ink = if (private) Color.White else Color.Black
     val onPage = tab?.url != null
+    // on the chosen engine's results page the pill shows "🔍 words" instead of the domain, full and mini (iOS 1557/1570)
+    val words = if (onPage) searchWordsOf(tab?.pageUrl, b.engineFor(private)) else null
     // glass: 0 while the ••• menu is open — iOS (clip 4866) drops the glass + shadow of Back and the address pill and the
     // ••• circle grows into the menu; the controls' icons/text stay
     val glass by animateFloatAsState(if (ui.moreMenu) 0f else 1f, tween(Dur.FADE, easing = IosEase), label = "barGlass")
@@ -455,7 +457,8 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         val W = maxWidth
         val leftW = if (onPage && tab!!.canForward) 96.dp else 48.dp
         val gap = 8.dp
-        val miniW = with(density) { measurer.measure((tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp
+        val miniW = with(density) { measurer.measure((words ?: tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp +
+            if (words != null) 18.dp else 0.dp   // + the 15 dp magnifier and its 3 dp gap
         val capW0 = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), mm)
         val capW = androidx.compose.ui.unit.lerp(capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
         val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, mm)
@@ -510,11 +513,14 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 } else {
                     // collapsed look of the same pill: just the domain, smaller, centred
                     // iOS Private mode: "en.wikipedia.org — Private" with the "— Private" part lighter (60 fps capture t≈7888.9)
-                    if (mm > 0f) Text(androidx.compose.ui.text.buildAnnotatedString {
-                            append(tab!!.host.ifBlank { tab.url ?: "" })
+                    if (mm > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = mm }, verticalAlignment = Alignment.CenterVertically) {
+                        // miniSearchGlyph — small black magnifier before the search words in the mini pill (iOS 1570)
+                        if (words != null) { Icon(Icons.Filled.Search, null, Modifier.size(15.dp), tint = ink); Spacer(Modifier.width(3.dp)) }
+                        Text(androidx.compose.ui.text.buildAnnotatedString {
+                            append(words ?: tab!!.host.ifBlank { tab.url ?: "" })
                             if (private) withStyle(androidx.compose.ui.text.SpanStyle(color = ink.copy(alpha = 0.55f))) { append(" — Private") }
-                        }, style = miniStyle.copy(color = ink), maxLines = 1,
-                        modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = mm })
+                        }, style = miniStyle.copy(color = ink), maxLines = 1)
+                    }
                     Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - mm }, verticalAlignment = Alignment.CenterVertically) {
                         // pageMenuButton — left icon; a filled blue circle with the reader glyph while Reader is on
                         Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
@@ -522,10 +528,21 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                                 Icon(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Page Menu", Modifier.size(18.dp), tint = Color.White)
                             } else Icon(Icons.AutoMirrored.Outlined.Subject, "Page Menu", Modifier.size(22.dp), tint = ink)
                         }
-                        Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink),
+                        if (words != null && tab != null) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            // barSearchWords — magnifier + the search words in place of the domain on the engine's results page (iOS 1557)
+                            Icon(Icons.Filled.Search, null, Modifier.size(19.dp), tint = ink)
+                            Spacer(Modifier.width(4.dp))
+                            Text(words, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink), maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        } else Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink),
                             maxLines = 1, modifier = Modifier.weight(1f))
-                        Box(Modifier.size(44.dp).clickable(enabled = m < 0.5f) { if (tab.loading) tab.session?.stop() else tab.session?.reload() }, contentAlignment = Alignment.Center) {
-                            Icon(if (tab.loading) Icons.Filled.Close else Icons.Filled.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.size(21.dp), tint = ink)
+                        // reloadButton (↻) on ordinary pages (iOS 1578); on the engine's results page it is a microphone =
+                        // Voice Search (iOS 1557/1585); a stop ✕ while loading
+                        Box(Modifier.size(44.dp).clickable(enabled = m < 0.5f) {
+                            if (tab.loading) tab.session?.stop() else if (words != null) b.onVoiceSearch?.invoke() else tab.session?.reload()
+                        }, contentAlignment = Alignment.Center) {
+                            Icon(if (tab.loading) Icons.Filled.Close else if (words != null) Icons.Filled.Mic else Icons.Filled.Refresh,
+                                if (tab.loading) "Stop" else if (words != null) "Voice Search" else "Reload", Modifier.size(21.dp), tint = ink)
                         }
                     }
                     // progressLine — thin blue line along the bottom of the capsule while loading

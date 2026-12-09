@@ -62,7 +62,8 @@ fun goSearch(b: Browser, ui: Ui, text: String) {
 
 @Composable
 fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
-    val start = tab?.url ?: ""
+    // on the search engine's results page iOS opens the field with the search words (selected), not the address (sim 1566)
+    val start = searchWordsOf(tab?.pageUrl, b.engineFor(b.space == SPACE_PRIVATE)) ?: tab?.url ?: ""
     // the text lives on Ui: the bar's own address pill is the field (BrowserScreen.BottomBar)
     var v by ui::query
     var touched by ui::queryTouched
@@ -102,6 +103,15 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
         } else {
             // typing: plain white page behind the list (iOS clip 616 f43+), not the grey Start Page background
             LazyColumn(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Color.White).statusBarsPadding().padding(top = if (top) TOP_BAR_SPACE else 0.dp, bottom = if (top) 0.dp else 90.dp).imePadding()) {
+                // quickWebsiteSearchRow — Settings > Quick Website Search: "wiki einstein" -> search Wikipedia for "einstein".
+                // First row of the list, above "Google Suggestions" (iOS sim 1582); only a tap uses it — the keyboard Go key
+                // still searches the engine for the whole text "wiki einstein" (iOS 1585).
+                val site = if (private) null else b.siteSearchFor(v.text)
+                if (site != null) item {
+                    SearchLinkRow(Icons.Filled.Search, "Search ${site.first.removePrefix("www.")}", "for “${v.text.trim().substringAfter(' ').trim()}”", private) {
+                        val t = b.currentTab ?: b.newTab(b.space, null); b.load(t, site.second); ui.search = false
+                    }
+                }
                 if (suggestions.isNotEmpty()) {
                     item { Text("${b.engineFor(private)} Suggestions", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 8.dp, bottom = 4.dp)) }
                     suggestions.forEachIndexed { i, s ->
@@ -128,13 +138,6 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                                 }
                             }
                         }
-                    }
-                }
-                // quickWebsiteSearchRow — Settings > Quick Website Search: "wiki einstein" -> search Wikipedia for "einstein"
-                val site = if (private) null else b.siteSearchFor(v.text)
-                if (site != null) item {
-                    SearchLinkRow(Icons.Filled.Search, "Search ${site.first.removePrefix("www.")}", "for “${v.text.trim().substringAfter(' ').trim()}”", private) {
-                        val t = b.currentTab ?: b.newTab(b.space, null); b.load(t, site.second); ui.search = false
                     }
                 }
                 // recentSearchesSection — Settings > Show Recent Searches: earlier searches that contain the typed text

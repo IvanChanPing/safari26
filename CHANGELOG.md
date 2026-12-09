@@ -9,6 +9,9 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- On a search results page the address bar now shows your search words with a magnifier instead of the website name like Safari does and tapping the bar opens it with those words selected.
+- On search results pages the reload button becomes a microphone for Voice Search like Safari.
+- Quick Website Search now shows as the first row above the search suggestions.
 - Tab overview glass now blurs the cards behind it like Safari: the Private and Tabs switch and the round buttons no longer show sharp text through them.
 - Advanced Tracking and Fingerprinting Protection is now set to All Browsing by default with the Safari noise engine and Strongest Protection on. Settings you already changed are kept.
 - Quick Website Search now learns sites the way Safari does: visiting a site that offers its own search (like Wikipedia) adds it so typing "wiki einstein" searches Wikipedia. A search you start on a site is also learned even when the site jumps straight to a result.

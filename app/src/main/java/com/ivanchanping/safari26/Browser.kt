@@ -212,6 +212,30 @@ class PermissionAsk(val host: String, val what: String, val answer: (Boolean) ->
 
 fun hostOf(url: String?): String = try { Uri.parse(url ?: "").host?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
 
+/** searchWordsOf — the search words when [url] is the MAIN results page of [engine] (the Settings engine), else null.
+ *  iOS 26 Safari shows these words instead of the address in the bar, collapsed ("🔍 einstein") and in the focused
+ *  field (selected), on its search engine's results page (sim shots 1557/1566, 2026-12-09). Firefox's
+ *  showSearchTerms does the same "on a default search engine results page" only, and keeps the full address on
+ *  vertical tabs like Images (bug 1986295), so other engines and Images/News/etc. pages return null here. */
+fun searchWordsOf(url: String?, engine: String?): String? {
+    val u = try { Uri.parse(url ?: return null) } catch (_: Exception) { return null }
+    if (u.scheme != "https" && u.scheme != "http") return null
+    val host = u.host?.removePrefix("www.") ?: return null
+    val path = u.path ?: ""
+    val words = try {
+        when (engine) {
+            "Yahoo" -> if (host == "search.yahoo.com" && path.startsWith("/search")) u.getQueryParameter("p") else null
+            "Bing" -> if (host == "bing.com" && path == "/search") u.getQueryParameter("q") else null
+            "DuckDuckGo" -> if (host == "duckduckgo.com" && (path.isEmpty() || path == "/") &&
+                (u.getQueryParameter("ia") ?: "web") == "web") u.getQueryParameter("q") else null
+            "Ecosia" -> if (host == "ecosia.org" && path == "/search") u.getQueryParameter("q") else null
+            else -> if (host.startsWith("google.") && path == "/search" && u.getQueryParameter("tbm") == null &&
+                u.getQueryParameter("udm") == null) u.getQueryParameter("q") else null   // tbm/udm = Images, News, AI Mode…
+        }
+    } catch (_: Exception) { null }   // getQueryParameter throws on opaque URIs
+    return words?.trim()?.takeIf { it.isNotEmpty() }
+}
+
 class Browser(val ctx: Context) {
     internal val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
     /** Saved passwords, addresses and cards (Logins.kt); Settings > AutoFill lists and deletes them. */
