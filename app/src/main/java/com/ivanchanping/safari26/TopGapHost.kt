@@ -35,6 +35,20 @@ class InsetGeckoView(context: Context) : NestedGeckoView(context) {
         singlePointer = ev.pointerCount == 1
         return super.onTouchEvent(ev)
     }
+
+    // DBG/jank — Gecko forces a FIRST_PAINT on every compositor resume/resize (UiCompositorControllerParent::
+    // RecvResumeAndResize), and the phone log showed 30-60 of those per second. GeckoView only resizes the compositor from
+    // its surface's surfaceChanged, so count those (and our own size changes) to see what keeps resizing the page.
+    var sizeChanges = 0; var surfaceChanges = 0; var lastSurface = ""
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); sizeChanges++ }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        for (i in 0 until childCount) (getChildAt(i) as? android.view.SurfaceView)?.holder?.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: android.view.SurfaceHolder) {}
+            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) { surfaceChanges++; lastSurface = "${width}x$height" }
+            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {}
+        })
+    }
 }
 
 /** topGapHost — FrameLayout around the page that owns the Top layout's top gap (see file header). */
