@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Animations: the Arrange Tabs By, Move Tab and Bookmarks Sort By submenus now grow open and shrink closed (they used to pop in instantly), the menu behind them fades to grey, and the tab overview bottom bar slides/fades between the normal bar and Select Tabs (Done / Close Tabs).
 - Import / Export work: Export saves "Safari Export.zip" (Bookmarks.html + History.json); Import reads that zip or a bookmarks file exported from Chrome, Firefox, Edge or Safari (folders kept) or a History.json. Settings for Websites pages now list each site you set yourself under "Other Websites" (tap to change, Edit to remove), like iOS.
 - Hide IP Address "From Trackers" now does something real: every known tracker request is blocked by the engine (strict tracker blocking), so trackers never connect to you and never see your IP — even if Prevent Cross-Site Tracking is off.
 - Settings for Websites now work like iOS: Page Zoom (50–300% for all sites), Request Desktop Website and Reader ("All Websites" switch), Camera / Microphone / Location (Ask / Deny / Allow) set the default every site uses unless that site has its own setting. Hide IP Address opens its Off / From Trackers page (look only).

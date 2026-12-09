@@ -140,8 +140,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(-with(LocalDensity.current) { 6.dp.roundToPx() }, 0),
                         onDismissRequest = { menu = false; arrange = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                         val urls = list.mapNotNull { it.url }
+                        val arrangeDim = menuDim(arrange)
                         Box {
-                            GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = if (arrange) 0.5f else 1f }, radius = 34.dp) {
+                            GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = arrangeDim }, radius = 34.dp) {
                                 Spacer(Modifier.height(10.dp))
                                 TabMenuRow("Manage Tab Groups", Icons.AutoMirrored.Outlined.List) { menu = false; ui.manageGroups = true }
                                 TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; selecting = true; selected.clear() }
@@ -161,13 +162,13 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                                 Spacer(Modifier.height(8.dp))
                             }
                             // arrangeSubmenu — second glass panel stacked over the main one, starting over the Rename row
-                            if (arrange) GlassPanel(Modifier.padding(top = 141.dp).width(250.dp).alertPop(), radius = 34.dp) {
+                            SubMenu(arrange) { GlassPanel(Modifier.padding(top = 141.dp).width(250.dp), radius = 34.dp) {
                                 TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.Filled.KeyboardArrowDown, bold = true) { arrange = false }
                                 androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                                 TabMenuRow("Arrange Tabs By Title", Icons.Outlined.SwapVert) { b.arrange(true); menu = false; arrange = false }
                                 TabMenuRow("Arrange Tabs By Website", Icons.Outlined.Language) { b.arrange(false); menu = false; arrange = false }
                                 Spacer(Modifier.height(8.dp))
-                            }
+                            } }
                         }
                     }
                 }
@@ -220,17 +221,20 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 CircleButton(Icons.Filled.Close, "Close search") { if (query.isNotEmpty()) query = "" else searching = false }
             }
             LaunchedEffect(Unit) { fr.requestFocus() }
-        } else
+        } else {
+        // overviewBars — the normal bar and the Select Tabs bar cross-fade + slide (user 2026-12-09: Select Tabs switched instantly)
+        val barIn = androidx.compose.animation.fadeIn(tween(Dur.FADE, easing = IosEase)) + androidx.compose.animation.slideInVertically(tween(Dur.FADE + 80, easing = IosEase)) { it / 3 }
+        val barOut = androidx.compose.animation.fadeOut(tween(Dur.FADE, easing = IosEase)) + androidx.compose.animation.slideOutVertically(tween(Dur.FADE, easing = IosEase)) { it / 3 }
         // selectBar — Select Tabs mode: "Done" + red "Close N Tabs"
-        if (selecting) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
+        androidx.compose.animation.AnimatedVisibility(selecting, Modifier.align(Alignment.BottomCenter), enter = barIn, exit = barOut) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BluePill("Done", Modifier.weight(1f), color = Ios.Glass, textColor = Color.Black) { selecting = false; selected.clear() }
             BluePill(if (selected.isEmpty()) "Close Tabs" else "Close ${selected.size} Tab${if (selected.size == 1) "" else "s"}", Modifier.weight(1f), color = Ios.Red) {
                 b.tabs.filter { it.id in selected }.forEach { b.closeTab(it) }; selected.clear(); selecting = false
             }
-        } else
+        } }
         // overviewBottomBar — [+] [segmented space pill] [blue ✓]
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
+        androidx.compose.animation.AnimatedVisibility(!selecting, Modifier.align(Alignment.BottomCenter), enter = barIn, exit = barOut) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // plusButton — round glass +. Long-press (iOS capture 0578-0580): glass menu, grey header "Recently Closed Tabs",
             // rows = favicon + title; tapping a row reopens that page in a new tab. No menu when nothing was closed / in Private.
@@ -294,6 +298,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     }
                 }
             }
+        } }
         }
         // closeAllPopover — "Are you sure you want to close all open tabs?" + red "Close All N Tabs", anchored bottom-right
         if (closeAllConfirm) {
@@ -378,8 +383,9 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
             AnimatedPopup(ui != null && (menu || moveMenu), { c -> androidx.compose.ui.window.Popup(popupPositionProvider = CardMenuPosition(with(LocalDensity.current) { 34.dp.roundToPx() }),
                 onDismissRequest = { menu = false; moveMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                 if (ui == null) return@AnimatedPopup   // keeps the smart cast the old `if (ui != null && …)` gave
+                val moveDim = menuDim(moveMenu)
                 Box {
-                    GlassPanel(Modifier.width(250.dp).alertPop().graphicsLayer { alpha = if (moveMenu) 0.5f else 1f }, radius = 34.dp) {
+                    GlassPanel(Modifier.width(250.dp).alertPop().graphicsLayer { alpha = moveDim }, radius = 34.dp) {
                         Spacer(Modifier.height(10.dp))
                         if (t.url != null) TabMenuRow("Copy Link", Icons.Outlined.Link) { menu = false; b.copy(t.url!!); ui.toast = "Link copied" }
                         TabMenuRow(if (t.pinned) "Unpin Tab" else "Pin Tab", Icons.Outlined.PushPin) { menu = false; t.pinned = !t.pinned; b.save() }
@@ -389,7 +395,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                         TabMenuRow("Close Tab", Icons.Filled.Close, color = Ios.Red) { menu = false; closeCard() }
                         Spacer(Modifier.height(10.dp))
                     }
-                    if (moveMenu) GlassPanel(Modifier.padding(top = 105.dp).width(250.dp).alertPop(), radius = 34.dp) {
+                    SubMenu(moveMenu) { GlassPanel(Modifier.padding(top = 105.dp).width(250.dp), radius = 34.dp) {
                         TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.Filled.KeyboardArrowDown, bold = true) { moveMenu = false }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                         (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
@@ -404,7 +410,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                    }
+                    } }
                 }
             }
             val th = t.thumb

@@ -79,9 +79,10 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                 AnimatedPopup(menu, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { menu = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                     val sortNames = listOf("None", "Date Added", "Name", "Address")
+                    val sortDim = menuDim(sortOpen, 0.45f)
                     Box {
                         GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f))
-                            .graphicsLayer { alpha = if (sortOpen) 0.45f else 1f }, radius = 26.dp) {
+                            .graphicsLayer { alpha = sortDim }, radius = 26.dp) {
                             LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevron = true) { sortOpen = true }
                             LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
                             LibMenuDivider()
@@ -94,12 +95,12 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                         }
                         // sortSubmenu — second glass panel stacked over the first (capture 0674): header ⇅ Sort By / current +
                         // chevron-down (tap folds it back), hairline, ✓ None / Date Added / Name / Address.
-                        if (sortOpen) GlassPanel(Modifier.width(250.dp).padding(top = 10.dp).alertPop(), radius = 26.dp) {
+                        SubMenu(sortOpen) { GlassPanel(Modifier.width(250.dp).padding(top = 10.dp), radius = 26.dp) {
                             LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevronDown = true) { sortOpen = false }
                             LibMenuDivider()
                             sortNames.forEachIndexed { i, n -> LibMenuRow(n, null, checked = sortMode == i) { sortMode = i; sortOpen = false; menu = false } }
                             Spacer(Modifier.height(6.dp))
-                        }
+                        } }
                     }
                 }
             }

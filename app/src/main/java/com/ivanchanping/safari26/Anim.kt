@@ -77,6 +77,21 @@ fun AnimatedPopup(visible: Boolean, popup: @Composable (content: @Composable () 
     }
 }
 
+/** subMenu — a second glass panel that opens ON TOP of an already-open menu (Arrange Tabs By, Move Tab, Sort By).
+ *  It needs its own visibility animation: the menu's pop()/alertPop() only animate when the WHOLE menu opens, so
+ *  toggling the submenu used to make it appear/vanish instantly (user 2026-12-09 screenshots "all need ani").
+ *  Grows from its header row (top of the panel) with the same overshoot curve and timing as pop(). */
+@Composable
+fun SubMenu(visible: Boolean, origin: TransformOrigin = TransformOrigin(0.5f, 0f), content: @Composable () -> Unit) =
+    AnimatedVisibility(visible,
+        enter = scaleIn(tween(Dur.MENU, easing = IosPop), initialScale = 0.6f, transformOrigin = origin) + fadeIn(tween(Dur.MENU / 2, easing = IosEase)),
+        exit = scaleOut(tween(Dur.MENU_OUT, easing = IosEase), targetScale = 0.6f, transformOrigin = origin) + fadeOut(tween(Dur.MENU_OUT, easing = IosEase))) { content() }
+
+/** menuDim — the main menu greys back to half opacity behind an open submenu, faded instead of jumping. */
+@Composable
+fun menuDim(sub: Boolean, dim: Float = 0.5f): Float =
+    androidx.compose.animation.core.animateFloatAsState(if (sub) dim else 1f, tween(Dur.FADE, easing = IosEase), label = "menuDim").value
+
 /** pop — menu grows from [origin] (0..1 fractions of the panel) with a small overshoot; shrinks back on close. */
 @Composable
 fun Modifier.pop(origin: TransformOrigin): Modifier {
