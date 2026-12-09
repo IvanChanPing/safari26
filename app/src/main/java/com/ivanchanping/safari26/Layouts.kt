@@ -293,7 +293,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
             Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
-                .barGestures(tab?.id, px, swipe, onOverview).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
+                .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
                 if (m > 0f) Text(tab?.host ?: "", style = miniStyle.copy(color = ink), maxLines = 1,
                     modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
@@ -348,7 +348,7 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
         Box(Modifier.align(Alignment.TopCenter).width(lerp(fullW, miniW.coerceAtMost(fullW), m)).height(lerp(44.dp, 30.dp, m))
             .shadow(lerp(12.dp, 6.dp, m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).background(fill)
-            .barGestures(tab?.id, px, swipe, null).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
+            .barGestures(tab?.id, px, swipe, null).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
             if (m > 0f) Text(tab?.host ?: "", style = miniStyle, maxLines = 1,
                 modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })

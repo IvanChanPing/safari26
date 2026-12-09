@@ -26,6 +26,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var browser: Browser
     private val ui = Ui()
     private var permDone: ((Boolean) -> Unit)? = null
+    /** Voice Search (address-bar long-press menu): Android speech recognizer; the first result is loaded like typed text. */
+    private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        Diag.log("voiceSearch result=${text != null}")
+        if (!text.isNullOrBlank()) browser.currentTab?.let { browser.load(it, text) }
+    }
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         permDone?.invoke(r.values.all { it }); permDone = null
     }
@@ -63,6 +69,11 @@ class MainActivity : ComponentActivity() {
             prompt.toast = { ui.toast = it }               // website alert/confirm/prompt/<select> glass alert (WebPrompts.kt)
             onExtensionAsk = { name, what, answer -> ui.confirm = ConfirmSpec("Add “$name”?", what, "Add", onNo = { answer(false) }) { answer(true) } }
             onToast = { ui.toast = it }
+            onVoiceSearch = {
+                runCatching { voiceLauncher.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)) }
+                    .onFailure { Diag.log("voiceSearch: $it"); ui.toast = "Voice search isn't available on this phone" }
+            }
             onAndroidPermissions = { perms, done -> permDone = done; permLauncher.launch(perms) }
             // Full-screen video: hide our bars (BrowserScreen) and Android's status/navigation bars.
             onFullScreen = { _, full ->

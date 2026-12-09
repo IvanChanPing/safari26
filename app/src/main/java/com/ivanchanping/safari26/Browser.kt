@@ -373,6 +373,8 @@ class Browser(val ctx: Context) {
     var onPermissionAsk: ((PermissionAsk) -> Unit)? = null
     var onAndroidPermissions: ((Array<String>, (Boolean) -> Unit) -> Unit)? = null
     var onToast: ((String) -> Unit)? = null
+    /** Address-bar long-press > Voice Search: MainActivity starts Android's speech recognizer and loads the result. */
+    var onVoiceSearch: (() -> Unit)? = null
     var onCurrentChanged: (() -> Unit)? = null
     var onFullScreen: ((Tab, Boolean) -> Unit)? = null
     /** Website prompts (alert/confirm/text, <select>, file upload, date/time/color, login, auth, repost, pop-ups) —

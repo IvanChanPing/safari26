@@ -23,6 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.FilterNone
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
@@ -104,6 +110,7 @@ class Ui {
     var customize by mutableStateOf(false)
     var privacy by mutableStateOf(false)               // Privacy Report sheet
     var fullscreen by mutableStateOf(false)            // a page (video) asked for full screen: hide all bars
+    var barMenu by mutableStateOf(false)              // long-press the address bar: Share / Copy / Voice Search / groups / Close Tab
     var backHistory by mutableStateOf(false)          // long-press Back: back-history popover over the bar
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
     fun anyOpen() = webAlert != null || clearHistory || pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
@@ -361,6 +368,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // no fade/scale: Mac screen recording (60 fps, run 48229520437) shows it appear and vanish in a single frame
         // every menu animates (user 2026-12-09): pops out of the Back button like the ••• menu
         Overlay(tab?.takeIf { ui.backHistory && it.backList.isNotEmpty() }) { BackHistoryPopover(ui, it) }
+        Overlay(tab?.takeIf { ui.barMenu && it.url != null }) { BarLongPressMenu(b, ui, it) }
         Overlay(ui.textPill) { TextSizePill(b, ui) }
         Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
         Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
@@ -473,7 +481,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
                     .clip(CircleShape).background(sideFill)
                     .then(if (ui.search) Modifier else Modifier.barGestures(tab?.id, px, swipe, onOverview))   // no tab swipe while typing (Firefox: not with the keyboard up)
-                    .clickable(enabled = !ui.search) { if (m > 0.5f) ui.barsMin = false else ui.search = true }
+                    .combinedClickable(enabled = !ui.search, onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }
             ) {
                 if (ui.search) {
                     // the pill IS the search field now: whole URL selected, ⊗ clear inside
@@ -622,6 +630,55 @@ private fun LandscapeTabStrip(b: Browser, private: Boolean, modifier: Modifier) 
         }
         Box(Modifier.size(32.dp).clip(CircleShape).clickable { b.newTab(b.space, null) }, contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Add, "New Tab", Modifier.size(20.dp), tint = fg)
+        }
+    }
+}
+
+/**
+ * BarLongPressMenu — long-press the address bar (iOS 26.5 sim capture 1483): page dims grey, the bar stays on top, and a
+ * 250 dp white glass menu sits centred just above the bar: [share] Share, [link] Copy, [mic] Voice Search | divider |
+ * [two squares] Switch Tab Groups >, [arrow-out-of-box] Move to Tab Group > | divider | red [x] Close Tab. Rows 42 pt.
+ * Switch / Move open a glass pull-down of the groups (same rows as the page menu). Voice Search = Android speech
+ * recognizer (MainActivity.voiceLauncher) feeding Browser.load. Status: compile-checked; not seen on a phone.
+ */
+@Composable
+private fun BarLongPressMenu(b: Browser, ui: Ui, tab: Tab) {
+    val ctx = LocalContext.current
+    var switchMenu by remember { mutableStateOf(false) }
+    var moveMenu by remember { mutableStateOf(false) }
+    val close = { ui.barMenu = false }
+    Scrim { close() }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 92.dp), contentAlignment = Alignment.BottomCenter) {
+        // barMenuPanel — white glass rounded rectangle centred above the bar, grows up out of the bar (pop from bottom centre)
+        GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.5f, 1f)), radius = 34.dp) {
+            Spacer(Modifier.height(6.dp))
+            MenuRow("Share", Icons.Outlined.IosShare, height = 42.dp) { close(); b.share(ctx, tab.title, tab.url ?: "") }
+            MenuRow("Copy", Icons.Filled.Link, height = 42.dp) { close(); b.copy(tab.url ?: ""); ui.toast = "Copied" }
+            MenuRow("Voice Search", Icons.Filled.Mic, height = 42.dp) { close(); b.onVoiceSearch?.invoke() }
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), thickness = 0.5.dp, color = Ios.Separator)
+            Box {
+                MenuRow("Switch Tab Groups", Icons.Outlined.FilterNone, height = 42.dp,
+                    trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp)) }) { switchMenu = true }
+                GlassPullDown(switchMenu, { switchMenu = false }, offsetY = 44.dp, width = 240.dp) {
+                    (listOf(b.home) + b.groups.map { it.id }).forEach { s ->
+                        PullRow(b.spaceName(s), checked = b.space == s) {
+                            switchMenu = false; close(); b.space = s; if (b.tabsIn(s).isEmpty()) b.newTab(s, null)
+                        }
+                    }
+                }
+            }
+            Box {
+                MenuRow("Move to Tab Group", Icons.AutoMirrored.Outlined.OpenInNew, height = 42.dp,
+                    trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp)) }) { moveMenu = true }
+                GlassPullDown(moveMenu, { moveMenu = false }, offsetY = 44.dp, width = 240.dp) {
+                    (listOf(b.home) + b.groups.map { it.id }).forEach { s ->
+                        PullRow(b.spaceName(s), checked = tab.groupId == s) { moveMenu = false; close(); b.moveToGroup(tab, s) }
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), thickness = 0.5.dp, color = Ios.Separator)
+            MenuRow("Close Tab", Icons.Filled.Close, color = Ios.Red, height = 42.dp) { close(); b.closeTab(tab) }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
