@@ -9,7 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
-- Menus: submenus (Arrange Tabs By, Move Tab, Sort By) now line up exactly with the menu they open from, and closing them no longer stutters at the end.
+- Menus: submenus (Arrange Tabs By, Move Tab, Sort By) still grow open, but now land exactly on the menu row when they close, with no stutter at the end.
 - Settings: AutoFill page (Use Contact Info, My Info, Credit Cards, Saved Credit Cards) — websites can now offer to save and fill your addresses and cards, kept encrypted on the phone.
 - Settings: Downloads page (where files are saved, Remove Download List Items, and a list of your downloads you can tap to open).
 - Settings: Open Links (In New Tab / In Background) and Close Tabs (Manually / After One Day / Week / Month) now open their own pages and work.

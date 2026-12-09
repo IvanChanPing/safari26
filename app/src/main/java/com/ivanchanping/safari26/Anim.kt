@@ -99,9 +99,9 @@ fun SubMenu(visible: Boolean, top: androidx.compose.ui.unit.Dp, radius: androidx
     if (!visible && p.value == 0f) return
     val inset = 8.dp
     androidx.compose.foundation.layout.Box(Modifier.padding(top = top).width(width + inset * 2).graphicsLayer {
-        // subMenuEdges — user 13:35 video "too far left / too wide": the panel keeps the main menu's left/right edges
-        // (inset 8dp = the main panel's side padding) instead of growing 8dp past them on each side
-        val f = p.value; val ins = inset.toPx(); val r = radius.toPx(); val rh = rowH.toPx()
+        // subMenuEdges — closed (p=0) the panel sits exactly on the main menu's edges (inset 8dp = its side padding) and
+        // grows 8dp past them on each side as it opens (user: keep the grow, but match up when it closes)
+        val f = p.value; val ins = inset.toPx() * (1f - f); val r = radius.toPx(); val rh = rowH.toPx()
         shape = object : androidx.compose.ui.graphics.Shape {
             override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection,
                                        density: androidx.compose.ui.unit.Density) = androidx.compose.ui.graphics.Outline.Rounded(
@@ -111,8 +111,8 @@ fun SubMenu(visible: Boolean, top: androidx.compose.ui.unit.Dp, radius: androidx
         clip = true; shadowElevation = 18.dp.toPx() * f
         ambientShadowColor = androidx.compose.ui.graphics.Color(0x33000000); spotShadowColor = androidx.compose.ui.graphics.Color(0x33000000)
     }) {
-        // rows inset by the same 8dp as the clipped edges, so each submenu row sits exactly on the main menu's row
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(Ios.Glass).padding(horizontal = inset)) { content(p.value) }
+        // rows move with the edges: inset 8dp when closed (header exactly on the main menu's row), 0 when fully open
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(Ios.Glass).padding(horizontal = inset * (1f - p.value))) { content(p.value) }
     }
 }
 
