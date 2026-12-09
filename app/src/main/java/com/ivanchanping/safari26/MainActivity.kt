@@ -54,7 +54,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleIntent(intent)
-        setContent { BrowserScreen(browser, ui, ::unlockPrivate) }
+        setContent {
+            // Private Browsing blocks screenshots / screen recording, as Firefox does by default
+            // (Fenix Settings.allowScreenshotsInPrivateMode = false -> FLAG_SECURE while in private mode).
+            val private = browser.space == SPACE_PRIVATE
+            androidx.compose.runtime.LaunchedEffect(private) {
+                if (private) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            BrowserScreen(browser, ui, ::unlockPrivate)
+        }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }

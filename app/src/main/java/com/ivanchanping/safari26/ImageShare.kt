@@ -34,7 +34,7 @@ object ImageShare {
     private fun dir(ctx: Context) = File(ctx.cacheDir, CACHE_DIR).apply { mkdirs() }
 
     /** TemporaryDownloadFeature.cleanupCache: called once at start-up. */
-    fun cleanup(ctx: Context) { File(ctx.cacheDir, CACHE_DIR).listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+    fun cleanup(ctx: Context) { File(ctx.cacheDir, CACHE_DIR).listFiles()?.forEach { runCatching { it.deleteRecursively() } } }
 
     /** Blocking: call on a background thread. */
     private fun download(ctx: Context, runtime: GeckoRuntime, url: String, private: Boolean, referrer: String?): Pair<File, String?> {

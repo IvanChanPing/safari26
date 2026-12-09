@@ -356,6 +356,9 @@ class Browser(val ctx: Context) {
         })
         s.setHistoryDelegate(object : GeckoSession.HistoryDelegate {
             override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean>? {
+                // Firefox GeckoEngineSession.onVisited: never private visits, iframes, or error pages.
+                if ((flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL) == 0 ||
+                    (flags and GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR) != 0) return GeckoResult.fromValue(false)
                 if (t.private || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("moz-extension:") || url.startsWith("resource:")) return GeckoResult.fromValue(false)
                 main.post {
                     history.removeAll { it.url == url }

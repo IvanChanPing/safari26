@@ -6,11 +6,15 @@
 
 - Failed page loads now show Firefox's own error pages with Try Again, and the browser adds a slow-script Wait/Stop prompt, display-cutout fit, landscape full-screen video, visited-link colours, and ask-first prompts for storage, cookie access, protected media and VR.
 
+- Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
+
 ## 0.6 — 2026-12-09
 - Long-press a picture: new "Copy" and "Share…" copy or share the picture itself, done the way Firefox does it (the picture
   is fetched by the browser engine, kept in a private cache folder that is emptied each start, and handed out safely).
 - Search suggestions are now fetched by the browser engine, as in Firefox, and are not fetched at all in Private Browsing
   (Firefox's default).
+- Private Browsing blocks screenshots and screen recording while it is open, as Firefox does by default.
+- History only records pages you actually opened (not hidden frames inside pages, not error pages), as Firefox does.
 
 ## 0.5 — 2026-12-09
 - Tabs keep their history like Firefox: each tab's Back/Forward list and scroll position (GeckoView session state) is
