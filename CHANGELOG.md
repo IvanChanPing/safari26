@@ -9,6 +9,9 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- In landscape the bar is now one row at the top like Safari: back and bookmarks on the left / the address in a centred pill / share and new tab and tabs on the right. It hides while you scroll down.
+- The Bottom and Top tab layouts also show your search words and a microphone on search results pages.
+- Holding the address bar on a search results page now offers Copy Search Terms and Copy Link.
 - On a search results page the address bar now shows your search words with a magnifier instead of the website name like Safari does and tapping the bar opens it with those words selected.
 - On search results pages the reload button becomes a microphone for Voice Search like Safari.
 - Quick Website Search now shows as the first row above the search suggestions.

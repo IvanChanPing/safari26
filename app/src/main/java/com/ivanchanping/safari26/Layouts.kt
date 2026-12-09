@@ -48,7 +48,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Subject
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -216,7 +224,7 @@ internal fun Modifier.barGestures(key: Any?, px: Float, swipe: TabSwipe, onOverv
 /** addressContent — inside of the Bottom/Top address capsule: page menu | centred domain | reload, or the
  *  "Search or enter website" placeholder on the Start Page. Thin blue progress line while loading. */
 @Composable
-private fun AddressContent(ui: Ui, tab: Tab?, private: Boolean, ink: Color) {
+private fun AddressContent(ui: Ui, tab: Tab?, private: Boolean, ink: Color, words: String? = null, onVoice: () -> Unit = {}) {
     val onPage = tab?.url != null
     Box(Modifier.fillMaxSize()) {
         if (!onPage) {
@@ -230,10 +238,18 @@ private fun AddressContent(ui: Ui, tab: Tab?, private: Boolean, ink: Color) {
             Box(Modifier.align(Alignment.CenterStart).size(44.dp).clickable { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Outlined.Subject, "Page Menu", Modifier.size(22.dp), tint = ink)
             }
-            Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center),
+            // searchWordsCentre — on the chosen engine's results page "🔍 words" replaces the domain (iOS 1557, landscape 1596)
+            if (words != null && tab != null) Row(Modifier.align(Alignment.Center).padding(horizontal = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Search, null, Modifier.size(19.dp), tint = ink)
+                Spacer(Modifier.width(4.dp))
+                Text(words, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink), maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            } else Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center),
                 maxLines = 1, modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
-            Box(Modifier.align(Alignment.CenterEnd).size(44.dp).clickable { if (tab.loading) tab.session?.stop() else tab.session?.reload() }, contentAlignment = Alignment.Center) {
-                Icon(if (tab.loading) Icons.Filled.Close else Icons.Filled.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.size(21.dp), tint = ink)
+            // reload ↻ / stop ✕ while loading / the Voice Search microphone on the engine's results page (iOS 1557, 1596)
+            Box(Modifier.align(Alignment.CenterEnd).size(44.dp).clickable { if (tab.loading) tab.session?.stop() else if (words != null) onVoice() else tab.session?.reload() }, contentAlignment = Alignment.Center) {
+                Icon(if (tab.loading) Icons.Filled.Close else if (words != null) Icons.Filled.Mic else Icons.Filled.Refresh,
+                    if (tab.loading) "Stop" else if (words != null) "Voice Search" else "Reload", Modifier.size(21.dp), tint = ink)
             }
             val prog by animateFloatAsState(tab.progress.coerceIn(5, 100) / 100f, tween(250, easing = IosEase), label = "progress")
             if (tab.loading) Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp).fillMaxWidth(prog).height(2.dp).background(Ios.Blue))
@@ -279,7 +295,9 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val density = LocalDensity.current
-    val miniW = with(density) { measurer.measure((tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp
+    val words = searchWordsOf(tab?.pageUrl, b.engineFor(private))   // results page: "🔍 words" instead of the domain
+    val miniW = with(density) { measurer.measure((words ?: tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp +
+        if (words != null) 18.dp else 0.dp
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding()
         .padding(start = 14.dp, end = 14.dp, bottom = lerp(13.dp, 10.dp, m))) {
         val innerW = maxWidth - 33.dp
@@ -297,9 +315,11 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
                 .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
-                if (m > 0f) Text(tab?.host ?: "", style = miniStyle.copy(color = ink), maxLines = 1,
-                    modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
+                if (m > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = m }, verticalAlignment = Alignment.CenterVertically) {
+                    if (words != null) { Icon(Icons.Filled.Search, null, Modifier.size(15.dp), tint = ink); Spacer(Modifier.width(3.dp)) }
+                    Text(words ?: tab?.host ?: "", style = miniStyle.copy(color = ink), maxLines = 1)
+                }
             }
             Spacer(Modifier.height(lerp(5.dp, 0.dp, m)))
             if (m < 1f) ToolbarRow(b, ui, tab, ink, Modifier.fillMaxWidth().height(lerp(48.dp, 0.dp, m)).graphicsLayer { alpha = 1f - m }, onOverview)
@@ -344,7 +364,9 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
     // scrolled (m=1): the pill narrows to a small frosted glass capsule around the domain (iOS 1195), never bare text
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink)
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val miniW = with(LocalDensity.current) { measurer.measure(tab?.host ?: "", miniStyle).size.width.toDp() } + 28.dp
+    val words = searchWordsOf(tab?.pageUrl, b.engineFor(private))   // results page: "🔍 words" instead of the domain
+    val miniW = with(LocalDensity.current) { measurer.measure(words ?: tab?.host ?: "", miniStyle).size.width.toDp() } + 28.dp +
+        if (words != null) 18.dp else 0.dp
     val fill = androidx.compose.ui.graphics.lerp(if (private) Color(0xFF3A3A3C) else Color(0xFFFCFCFC), if (private) Color(0xFF3A3A3C) else Ios.Glass, m)
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
         val fullW = maxWidth
@@ -355,9 +377,11 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
             .shadow(lerp(12.dp, 6.dp, m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).background(fill)
             .barGestures(tab?.id, px, swipe, null).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
-            if (m > 0f) Text(tab?.host ?: "", style = miniStyle, maxLines = 1,
-                modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
+            if (m > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = m }, verticalAlignment = Alignment.CenterVertically) {
+                if (words != null) { Icon(Icons.Filled.Search, null, Modifier.size(15.dp), tint = ink); Spacer(Modifier.width(3.dp)) }
+                Text(words ?: tab?.host ?: "", style = miniStyle, maxLines = 1)
+            }
         }
     }
 }
@@ -372,5 +396,56 @@ internal fun TopToolbar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifie
         ToolbarRow(b, ui, tab, ink, Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 26.dp).height(48.dp)
             .shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Ios.Glass).padding(horizontal = 8.dp), onOverview)
+    }
+}
+
+/** landscapeBar — the iPhone LANDSCAPE toolbar (iOS sim run 48421852174, shot 1596 + its element dump; iPhone 17 Pro landscape
+ *  874x402 pt, window View=Regular / UsingLoweredBar=false, so the Compact/Bottom/Top setting does not apply in landscape).
+ *  ONE row at the top floating over the page (page content sits at the same place with and without it, 1592 vs 1596);
+ *  every control 44 pt tall at y 10 inside the safe area:
+ *   - backCircle (‹, x72) and bookmarksCircle (open book, x128): two separate white glass circles 12 pt apart;
+ *   - landscapeAddressPill: white glass capsule 317.7 pt wide CENTRED on the screen (x278..596) = Page Menu | domain or
+ *     "🔍 search words" | reload or the Voice Search mic (same AddressContent as the Bottom/Top pills);
+ *   - actionsCapsule: ONE glass capsule (x670..802) holding Share, New Tab (+) and Tabs, 44 pt each.
+ *  Hidden completely while scrolled down (1594: no mini domain pill in landscape) and right after rotating (1592); scroll
+ *  up shows it again (1596). Tap pill = search, long-press = bar menu, sideways swipe = switch tab, Tabs long-press = •••.
+ *  Status: compile-checked; phone UNVERIFIED. Not yet captured on iOS: landscape typing, landscape with the tab strip. */
+@Composable
+internal fun LandscapeBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
+    val ctx = LocalContext.current
+    val ink = if (private) Color.White else Color.Black
+    val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
+    val px = with(LocalDensity.current) { 70.dp.toPx() }
+    val onPage = tab?.url != null
+    val words = searchWordsOf(tab?.pageUrl, b.engineFor(private))
+    val shadow = Modifier.shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+    AnimatedVisibility(!(ui.barsMin && onPage), modifier,
+        enter = fadeIn(tween(150, easing = IosEase)) + slideInVertically(tween(150, easing = IosEase)) { -it },
+        exit = fadeOut(tween(150, easing = IosEase)) + slideOutVertically(tween(150, easing = IosEase)) { -it }) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp).height(44.dp)) {
+            // 317.7 pt on the 874 pt iPhone; narrower only when the side groups (100 / 132 dp + 12 dp gaps) would not fit
+            val pillW = minOf(318.dp, maxWidth - (132.dp + 12.dp) * 2)
+            Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp, tint = ink, fill = fill, enabled = tab?.canBack == true,
+                    onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
+                CircleButton(Icons.AutoMirrored.Outlined.MenuBook, "Show Bookmarks", size = 44.dp, tint = ink, fill = fill) { ui.library = true }
+            }
+            Box(Modifier.align(Alignment.Center).width(pillW).fillMaxHeight().then(shadow).clip(CircleShape).background(fill)
+                .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (onPage) ui.barMenu = true }) { ui.search = true }) {
+                AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() }
+            }
+            Row(Modifier.align(Alignment.CenterEnd).then(shadow).clip(CircleShape).background(fill)) {
+                @Composable
+                fun Btn(icon: ImageVector, desc: String, enabled: Boolean = true, onLong: (() -> Unit)? = null, onClick: () -> Unit) =
+                    Box(Modifier.size(44.dp).combinedClickable(enabled = enabled, onLongClick = onLong, onClick = onClick), contentAlignment = Alignment.Center) {
+                        Icon(icon, desc, Modifier.size(22.dp), tint = if (enabled) ink else Ios.Disabled)
+                    }
+                Btn(Icons.Outlined.IosShare, "Share", onPage) { b.share(ctx, tab!!.title, tab.pageUrl!!) }
+                Btn(Icons.Filled.Add, "New Tab") { b.newTab(b.space, null) }
+                Btn(Icons.Outlined.FilterNone, "Tabs", onLong = { ui.moreMenu = true }) { onOverview() }
+            }
+        }
     }
 }

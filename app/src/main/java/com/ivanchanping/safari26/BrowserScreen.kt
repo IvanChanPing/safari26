@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.FilterNone
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
@@ -242,8 +243,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // Settings > Tabs layout (Layouts.kt). Top: the address pill sits under the status bar, so the page, the group pill
     // and its hairline all move down by TOP_BAR_SPACE (iOS shot 1129: group pill under the top address bar).
     val layout = b.tabLayout
-    val topPill = layout == "Top" && !ui.overview && ui.find == null && !ui.fullscreen
-    val topOff = if (layout == "Top" && !ui.fullscreen) TOP_BAR_SPACE else 0.dp
+    // landscape: iOS uses its own one-row top bar whatever the layout setting (LandscapeBar in Layouts.kt; sim 1596), so the
+    // Top layout's pill / page gap are portrait-only
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val topPill = layout == "Top" && !landscape && !ui.overview && ui.find == null && !ui.fullscreen
+    val topOff = if (layout == "Top" && !landscape && !ui.fullscreen) TOP_BAR_SPACE else 0.dp
     // topPageSlide — Top layout: there is NO flat bar (user 2026-12-09 "Stil bad top"). iOS 1195/1198: the page always
     // runs under the status bar and the glass pill; only at the very top of a page does the content start below the
     // pill (a content inset). Our model: the GeckoView fills the whole screen (no status-bar padding in Top) and is
@@ -251,7 +255,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // the pill and once scrolled past H it runs under it. setDynamicToolbarMaxHeight(H) + setVerticalClipping(T - H)
     // (Fenix EngineViewClippingBehavior model) keep the page's own layout and fixed bars right. Content moves at 2x
     // speed during the first H px of scroll (no content-inset API in GeckoView).
-    val topLayout = layout == "Top" && !ui.fullscreen
+    val topLayout = layout == "Top" && !landscape && !ui.fullscreen
     val dens = LocalDensity.current
     val statusPx = if (topLayout) androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toFloat() else 0f
     val topOffPx = with(dens) { topOff.toPx() }
@@ -267,7 +271,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val topOffNow = topOff * topShown
     // landscapeTabBar — iOS Settings > Tabs > Landscape Tab Bar: in landscape a row of the space's tabs sits above the
     // page (icon + title, current tab on a light-grey capsule, tap to switch, + for a new tab); page moves down by its height
-    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // NOT copied from iOS on purpose: iOS 1592 hides the bar right after turning to landscape, but here the bar only comes
+    // back on a scroll event (no mini pill in landscape), so a page that cannot scroll would leave it hidden for good
     val stripOn = landscape && b.landscapeTabBar && !ui.fullscreen && !topLayout && !ui.overview
     val stripH = if (stripOn) 40.dp else 0.dp
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
@@ -350,7 +355,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // "it should all be the same pill").
                 when {
                     // Top typing: the field is at the top (TopAddressPill -> TopSearchField), nothing at the bottom (iOS 1188)
-                    layout == "Top" && ui.search -> {}
+                    layout == "Top" && !landscape && ui.search -> {}
+                    // landscape: one top row (back, bookmarks | centred pill | share, +, tabs), iOS 1596; typing still uses
+                    // the field above the keyboard (landscape typing not captured on iOS yet)
+                    landscape && !ui.search ->
+                        LandscapeBar(b, ui, tab, private, Modifier.align(Alignment.TopCenter).padding(top = stripH), swipe, onOverview = { openOverview() })
                     // typing in Compact/Bottom: the Compact field above the keyboard (iOS 1168: Bottom uses the same field)
                     layout == "Compact" || ui.search ->
                         BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), swipe = swipe, onOverview = { openOverview() })
@@ -675,15 +684,20 @@ private fun BarLongPressMenu(b: Browser, ui: Ui, tab: Tab) {
     Scrim { close() }
     // barMenuPlacement (iOS 1483 / 1493 / 1503): Compact = just above the pill, Bottom = just above the two-row bar block,
     // Top = just below the top bar (rows start ~18 pt under it); same rows in all three
-    val top = b.tabLayout == "Top"
-    Box(Modifier.fillMaxSize().then(if (top) Modifier.statusBarsPadding().padding(top = 88.dp) else Modifier.navigationBarsPadding()
+    // landscape: the bar is the top row (LandscapeBar), so the menu drops from the top just under it
+    val land = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val top = b.tabLayout == "Top" || land
+    Box(Modifier.fillMaxSize().then(if (top) Modifier.statusBarsPadding().padding(top = if (land) 64.dp else 88.dp) else Modifier.navigationBarsPadding()
             .padding(bottom = if (b.tabLayout == "Bottom") 149.dp else 92.dp)),   // Bottom: bar block 13+10+48+5+48+15 = 139 dp + 10 gap (Layouts.kt)
         contentAlignment = if (top) Alignment.TopCenter else Alignment.BottomCenter) {
         // barMenuPanel — white glass rounded rectangle centred on the bar side, grows out of the bar (pop from its edge)
         GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.5f, if (top) 0f else 1f)), radius = 34.dp) {
             Spacer(Modifier.height(6.dp))
             MenuRow("Share", Icons.Outlined.IosShare, height = 42.dp) { close(); b.share(ctx, tab.title, tab.pageUrl ?: "") }
-            MenuRow("Copy", Icons.Filled.Link, height = 42.dp) { close(); b.copy(tab.pageUrl ?: ""); ui.toast = "Copied" }
+            // on the engine's results page iOS shows "Copy Search Terms" then "Copy Link" (1587); elsewhere just "Copy"
+            val words = searchWordsOf(tab.pageUrl, b.engineFor(b.space == SPACE_PRIVATE))
+            if (words != null) MenuRow("Copy Search Terms", Icons.Outlined.ContentCopy, height = 42.dp) { close(); b.copy(words); ui.toast = "Copied" }
+            MenuRow(if (words != null) "Copy Link" else "Copy", Icons.Filled.Link, height = 42.dp) { close(); b.copy(tab.pageUrl ?: ""); ui.toast = "Copied" }
             MenuRow("Voice Search", Icons.Filled.Mic, height = 42.dp) { close(); b.onVoiceSearch?.invoke() }
             HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), thickness = 0.5.dp, color = Ios.Separator)
             Box {
