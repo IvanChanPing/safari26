@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Submenus now open exactly on the row you tapped (Arrange Tabs By was landing one row too low outside a Tab Group; Move Tab and Sort By measured the same way).
 - Tab overview: page pictures on the tab cards are now saved and come back after the app restarts (was a letter/dot after every restart); closing a tab deletes its picture; private tabs are never saved.
 - Submenus (Arrange Tabs By, Move Tab, Sort By) now open like iOS: the tapped row becomes the header and the panel grows out of it, a little wider than the menu, while the arrow turns from right to down; closing folds it back into the row.
 - Tab overview: the page flying to/from its card now keeps the phone's rounded screen corners and rounds down to the card corners (was square).

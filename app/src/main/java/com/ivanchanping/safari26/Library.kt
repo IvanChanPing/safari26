@@ -1,5 +1,8 @@
 package com.ivanchanping.safari26
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -79,10 +82,11 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                     properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                     val sortNames = listOf("None", "Date Added", "Name", "Address")
                     val sortDim = menuDim(sortOpen, 0.45f)
+                    var sortRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }   // tapped row y + height
                     Box {
                         GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f))
                             .graphicsLayer { alpha = sortDim }, radius = 26.dp) {
-                            LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevron = true) { sortOpen = true }
+                            Box(Modifier.onGloballyPositioned { c -> sortRow = androidx.compose.ui.geometry.Offset(c.positionInParent().y, c.size.height.toFloat()) }) { LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevron = true) { sortOpen = true } }
                             LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
                             LibMenuDivider()
                             LibMenuRow("Large", Icons.Outlined.ViewAgenda, checked = !b.compactRows) { b.compactRows = false; b.save() }
@@ -94,7 +98,7 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                         }
                         // sortSubmenu — second glass panel stacked over the first (capture 0674): header ⇅ Sort By / current +
                         // chevron-down (tap folds it back), hairline, ✓ None / Date Added / Name / Address.
-                        SubMenu(sortOpen, top = 10.dp, radius = 26.dp) { p ->
+                        SubMenu(sortOpen, top = with(androidx.compose.ui.platform.LocalDensity.current) { sortRow.x.toDp() }, radius = 26.dp, rowH = with(androidx.compose.ui.platform.LocalDensity.current) { sortRow.y.toDp() }) { p ->
                             LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevronRot = 90f * p) { sortOpen = false }
                             LibMenuDivider()
                             sortNames.forEachIndexed { i, n -> LibMenuRow(n, null, checked = sortMode == i) { sortMode = i; sortOpen = false; menu = false } }

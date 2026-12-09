@@ -1,5 +1,7 @@
 package com.ivanchanping.safari26
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -140,6 +142,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                         onDismissRequest = { menu = false; arrange = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                         val urls = list.mapNotNull { it.url }
                         val arrangeDim = menuDim(arrange)
+                        // arrangeRow — y + height of the tapped row, so the submenu header opens exactly on it (user video 12:54)
+                        var arrangeRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                         Box {
                             GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.1f, 0f)).graphicsLayer { alpha = arrangeDim }, radius = 34.dp) {
                                 Spacer(Modifier.height(10.dp))
@@ -152,7 +156,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                                     menu = false; val id = b.space
                                     ui.alert = AlertSpec("Rename Tab Group", null, initial = title) { b.renameGroup(id, it) }
                                 }
-                                TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight) { arrange = true }
+                                Box(Modifier.onGloballyPositioned { c -> arrangeRow = androidx.compose.ui.geometry.Offset(c.positionInParent().y, c.size.height.toFloat()) }) { TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight) { arrange = true } }
                                 TabMenuRow("Copy ${urls.size} Links", Icons.Outlined.Link) { menu = false; b.copy(urls.joinToString("\n")); ui.toast = "Copied ${urls.size} links" }
                                 TabMenuRow("Add Bookmarks for ${urls.size} Tabs", Icons.AutoMirrored.Outlined.MenuBook) {
                                     menu = false; val folder = title ?: "Tabs"; b.addFolder(folder)
@@ -161,7 +165,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                                 Spacer(Modifier.height(8.dp))
                             }
                             // arrangeSubmenu — second glass panel stacked over the main one, starting over the Rename row
-                            SubMenu(arrange, top = 141.dp, radius = 34.dp) { p ->
+                            SubMenu(arrange, top = with(LocalDensity.current) { arrangeRow.x.toDp() }, radius = 34.dp, rowH = with(LocalDensity.current) { arrangeRow.y.toDp() }) { p ->
                                 TabMenuRow("Arrange Tabs By", Icons.Outlined.SwapVert, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, bold = true) { arrange = false }
                                 androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                                 TabMenuRow("Arrange Tabs By Title", Icons.Outlined.SwapVert) { b.arrange(true); menu = false; arrange = false }
@@ -391,6 +395,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                 onDismissRequest = { menu = false; moveMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
                 if (ui == null) return@AnimatedPopup   // keeps the smart cast the old `if (ui != null && …)` gave
                 val moveDim = menuDim(moveMenu)
+                var moveRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }   // tapped row y + height
                 Box {
                     GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).alertPop().graphicsLayer { alpha = moveDim }, radius = 34.dp) {
                         Spacer(Modifier.height(10.dp))
@@ -398,11 +403,11 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                         TabMenuRow(if (t.pinned) "Unpin Tab" else "Pin Tab", Icons.Outlined.PushPin) { menu = false; t.pinned = !t.pinned; b.save() }
                         TabMenuRow("Duplicate Tab", Icons.Outlined.LibraryAdd) { menu = false; b.newTab(t.groupId, t.url); ui.overview = false }
                         TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; onSelectTabs() }
-                        if (!t.private) TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight) { moveMenu = true }
+                        if (!t.private) Box(Modifier.onGloballyPositioned { c -> moveRow = androidx.compose.ui.geometry.Offset(c.positionInParent().y, c.size.height.toFloat()) }) { TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight) { moveMenu = true } }
                         TabMenuRow("Close Tab", Icons.Filled.Close, color = Ios.Red) { menu = false; closeCard() }
                         Spacer(Modifier.height(10.dp))
                     }
-                    SubMenu(moveMenu, top = 105.dp, radius = 34.dp) { p ->
+                    SubMenu(moveMenu, top = with(LocalDensity.current) { moveRow.x.toDp() }, radius = 34.dp, rowH = with(LocalDensity.current) { moveRow.y.toDp() }) { p ->
                         TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, bold = true) { moveMenu = false }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
                         (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
