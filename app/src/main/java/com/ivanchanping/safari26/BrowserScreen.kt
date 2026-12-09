@@ -81,6 +81,9 @@ class Ui {
     var queryTouched by mutableStateOf(false)
     var find by mutableStateOf<String?>(null)          // non-null = find bar open (initial text)
     var overview by mutableStateOf(false)
+    // pageRect — the web page's real on-screen rectangle (window px) saved when the overview opens; the page-to-card zoom
+    // starts and ends exactly there so the snapshot lines up with the live page (Chromium shrink/expand offset fix 75b0d17)
+    var pageRect: androidx.compose.ui.geometry.Rect? = null
     var manageGroups by mutableStateOf(false)
     var library by mutableStateOf(false)
     var settings by mutableStateOf(false)              // Safari Settings page (Settings.kt), from the ••• menu
@@ -183,6 +186,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // openOverview — take a FRESH page snapshot first, then open: the overview has no fade (user 2026-12-09 "No fad plz"),
     // so the snapshot zooming into its card must be the current page, not an old one. Never waits more than 250 ms.
     fun openOverview() {
+        val loc = IntArray(2); pageView.getLocationInWindow(loc)
+        ui.pageRect = if (pageView.width > 0 && pageView.height > 0) androidx.compose.ui.geometry.Rect(loc[0].toFloat(), loc[1].toFloat(),
+            (loc[0] + pageView.width).toFloat(), (loc[1] + pageView.height).toFloat()) else null
         val t = tab
         if (t == null || t.url == null || pageView.session == null) { ui.overview = true; return }
         var done = false

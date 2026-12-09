@@ -315,8 +315,11 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (flying && flyThumb != null && cr != null && rr != null) {
             val f = fly.value
             fun mix(a: Float, z: Float) = a + (z - a) * f
-            val x = mix(0f, cr.left - rr.left); val y = mix(0f, cr.top - rr.top)
-            val w = mix(rr.width, cr.width); val h = mix(rr.height, cr.height)
+            // f = 0 end = the live page's own rectangle (ui.pageRect), not the whole screen, so the snapshot covers the page
+            // exactly with no scale/shift jump at hand-over; falls back to the full overview box if it was never measured
+            val pr = ui.pageRect ?: rr
+            val x = mix(pr.left - rr.left, cr.left - rr.left); val y = mix(pr.top - rr.top, cr.top - rr.top)
+            val w = mix(pr.width, cr.width); val h = mix(pr.height, cr.height)
             val dens = LocalDensity.current
             Image(flyThumb, null, Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
                 .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).clip(RoundedCornerShape((22f * f.coerceIn(0f, 1f)).dp)),

@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Opening a tab from the all-tabs page (and opening the all-tabs page) now zooms the page picture to exactly where the real page sits on screen, so it no longer ends up the wrong size or shifted and jumps when the live page takes over.
 - Closing the last tab in a tab group from the all-tabs page now goes straight to that group's new Start Page, like on iPhone, instead of leaving you on the all-tabs page with an empty Start Page card.
 - Recently Closed Tabs on the Start Page now look like iPhone: each closed tab is its own white rounded row showing just the title, with small gaps between rows.
 - Opening and closing the all-tabs page no longer fades: the page itself shrinks into its card (and grows back) with no see-through double image, and the snapshot is taken fresh first so it shows the page you were just on.
