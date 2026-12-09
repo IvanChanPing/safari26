@@ -14,6 +14,7 @@
 - The ••• menu now opens right over the ••• button (its bottom lines up with the bar, like iPhone) with iPhone's row heights and thin separators, and the Back button and address bar lose their glass while it is open.
 - Search suggestions look like iPhone's now: white background while you type, bigger bold grey section titles, the letters you typed in black and the rest grey, and the fill-in arrow points down to the field inside a thin circle.
 - Bookmarks ••• menu: rows, ticks, icons and separators now sit exactly where iPhone puts them (bigger text, shorter rows, inset separators).
+- Long-press a bookmark in the Bookmarks list: live preview of the site plus iPhone's menu (Copy, Open in New Tab, Open in Tab Group, Edit, Delete) instead of the plain Android menu.
 
 ## 0.8 — 2026-12-09
 - Tapping the address bar: the address pill itself becomes the search field — it widens, rides up with the keyboard, the whole address is selected, Back fades away and ••• turns into the X. No second bar any more.

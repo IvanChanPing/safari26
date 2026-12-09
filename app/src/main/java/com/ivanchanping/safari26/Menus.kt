@@ -380,7 +380,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             if (fav != null && !groupsOpen) MenuRow("Copy", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
             if (fav != null && !groupsOpen) MenuDivider()
             if (fav == null) MenuRow("Open", Icons.Outlined.Explore, enabled = !groupsOpen) { b.load(spec.tab, spec.url); done() }
-            MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url); done() }
+            MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url); ui.library = false; done() }
             MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {
                 Icon(if (groupsOpen) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
             }) { groupsOpen = !groupsOpen }
@@ -393,12 +393,12 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                     }
                 }
                 (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
-                    MenuRow(b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) { b.newTab(s, spec.url); done() }
+                    MenuRow(b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) { b.newTab(s, spec.url); ui.library = false; done() }
                 }
             } else if (fav != null) {
                 MenuDivider()
                 MenuRow("Edit", Icons.Outlined.Edit) { done(); ui.addBookmark = BookmarkDraft(fav.title, fav.url, editing = fav) }
-                MenuRow("Share", Icons.Outlined.IosShare) { b.share(ctx, spec.title, spec.url); done() }
+                if (spec.shareRow) MenuRow("Share", Icons.Outlined.IosShare) { b.share(ctx, spec.title, spec.url); done() }
                 MenuRow("Delete", Icons.Outlined.Delete, color = Ios.Red) { b.deleteBookmark(fav); done() }
             } else {
                 MenuRow("Download Linked File", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }

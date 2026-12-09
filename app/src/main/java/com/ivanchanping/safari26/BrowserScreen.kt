@@ -126,7 +126,7 @@ class Ui {
 data class AlertSpec(val title: String, val message: String?, val initial: String = "", val ok: String = "OK", val onOk: (String) -> Unit)
 /** confirmSpec — two-button glass alert (Cancel | action). destructive = red action text on grey pill (iOS capture 0543, delete tab group). */
 data class ConfirmSpec(val title: String, val message: String, val yes: String, val destructive: Boolean = false, val onYes: () -> Unit)
-data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean, val bookmark: Bookmark? = null)
+data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean, val bookmark: Bookmark? = null, val shareRow: Boolean = true)
 data class BookmarkDraft(val title: String, val url: String, val editing: Bookmark? = null)
 
 private val iosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)   // CAMediaTimingFunction default
@@ -238,7 +238,6 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(tab?.takeIf { ui.backHistory && it.backList.isNotEmpty() }) { BackHistoryPopover(ui, it) }
         Overlay(ui.textPill) { TextSizePill(b, ui) }
         Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
-        Overlay(ui.link) { LinkMenu(b, ui, it) }
         Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
         Overlay(tab?.takeIf { ui.pageSheet }) { PageMenuSheet(b, ui, it) }
         Overlay(tab?.takeIf { ui.security }) { SecuritySheet(it) { ui.security = false } }
@@ -247,6 +246,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
         Overlay(ui.library) { LibrarySheet(b, ui) }
+        Overlay(ui.link) { LinkMenu(b, ui, it) }          // after the Bookmarks sheet: its rows open this menu on top
         Overlay(ui.customize) { CustomizeSheet(b) { ui.customize = false } }
         Overlay(ui.addBookmark) { AddBookmarkSheet(b, ui, it) }
         Overlay(ui.alert) { a -> InputAlert(a.title, a.message, a.initial, a.ok, onCancel = { ui.alert = null }) { ui.alert = null; a.onOk(it) } }

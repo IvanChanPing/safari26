@@ -187,7 +187,12 @@ private fun BookmarkRow(b: Browser, ui: Ui, bm: Bookmark, reading: Boolean = fal
     Box {
         Row(Modifier.fillMaxWidth().heightIn(min = if (b.compactRows) 50.dp else 64.dp)
             .background(if (sel == true) Color(0x1F000000) else Color.Transparent)
-            .combinedClickable(onClick = { if (sel != null) onToggle() else open(b, ui, bm.url) }, onLongClick = if (sel != null) null else ({ menu = true })).padding(horizontal = 16.dp),
+            .combinedClickable(onClick = { if (sel != null) onToggle() else open(b, ui, bm.url) }, onLongClick = if (sel != null) null else ({
+                // bookmark rows: the same live-preview + glass menu as iOS (clip 4107: Copy | Open in New Tab, Open in Tab Group |
+                // Edit, Delete — no Share); Reading List rows keep their own small menu
+                val t = b.currentTab
+                if (!reading && t != null) ui.link = LinkSpec(t, bm.url, bm.title, false, bm, shareRow = false) else menu = true
+            })).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (sel != null) {
                 Box(Modifier.size(24.dp).clip(CircleShape).background(if (sel) Ios.Blue else Color.Transparent)
