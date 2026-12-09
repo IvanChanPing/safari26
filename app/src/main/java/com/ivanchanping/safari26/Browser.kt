@@ -135,6 +135,12 @@ class Browser(val ctx: Context) {
     var fontFactor by mutableFloatStateOf(prefs.getFloat("fontFactor", 1f))
     /** Settings > Tabs layout: "Compact" / "Bottom" / "Top" (pref "set:tabLayout"); BrowserScreen picks the bar from it. */
     var tabLayout by mutableStateOf(prefs.getString("set:tabLayout", "Compact") ?: "Compact")
+    /** Settings > "iOS Text Selection Bar": iOS edit bar (SelectionBar.kt) vs Android's own selection menu. */
+    var iosSelectionBar by mutableStateOf(prefs.getBoolean("iosSelectionBar", true))
+        private set
+    fun setIosSelectionBar(on: Boolean) { iosSelectionBar = on; prefs.edit().putBoolean("iosSelectionBar", on).apply() }
+    /** Text selection shown (Selection) or hidden (null) in [GeckoSession]; BrowserScreen shows SelectionBar for it. */
+    var onSelection: ((GeckoSession, GeckoSession.SelectionActionDelegate.Selection?) -> Unit)? = null
     val runtime: GeckoRuntime = Gecko.runtime(ctx, fontFactor)
 
     val tabs = mutableStateListOf<Tab>()
@@ -398,7 +404,21 @@ class Browser(val ctx: Context) {
             }
         })
         s.setPromptDelegate(prompt)
-        s.setSelectionActionDelegate(BasicSelectionActionDelegate(activity))   // Copy / Select All / Search on selected text
+        // selection menu: the iOS bar (SelectionBar.kt via onSelection) when Settings > "iOS Text Selection Bar" is on,
+        // otherwise Gecko's stock Android floating toolbar (BasicSelectionActionDelegate). Hide is sent to both.
+        val basicSel = BasicSelectionActionDelegate(activity)
+        s.setSelectionActionDelegate(object : GeckoSession.SelectionActionDelegate {
+            override fun onShowActionRequest(session: GeckoSession, selection: GeckoSession.SelectionActionDelegate.Selection) {
+                if (iosSelectionBar && onSelection != null) onSelection?.invoke(session, selection)
+                else basicSel.onShowActionRequest(session, selection)
+            }
+            override fun onHideAction(session: GeckoSession, reason: Int) {
+                onSelection?.invoke(session, null); basicSel.onHideAction(session, reason)
+            }
+            override fun onShowClipboardPermissionRequest(session: GeckoSession, permission: GeckoSession.SelectionActionDelegate.ClipboardPermission) =
+                basicSel.onShowClipboardPermissionRequest(session, permission)
+            override fun onDismissClipboardPermissionRequest(session: GeckoSession) = basicSel.onDismissClipboardPermissionRequest(session)
+        })
         ReaderExt.attach(t, s)
         s.setScrollDelegate(object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) { onScroll?.invoke(t, scrollY) }

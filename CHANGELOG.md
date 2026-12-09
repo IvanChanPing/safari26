@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Selecting text on a page now shows an iPhone-style bar above it (Copy, Find Selection, Look Up, and a › button for Select All, Share and Search Web) that pops out of the selection. You can switch back to the Android menu in Safari Settings > iOS Text Selection Bar.
 - Top layout: no more flat white band behind the address bar. The page now slides up under the floating address pill when you scroll down, like on iPhone.
 - Bottom and Top layouts: press and hold the Tabs button to open the ••• menu (New Tab, New Private Tab, Safari Settings), and the page menu now has a Safari Settings row too. The Bottom panel now has iPhone-style smooth corners.
 - Top layout: tapping the address now types in a field at the top with a round X beside it, and the suggestions list runs down under it. Bottom layout: scrolling down now shrinks the bottom panel smoothly into the small website pill.

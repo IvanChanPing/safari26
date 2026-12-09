@@ -80,6 +80,7 @@ class Ui {
     var query by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
     var queryTouched by mutableStateOf(false)
     var find by mutableStateOf<String?>(null)          // non-null = find bar open (initial text)
+    var selection by mutableStateOf<org.mozilla.geckoview.GeckoSession.SelectionActionDelegate.Selection?>(null)   // iOS selection bar (SelectionBar.kt)
     var overview by mutableStateOf(false)
     // pageRect — the web page's real on-screen rectangle (window px) saved when the overview opens; the page-to-card zoom
     // starts and ends exactly there so the snapshot lines up with the live page (Chromium shrink/expand offset fix 75b0d17)
@@ -161,9 +162,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 lastY = y
             }
         }
-        onDispose { b.onScroll = null }
+        // text selection in the current tab -> iOS selection bar (SelectionBar.kt); other tabs' callbacks ignored
+        b.onSelection = { s, sel -> if (s === b.currentTab?.session) ui.selection = sel }
+        onDispose { b.onScroll = null; b.onSelection = null }
     }
-    LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false }
+    LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false; ui.selection = null }
     val private = b.space == SPACE_PRIVATE
 
     // The GeckoView always shows the tab's own session (Firefox's Reader view loads inside the same tab).
@@ -299,6 +302,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.textPill) { TextSizePill(b, ui) }
         Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
         Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
+        // iOS text-selection bar: pops out of the selection (Modifier.pop inside SelectionBar), fades away
+        Overlay(ui.selection) { SelectionBar(b, ui, it) }
         Overlay(tab?.takeIf { ui.pageSheet }) { PageMenuSheet(b, ui, it) }
         Overlay(tab?.takeIf { ui.security }) { SecuritySheet(it) { ui.security = false } }
         Overlay(tab?.takeIf { ui.privacy }) { PrivacySheet(b, it) { ui.privacy = false } }
