@@ -39,6 +39,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.mozilla.geckoview.StorageController
 import kotlin.math.roundToInt
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateListOf
 
 /**
  * Settings.kt — the "Safari" settings screen, opened from the ••• menu row "Safari Settings" (user choice 2026-12-09;
@@ -77,11 +84,16 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE) }
     var page by remember { mutableStateOf("main") }
+    var editing by remember(page) { mutableStateOf(false) }   // Settings for Websites "Edit" (per-site list delete mode)
     val back: () -> Unit = { if (page != "main") { page = "main" } else { ui.settings = false } }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
+            // editButton — top right on Settings for Websites pages (iOS dumps: "Edit" button at x328 y66)
+            if (page.startsWith("web:") && page != "web:zoom") Text(if (editing) "Done" else "Edit",
+                Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).clickable { editing = !editing },
+                style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
                 "hideip" -> "Hide IP Address"
                 else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
@@ -101,7 +113,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
                     "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
-                    in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"))
+                    in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"), editing)
                     else -> MainPage(b, ui, prefs) { page = it }
                 }
             }
@@ -175,8 +187,21 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Highlights", "highlights", false, divider = false)
     }
     Group("History and Website Data") {
-        SRow("Import", chevron = false, color = Ios.Blue)
-        SRow("Export", chevron = false, color = Ios.Blue)
+        // import / export — system file picker; formats in ImportExport.kt (bookmark HTML from any browser, history JSON, zip)
+        val scope = rememberCoroutineScope()
+        val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                val d = withContext(Dispatchers.IO) { runCatching { ImportExport.parseFile(ctx, uri) }.getOrNull() }
+                ui.toast = if (d == null) "Could not read that file" else ImportExport.apply(b, d)
+            }
+        }
+        val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) scope.launch {
+                ui.toast = withContext(Dispatchers.IO) { runCatching { ImportExport.exportTo(ctx, uri, b) }.getOrDefault("Could not save the file") }
+            }
+        }
+        SRow("Import", chevron = false, color = Ios.Blue) { importer.launch(arrayOf("text/html", "application/zip", "application/json", "*/*")) }
+        SRow("Export", chevron = false, color = Ios.Blue) { exporter.launch("Safari Export.zip") }
         SRow("Clear History and Website Data", chevron = false, color = Ios.Blue, divider = false) {
             ui.confirm = ConfirmSpec("Clear History and Website Data?", "This will remove history, cookies and other browsing data.",
                 "Clear History and Data", destructive = true) {
@@ -246,7 +271,7 @@ private val WEB_SETTINGS = listOf("Page Zoom" to "zoom", "Request Desktop Websit
  *  "<X> Access On All Websites" Ask / Deny / Allow. Saved as "siteDefault:<key>", read by Browser.site() whenever a
  *  site has no own setting (page ••• > Website Settings). iOS's per-site list under it (Edit) is not built. */
 @Composable
-private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String) {
+private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String, editing: Boolean) {
     val title = WEB_SETTINGS.first { it.second == key }.first
     when (key) {
         "zoom" -> {
@@ -276,6 +301,37 @@ private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String) {
                     sel = v; prefs.edit().putString("siteDefault:$key", v).apply()
                 }
             }
+        }
+    }
+    if (key != "zoom") SiteList(b, prefs, key, editing)
+}
+
+/** siteList — iOS "Other Websites" list under a Settings for Websites page: every site with its own setting (set from
+ *  the page ••• > Website Settings), its value on the right. Tap cycles the value; in Edit mode a red minus removes
+ *  the site's own setting so it follows the default again. Values live in prefs "site:<host>:<key>" (Browser.site). */
+@Composable
+private fun SiteList(b: Browser, prefs: SharedPreferences, key: String, editing: Boolean) {
+    val opts = if (key == "desktop" || key == "reader") listOf("yes", "no") else listOf("ask", "deny", "allow")
+    fun label(v: String) = when (v) { "yes" -> "On"; "no" -> "Off"; else -> v.replaceFirstChar { it.uppercase() } }
+    val sites = remember(key) {
+        mutableStateListOf<Pair<String, String>>().apply {
+            prefs.all.forEach { (k, v) -> if (k.startsWith("site:") && k.endsWith(":$key") && v is String) add(k.removePrefix("site:").removeSuffix(":$key") to v) }
+            sortBy { it.first }
+        }
+    }
+    if (sites.isEmpty()) return
+    Group("Other Websites") {
+        sites.forEachIndexed { i, (host, v) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = !editing) {
+                val nv = opts[(opts.indexOf(v) + 1) % opts.size]; b.setSite(host, key, nv); sites[i] = host to nv
+            }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (editing) Box(Modifier.padding(end = 12.dp).size(22.dp).clip(CircleShape).background(Ios.Red).clickable {
+                    prefs.edit().remove("site:$host:$key").apply(); sites.removeAt(i)
+                }, contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp, 2.dp).background(Color.White)) }
+                Text(host, Modifier.weight(1f), style = TextStyle(fontSize = 17.sp), maxLines = 1)
+                Text(label(v), style = TextStyle(fontSize = 17.sp, color = Ios.Secondary))
+            }
+            if (i < sites.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = Ios.Separator)
         }
     }
 }
