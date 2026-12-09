@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(i: Intent?) {
         val url = i?.data?.toString() ?: return
         if (i.action == Intent.ACTION_VIEW && (url.startsWith("http://") || url.startsWith("https://"))) {
-            browser.newTab(if (browser.space == SPACE_PRIVATE) SPACE_DEFAULT else browser.space, url)
+            browser.newTab(if (browser.space == SPACE_PRIVATE) browser.home else browser.space, url)
         }
     }
 

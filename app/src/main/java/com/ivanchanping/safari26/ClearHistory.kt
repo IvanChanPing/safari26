@@ -73,10 +73,11 @@ fun ClearHistorySheet(b: Browser, ui: Ui) {
                     2 -> today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                     else -> Long.MIN_VALUE
                 }
-                val gone = b.history.filter { it.time >= from }
+                val gone = b.history.filter { it.time >= from && it.profile == b.profile }
                 b.history.removeAll(gone)
                 val sc = b.runtime.storageController
-                if (range == ranges.lastIndex) sc.clearData(StorageController.ClearFlags.ALL)
+                if (range == ranges.lastIndex && b.profile.isNotEmpty()) sc.clearDataForSessionContext(b.profile)
+                else if (range == ranges.lastIndex) sc.clearData(StorageController.ClearFlags.ALL)
                 else gone.mapNotNull { android.net.Uri.parse(it.url).host }.distinct()
                     .forEach { sc.clearDataFromHost(it, StorageController.ClearFlags.ALL) }
                 if (closeTabs) b.tabs.filter { !it.private }.toList().forEach { b.closeTab(it) }

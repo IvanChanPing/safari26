@@ -181,7 +181,7 @@ fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
                                 b.moveToGroup(tab, b.createGroup(name).id); ui.pageSheet = false
                             }
                         }
-                        (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                        (listOf(b.home) + b.groups.map { it.id }).forEach { s ->
                             PullRow(b.spaceName(s), checked = tab.groupId == s) { moveMenu = false; b.moveToGroup(tab, s); ui.pageSheet = false }
                         }
                     }
@@ -319,7 +319,7 @@ fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
                 MenuRow("Add Bookmark to…", Icons.AutoMirrored.Outlined.MenuBook, height = 42.dp) { ui.moreMenu = false; ui.addBookmark = BookmarkDraft(tab.title, tab.url!!) }
                 MoreMenuGap(21.dp)
             }
-            MenuRow("New Tab", Icons.Filled.Add, height = 42.dp) { ui.moreMenu = false; b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, null) }
+            MenuRow("New Tab", Icons.Filled.Add, height = 42.dp) { ui.moreMenu = false; b.newTab(if (b.space == SPACE_PRIVATE) b.home else b.space, null) }
             MenuRow("New Private Tab", Icons.Outlined.FrontHand, height = 42.dp) { ui.moreMenu = false; b.newTab(SPACE_PRIVATE, null) }
             // safariSettingsRow — gear row that opens Settings.kt (Android-only entry; user choice 2026-12-09, iOS has it in the Settings app)
             MenuRow("Safari Settings", Icons.Outlined.Settings, height = 42.dp) { ui.moreMenu = false; ui.settings = true }
@@ -400,8 +400,8 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                         b.newTab(b.createGroup(name).id, spec.url)
                     }
                 }
-                (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
-                    MenuRow(b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
+                (listOf(b.home) + b.groups.map { it.id }).forEach { s ->
+                    MenuRow(b.spaceName(s), if (s == b.home) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
                         val t = b.newTab(s, spec.url); ui.library = false; done()
                         Diag.log("linkMenu openInGroup space='${b.spaceName(s)}' url=${hostOf(spec.url)} tab=${t.id} current=${b.currentTab?.id == t.id}")
                     }

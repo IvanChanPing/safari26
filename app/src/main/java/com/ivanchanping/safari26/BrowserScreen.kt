@@ -152,6 +152,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // (1174 draws, 6.9 s of 38 s, up to 35 ms each) — the scroll jank.
     val pageView = remember { InsetGeckoView(ctx).apply { if (android.os.Build.VERSION.SDK_INT < 34) setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } }
     // pageHost — parent that owns the Top layout's top gap (TopGapHost.kt); topGapPx = how much of it shows right now
+    LaunchedEffect(b.androidAutofill) { pageView.setAutofillEnabled(b.androidAutofill); Diag.log("androidAutofill ${b.androidAutofill}") }
     var topGapPx by remember { mutableIntStateOf(0) }
     val pageHost = remember { TopGapHost(ctx, pageView).apply { onGap = { topGapPx = it } } }
     val fade = remember { Animatable(1f) }

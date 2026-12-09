@@ -101,7 +101,8 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "favfolder" -> "Start Page Favorites"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
                 "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
                 "dlexpire" -> "Remove Download List Items"
-                else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
+                else -> if (page == "newprofile") "New Profile" else if (page.startsWith("profile:")) (b.profiles.firstOrNull { "profile:${it.id}" == page }?.name ?: "Profile")
+                    else WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
                 Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
         }
@@ -150,7 +151,9 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     // iOS options (MacRumors "customize when Safari download list clears"); default After one day (dump safrc-1004)
                     "dlexpire" -> ChoicePage(prefs, "set:dlExpire", listOf("After one day", "Upon successful download", "Manually"), "After one day")
                     in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"), editing)
-                    else -> MainPage(b, ui, prefs) { page = it }
+                    "newprofile" -> ProfileEditPage(b, ui, null) { page = "main" }
+                    else -> if (p.startsWith("profile:")) ProfileEditPage(b, ui, b.profiles.firstOrNull { "profile:${it.id}" == p }) { page = "main" }
+                        else MainPage(b, ui, prefs) { page = it }
                 }
             }
         }
@@ -217,8 +220,12 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("Open Links", value = prefs.getString("set:openLinks", "In New Tab")) { open("openlinks") }
         SRow("Close Tabs", value = prefs.getString("set:closeTabs", "Manually"), divider = false) { open("closetabs") }
     }
-    Group("Profiles", footer = "Profiles allow you to keep your browsing separated. You may want to set up a profile for work or school. Your history, cookies, and website data will be distinct per profile.\n\nWhen you start using profiles, a default Personal profile will automatically be created based on your current settings. You can create additional profiles, add a name and an icon to each, and also set custom Favorites to personalize the experience.") {
-        SRow("New Profile", chevron = false, color = Ios.Blue, divider = false)
+    // profilesGroup — iOS 1466: one row per profile (Personal first) then blue "New Profile"; before any profile exists only
+    // "New Profile" and the longer explanation (iOS settings dump)
+    Group("Profiles", footer = if (b.profiles.isEmpty()) "Profiles allow you to keep your browsing separated. You may want to set up a profile for work or school. Your history, cookies, and website data will be distinct per profile.\n\nWhen you start using profiles, a default Personal profile will automatically be created based on your current settings. You can create additional profiles, add a name and an icon to each, and also set custom Favorites to personalize the experience."
+        else "Profiles allow you to keep your browsing separated. You may want to set up a profile for work or school. Your history, cookies, and website data will be separated per profile.") {
+        b.profiles.forEach { p -> SRow(p.name) { open("profile:${p.id}") } }
+        SRow("New Profile", chevron = false, color = Ios.Blue, divider = false) { open("newprofile") }
     }
     Group("Privacy & Security", link = "About Safari & Privacy…", onLink = { open("about") }) {
         Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
@@ -377,7 +384,7 @@ private fun AboutPrivacyPage() {
 @Composable
 private fun WebsiteDataPage(b: Browser, ui: Ui, editing: Boolean) {
     val removed = remember { mutableStateListOf<String>() }
-    val sites = b.history.mapNotNull { runCatching { android.net.Uri.parse(it.url).host }.getOrNull()?.removePrefix("www.") }
+    val sites = b.history.filter { it.profile == b.profile }.mapNotNull { runCatching { android.net.Uri.parse(it.url).host }.getOrNull()?.removePrefix("www.") }
         .filter { it.isNotBlank() }.distinct().filter { it !in removed }
     Text("Website Data", style = TextStyle(fontSize = 15.sp, color = Ios.Secondary), modifier = Modifier.padding(start = 36.dp, top = 18.dp, bottom = 8.dp))
     if (sites.isNotEmpty()) Group {
@@ -536,6 +543,10 @@ private fun AutoFillPage(b: Browser, prefs: SharedPreferences, open: (String) ->
     Group(footer = "Cards you choose to save when you pay on a website are kept encrypted on this phone.") {
         Flag(prefs, "Credit Cards", "autofillCards", true)
         SRow("Saved Credit Cards", divider = false) { open("cards") }
+    }
+    // phoneAutofill — Android autofill service (Chrome "Autofill using another service"); pick the service in Android Settings
+    Group(footer = "Let your phone’s AutoFill service, such as Google or another password manager, fill passwords and forms on websites. Choose the service in Android Settings > Passwords & accounts.") {
+        Flag(prefs, "Use Phone AutoFill Service", "androidAutofill", true, divider = false) { b.androidAutofill = it }
     }
 }
 

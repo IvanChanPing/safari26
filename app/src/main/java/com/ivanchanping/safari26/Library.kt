@@ -163,7 +163,7 @@ fun LibrarySheet(b: Browser, ui: Ui) {
                         Text("Clear", color = Ios.Blue, fontSize = 17.sp, modifier = Modifier.padding(end = 24.dp, top = 14.dp).clickable { ui.clearHistory = true })
                     }
                     WhiteGroup {
-                        b.history.take(200).forEach { v ->
+                        b.history.filter { it.profile == b.profile }.take(200).forEach { v ->
                             MenuRow(v.title.ifBlank { hostOf(v.url) }, subtitle = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(v.time)),
                                 trailing = { LetterIcon(v.url, 22.dp, 5.dp) }) { open(b, ui, v.url) }
                         }
@@ -213,10 +213,10 @@ private fun BookmarkRow(b: Browser, ui: Ui, bm: Bookmark, reading: Boolean = fal
         GlassPullDown(menu, { menu = false; groups = false }, offsetY = 50.dp, width = 250.dp) {
             PullRow("Copy", icon = Icons.Outlined.ContentCopy) { b.copy(bm.url); menu = false }
             PullRow("Open in New Tab", icon = Icons.Outlined.AddBox) {
-                b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, bm.url); menu = false; ui.library = false
+                b.newTab(if (b.space == SPACE_PRIVATE) b.home else b.space, bm.url); menu = false; ui.library = false
             }
             PullRow("Open in Tab Group", icon = Icons.Outlined.FilterNone) { groups = !groups }
-            if (groups) (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+            if (groups) (listOf(b.home) + b.groups.map { it.id }).forEach { s ->
                 PullRow("    " + b.spaceName(s)) { b.newTab(s, bm.url); menu = false; ui.library = false }
             }
             if (!reading) PullRow("Edit", icon = Icons.Outlined.Edit) { menu = false; ui.addBookmark = BookmarkDraft(bm.title, bm.url, editing = bm) }

@@ -164,8 +164,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (used != 0f) { dragOff += androidx.compose.ui.geometry.Offset(0f, used); list.firstOrNull { it.id == id }?.let { dragHit(it) } }
         }
     }
-    val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
-    val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
+    val single = list.size == 1 && (b.space == b.home || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
+    val title = when (b.space) { b.home -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
     // singleGrow — iOS run 48252101113 t≈449.6: when the second-last tab closes, the last card moves to the big centred slot
     // and grows from its 2-column size (~0.68x) to full in ~0.45 s (tween; animateItem only moves it, it can't resize it).
     val grow = remember { Animatable(1f) }
@@ -225,7 +225,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                         } }
                     }
                 }
-                Spacer(Modifier.weight(1f))
+                // profilePill — top centre when profiles exist (iOS 1475/1477), not in Private
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (!searching && b.profiles.isNotEmpty() && b.space != SPACE_PRIVATE) ProfilePill(b) }
                 if (!searching) CircleButton(Icons.Filled.Search, "Search Tabs", size = 44.dp, onLongClick = { searching = true }) { searching = true }
             }
             if (title != null) Text(title, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
@@ -358,7 +359,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             Row(Modifier.weight(1f).height(48.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Ios.Glass).horizontalScroll(rememberScrollState()).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                (listOf(SPACE_PRIVATE, SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                (listOf(SPACE_PRIVATE, b.home) + b.groups.map { it.id }).forEach { s ->
                     val sel = s == b.space
                     Box(Modifier.fillMaxHeight().clip(CircleShape).background(if (sel) Color.White else Color.Transparent)
                         .clickable { enterSpace(b, ui, s, unlockPrivate) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
@@ -537,8 +538,8 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                     SubMenu(moveMenu, "move", top = with(LocalDensity.current) { moveRow.x.toDp() }, radius = 34.dp) { p ->
                         TabMenuRow("Move Tab", Icons.AutoMirrored.Outlined.ArrowForward, trailing = Icons.AutoMirrored.Filled.KeyboardArrowRight, trailingRot = 90f * p, boldFrac = p) { moveMenu = false }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
-                        (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
-                            TabMenuRow((if (t.groupId == s) "✓  " else "") + b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
+                        (listOf(b.home) + b.groups.map { it.id }).forEach { s ->
+                            TabMenuRow((if (t.groupId == s) "✓  " else "") + b.spaceName(s), if (s == b.home) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
                                 moveMenu = false; menu = false; t.groupId = s; b.save()
                             }
                         }
@@ -594,8 +595,8 @@ fun ManageGroupsSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 CircleButton(Icons.Filled.Check, "Done", size = 40.dp, fill = Ios.Blue, tint = Color.White, modifier = Modifier.align(Alignment.CenterEnd)) { ui.manageGroups = false }
             }
             Column(Modifier.padding(horizontal = 12.dp).clip(RoundedCornerShape(22.dp)).background(Color(0x0D000000))) {
-                GroupRow(b.spaceName(SPACE_DEFAULT), Icons.Outlined.PhoneAndroid, b.space == SPACE_DEFAULT, null) {
-                    if (!edit) { enterSpace(b, ui, SPACE_DEFAULT, unlockPrivate); ui.manageGroups = false }
+                GroupRow(b.spaceName(b.home), Icons.Outlined.PhoneAndroid, b.space == b.home, null) {
+                    if (!edit) { enterSpace(b, ui, b.home, unlockPrivate); ui.manageGroups = false }
                 }
                 b.groups.toList().forEach { g ->
                     GroupRow(g.name, Icons.Outlined.FilterNone, b.space == g.id, if (edit) g else null, b, ui) {

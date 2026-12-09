@@ -9,6 +9,9 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Profiles: keep Work, School or other browsing apart, each with its own tabs, history, cookies and website data; switch from the tab overview.
+- Your phone’s AutoFill service (Google or another password manager) can fill passwords and forms on websites (Settings > AutoFill).
+- Downloaded files keep the right file type, so a saved picture opens as a picture instead of an unnamed file.
 - Links to Google AMP copies of pages now open the real page, like Brave (on with Prevent Cross-Site Tracking).
 - First-run tip in the tab overview, as Safari shows it: "Quickly Access All Tabs" (swipe up from the address bar); close it with its x.
 - The README now lists every privacy feature in the app.

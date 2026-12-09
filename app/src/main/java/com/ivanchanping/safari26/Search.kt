@@ -149,7 +149,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                 // bookmarksHistorySection — Settings > Safari Suggestions: bookmarks then history whose title or address
                 // contains the typed text (globe-style rows: title + grey address), tap opens the page
                 val hits = if (!b.prefs.getBoolean("set:safariSuggest", true) || qt.length < 2) emptyList() else
-                    (b.bookmarks.map { it.title to it.url } + b.history.map { it.title to it.url })
+                    (b.bookmarks.map { it.title to it.url } + b.history.filter { it.profile == b.profile }.map { it.title to it.url })
                         .filter { (t, u) -> t.contains(qt, true) || u.contains(qt, true) }.distinctBy { it.second }.take(4)
                 if (hits.isNotEmpty()) {
                     item { Text("Bookmarks and History", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 4.dp)) }

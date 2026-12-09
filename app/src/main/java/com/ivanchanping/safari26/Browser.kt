@@ -128,7 +128,13 @@ class Group(val id: String, name: String) { var name by mutableStateOf(name) }
 /** One back-history entry: [index] is its slot in Gecko's history list, passed to GeckoSession.gotoHistoryIndex. */
 data class HistEntry(val title: String, val url: String, val index: Int)
 data class Bookmark(val id: Long, val title: String, val url: String, val folder: String, val added: Long = System.currentTimeMillis())
-data class Visit(val title: String, val url: String, val time: Long)
+data class Visit(val title: String, val url: String, val time: Long, val profile: String = "")
+
+/** A Safari Profile (ProfileUi.kt): own tabs (space "p:<id>"), own cookies/storage (GeckoView contextId = id), own history.
+ *  id "" = Personal, created automatically with the first extra profile. icon / color index profileIcons / profileColors. */
+class Profile(val id: String, name: String, icon: Int, color: Int) {
+    var name by mutableStateOf(name); var icon by mutableIntStateOf(icon); var color by mutableIntStateOf(color)
+}
 
 /** Known tracking query parameters (PrivacyTests.org "Tracking query parameter tests", the list Apple's Link Tracking
  *  Protection was taken from; read 2026-12-09). Stripped by Gecko per Browser.applyEngineSettings. */
@@ -171,6 +177,9 @@ class Browser(val ctx: Context) {
      *  (iOS: After one day [default] / Upon successful download / Manually). Removing an entry never deletes the file. */
     class DownloadRec(val name: String, val uri: String?, val mime: String, val time: Long)
     val downloads = mutableStateListOf<DownloadRec>()
+    /** Settings > AutoFill > "Use Phone AutoFill Service": lets Android's autofill service (Google, Bitwarden, 1Password…)
+     *  fill web forms through GeckoView.setAutofillEnabled (Chrome's "Autofill using another service"). Default on. */
+    var androidAutofill by mutableStateOf(prefs.getBoolean("set:androidAutofill", true))
     /** Settings > Open Links (iOS safrc-1009): "In Background" = link "Open in New Tab" keeps the current tab showing. */
     val openLinksInBackground get() = prefs.getString("set:openLinks", "In New Tab") == "In Background"
     private val main = Handler(Looper.getMainLooper())
@@ -258,6 +267,40 @@ class Browser(val ctx: Context) {
     val tabs = mutableStateListOf<Tab>()
     val groups = mutableStateListOf<Group>()
     var space by mutableStateOf(SPACE_DEFAULT)
+    /** Profiles (empty = profiles not used) and the current one ("" = Personal). */
+    val profiles = mutableStateListOf<Profile>().apply {
+        runCatching { JSONArray(prefs.getString("profiles", "[]")).let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let {
+            add(Profile(it.getString("id"), it.getString("n"), it.optInt("i", 1), it.optInt("c", 0))) } } }
+    }
+    var profile by mutableStateOf(prefs.getString("profile", "")?.takeIf { id -> profiles.any { it.id == id } } ?: "")
+    /** The current profile's main tab list ("" for Personal, "p:<id>" otherwise). */
+    val home: String get() = if (profile.isEmpty()) SPACE_DEFAULT else "p:$profile"
+    fun profileOfSpace(s: String) = if (s.startsWith("p:")) s.removePrefix("p:") else ""
+    fun saveProfiles() {
+        prefs.edit().putString("profiles", JSONArray().apply { profiles.forEach { put(JSONObject().put("id", it.id).put("n", it.name).put("i", it.icon).put("c", it.color)) } }.toString())
+            .putString("profile", profile).apply()
+    }
+    fun addProfile(name: String, icon: Int, color: Int): Profile {
+        if (profiles.isEmpty()) profiles.add(Profile("", "Personal", 0, 0))
+        val p = Profile(System.currentTimeMillis().toString(36), name, icon, color)
+        profiles.add(p); saveProfiles(); Diag.log("profile add ${p.id}"); return p
+    }
+    fun switchProfile(id: String) {
+        profile = id; space = home
+        if (tabsIn(home).isEmpty()) newTab(home, null)
+        saveProfiles(); onCurrentChanged?.invoke(); Diag.log("profile switch '$id'")
+    }
+    fun deleteProfile(p: Profile) {
+        if (p.id.isEmpty()) return
+        tabs.filter { it.groupId == "p:${p.id}" }.forEach { it.session?.close() }
+        tabs.removeAll { it.groupId == "p:${p.id}" }
+        history.removeAll { it.profile == p.id }
+        runtime.storageController.clearDataForSessionContext(p.id)
+        profiles.remove(p)
+        if (profiles.size == 1) profiles.clear()   // only Personal left = profiles off again
+        if (profile == p.id) switchProfile("") else saveProfiles()
+        save(); Diag.log("profile delete ${p.id}")
+    }
     private val currentId = mutableStateMapOf<String, Long>()
     val bookmarks = mutableStateListOf<Bookmark>()
     val folders = mutableStateListOf<String>()
@@ -321,7 +364,7 @@ class Browser(val ctx: Context) {
             override fun onOrientationLock(aOrientation: Int): GeckoResult<AllowOrDeny> { activity.requestedOrientation = aOrientation; return GeckoResult.allow() }
             override fun onOrientationUnlock() { activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         }
-        if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null)
+        if (tabsIn(home).isEmpty()) newTab(home, null)
     }
 
     // ---------------------------------------------------------------- tabs
@@ -329,7 +372,7 @@ class Browser(val ctx: Context) {
     val currentTab: Tab? get() = tabs.firstOrNull { it.id == currentId[space] } ?: tabsIn(space).lastOrNull()
     fun spaceName(s: String): String = when (s) {
         SPACE_PRIVATE -> "Private"
-        SPACE_DEFAULT -> tabsIn(SPACE_DEFAULT).size.let { if (it == 1) "1 Tab" else "$it Tabs" }
+        home -> tabsIn(home).size.let { if (it == 1) "1 Tab" else "$it Tabs" }
         else -> groups.firstOrNull { it.id == s }?.name ?: ""
     }
     fun groupName(s: String): String? = groups.firstOrNull { it.id == s }?.name
@@ -394,7 +437,7 @@ class Browser(val ctx: Context) {
     fun deleteGroup(id: String) {
         tabsIn(id).forEach { it.session?.close() }
         tabs.removeAll { it.groupId == id }; groups.removeAll { it.id == id }
-        if (space == id) { space = SPACE_DEFAULT; if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null) }
+        if (space == id) { space = home; if (tabsIn(home).isEmpty()) newTab(home, null) }
         save()
     }
 
@@ -444,6 +487,8 @@ class Browser(val ctx: Context) {
     fun ensureSession(t: Tab, open: Boolean = true): GeckoSession {
         t.session?.let { return it }
         val settings = GeckoSessionSettings.Builder()
+            // Profiles: each non-Personal profile has its own cookie jar / storage / cache (GeckoView session context)
+            .apply { profileOfSpace(t.groupId).takeIf { it.isNotEmpty() }?.let { contextId(it) } }
             .usePrivateMode(t.private)
             .userAgentMode(if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(if (t.desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
@@ -552,7 +597,7 @@ class Browser(val ctx: Context) {
                 if (t.private || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("moz-extension:") || url.startsWith("resource:")) return GeckoResult.fromValue(false)
                 main.post {
                     history.removeAll { it.url == url }
-                    history.add(0, Visit(t.title.ifBlank { hostOf(url) }, url, System.currentTimeMillis()))
+                    history.add(0, Visit(t.title.ifBlank { hostOf(url) }, url, System.currentTimeMillis(), profileOfSpace(t.groupId)))
                     while (history.size > 300) history.removeAt(history.lastIndex)
                     save()
                 }
@@ -784,16 +829,18 @@ class Browser(val ctx: Context) {
     }
 
     // ---------------------------------------------------------------- downloads
-    private fun fileName(url: String, headers: Map<String, String>?): String {
+    private fun fileName(url: String, headers: Map<String, String>?, mime: String): String {
         val cd = headers?.entries?.firstOrNull { it.key.equals("content-disposition", true) }?.value
         Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?").find(cd ?: "")?.groupValues?.get(1)?.let { return Uri.decode(it) }
-        return Uri.parse(url).lastPathSegment?.takeIf { it.isNotBlank() } ?: "download"
+        // No header name: Android's URLUtil.guessFileName adds the extension from the MIME type (a Google image
+        // thumbnail ".../images?q=..." was saved as "images" with no extension; now "images.jpg")
+        return android.webkit.URLUtil.guessFileName(url, null, mime)
     }
 
     private fun saveDownload(r: WebResponse) {
         val body = r.body ?: return
-        val name = fileName(r.uri, r.headers)
-        val mime = r.headers?.entries?.firstOrNull { it.key.equals("content-type", true) }?.value?.substringBefore(';') ?: "application/octet-stream"
+        val mime = r.headers?.entries?.firstOrNull { it.key.equals("content-type", true) }?.value?.substringBefore(';')?.trim() ?: "application/octet-stream"
+        val name = fileName(r.uri, r.headers, mime)
         if (r.statusCode >= 400) { body.close(); onToast?.invoke("Download failed (${r.statusCode})"); return }
         // A Firefox add-on file (e.g. "Add to Firefox" on addons.mozilla.org) is installed, not saved
         if (name.endsWith(".xpi", true) || mime == "application/x-xpinstall") { body.close(); installExtension(r.uri); return }
@@ -866,11 +913,11 @@ class Browser(val ctx: Context) {
         })
         o.put("groups", JSONArray().apply { groups.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } })
         o.put("current", JSONObject().apply { currentId.forEach { (k, v) -> tabs.indexOfFirst { it.id == v }.takeIf { it >= 0 }?.let { put(k, it) } } })
-        o.put("space", if (space == SPACE_PRIVATE) SPACE_DEFAULT else space)
+        o.put("space", if (space == SPACE_PRIVATE) home else space)
         fun list(l: List<Bookmark>) = JSONArray().apply { l.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("f", it.folder).put("a", it.added)) } }
         o.put("bookmarks", list(bookmarks)); o.put("reading", list(readingList)); o.put("closed", list(recentlyClosed))
         o.put("folders", JSONArray(folders.toList()))
-        o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time)) } })
+        o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time).put("p", it.profile)) } })
         o.put("downloads", JSONArray().apply { downloads.forEach { put(JSONObject().put("n", it.name).put("u", it.uri ?: "").put("m", it.mime).put("t", it.time)) } })
         // Tab session states go to their own file, written atomically off the main thread (Firefox SessionStorage uses
         // AtomicFile too). Same order as the saved "tabs" list; private tabs are never written.
@@ -902,7 +949,7 @@ class Browser(val ctx: Context) {
                 for (i in 0 until a.length()) a.getJSONObject(i).let { j ->
                     val t = Tab(j.optLong("id", System.nanoTime() + i), j.optString("group"), false, j.optString("url").ifBlank { null })
                     t.title = j.optString("title"); t.pinned = j.optBoolean("pinned"); t.lastUsed = j.optLong("used", t.lastUsed)
-                    if (t.groupId != SPACE_DEFAULT && groups.none { it.id == t.groupId }) t.groupId = SPACE_DEFAULT
+                    if (t.groupId != SPACE_DEFAULT && !(t.groupId.startsWith("p:") && profiles.any { "p:" + it.id == t.groupId }) && groups.none { it.id == t.groupId }) t.groupId = SPACE_DEFAULT
                     tabs.add(t); ids.add(t.id)
                 }
             }
@@ -912,7 +959,7 @@ class Browser(val ctx: Context) {
                     tabs.firstOrNull { it.id == id }?.state = GeckoSession.SessionState.fromString(s) } }
             } catch (_: java.io.FileNotFoundException) {} catch (e: Exception) { Diag.log("tab state read failed: $e") }
             o.optJSONObject("current")?.let { c -> c.keys().forEach { k -> ids.getOrNull(c.getInt(k))?.let { currentId[k] = it } } }
-            space = o.optString("space", SPACE_DEFAULT).takeIf { s -> s == SPACE_DEFAULT || groups.any { it.id == s } } ?: SPACE_DEFAULT
+            space = o.optString("space", home).takeIf { s -> s == home || groups.any { it.id == s } } ?: home
             fun read(key: String, into: MutableList<Bookmark>) = o.optJSONArray(key)?.let { a ->
                 for (i in 0 until a.length()) a.getJSONObject(i).let { into.add(Bookmark(System.nanoTime() + i, it.optString("t"), it.optString("u"), it.optString("f"), it.optLong("a"))) }
             }
@@ -931,7 +978,7 @@ class Browser(val ctx: Context) {
             }
             loadThumbs()
             o.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) folders.add(a.getString(i)) }
-            o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"))) } }
+            o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"), it.optString("p"))) } }
             val dayAgo = System.currentTimeMillis() - 86_400_000L
             val keepDay = prefs.getString("set:dlExpire", "After one day") == "After one day"
             o.optJSONArray("downloads")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let {
