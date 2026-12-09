@@ -41,9 +41,12 @@ jobs:
           path: |
             safari26-debug.apk
             safari26-x86_64-debug.apk
-      - name: Publish to the "latest" release
+      - name: Publish a new release for this build (never replaces older ones)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest -y --cleanup-tag || true
-          gh release create latest safari26-debug.apk safari26-x86_64-debug.apk --title "Safari26 latest build" --notes "Debug build of ${GITHUB_SHA::7}. See CHANGELOG.md." --latest
+          # release notes = the newest version section of CHANGELOG.md (from the first "## " heading up to the next one)
+          awk '/^## /{n++} n==1' CHANGELOG.md > notes.md
+          printf '\nDebug build %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER" >> notes.md
+          gh release create "build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" safari26-debug.apk safari26-x86_64-debug.apk \
+            --title "Safari26 build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" --notes-file notes.md --latest
