@@ -10,6 +10,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -50,33 +53,57 @@ fun LibrarySheet(b: Browser, ui: Ui) {
     var seg by remember { mutableIntStateOf(0) }
     var folder by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
-    var sortByTitle by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableIntStateOf(0) }   // 0 None, 1 Date Added, 2 Name, 3 Address (iOS Sort By submenu, capture 0674)
+    var sortOpen by remember { mutableStateOf(false) }
+    // selectMode — iOS "Select Bookmarks" (capture 0677-0678): circles on bookmark rows, top-left round button = New Folder
+    // (nothing picked) or red trash (something picked), top-right blue ✓ ends it; folder rows lose count + chevron.
+    var selecting by remember { mutableStateOf(false) }
+    val selected = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
     Scrim(Color(0x33000000)) { ui.library = false }
     Column(Modifier.sheet().fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (folder != null) CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp) { folder = null }
+            if (selecting) CircleButton(if (selected.isEmpty()) Icons.Outlined.CreateNewFolder else Icons.Outlined.Delete,
+                if (selected.isEmpty()) "New Folder" else "Delete", size = 44.dp, tint = if (selected.isEmpty()) Color.Black else Ios.Red) {
+                if (selected.isEmpty()) ui.alert = AlertSpec("New Folder", null) { b.addFolder(it) }
+                else { b.bookmarks.filter { it.id in selected }.forEach { b.deleteBookmark(it) }; selected.clear() }
+            }
+            else if (folder != null) CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp) { folder = null }
             Text(folder ?: "", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-            Box {
-                CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp) { menu = true }
+            if (selecting) CircleButton(Icons.Filled.Check, "Done", size = 44.dp, fill = Ios.Blue, tint = Color.White) { selecting = false; selected.clear() }
+            else Box {
+                CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp) { menu = true; sortOpen = false }
                 // libraryMoreMenu — iOS capture (run 48164766585 clip 4055 / NOTES 0307-0314): white glass menu dropping from the
                 // •••, three groups split by hairlines: [Sort By (grey current value under it) >, ✓ Show Folders on Top],
                 // [Large, ✓ Compact], [New Folder]. Left column holds the check, then an icon, then the title.
                 // iOS also has "Select Bookmarks" and a Sort By submenu; neither was opened in a capture yet, so they are not built.
                 if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { menu = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
-                    GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)), radius = 26.dp) {
-                        LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = if (sortByTitle) "Title" else "None", chevron = true) { sortByTitle = !sortByTitle }
-                        LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
-                        MenuDivider()
-                        LibMenuRow("Large", Icons.Outlined.ViewAgenda, checked = !b.compactRows) { b.compactRows = false; b.save() }
-                        LibMenuRow("Compact", Icons.AutoMirrored.Outlined.List, checked = b.compactRows) { b.compactRows = true; b.save() }
-                        MenuDivider()
-                        LibMenuRow("New Folder", Icons.Outlined.CreateNewFolder) { menu = false; ui.alert = AlertSpec("New Folder", null) { b.addFolder(it) } }
-                        Spacer(Modifier.height(6.dp))
+                    val sortNames = listOf("None", "Date Added", "Name", "Address")
+                    Box {
+                        GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f))
+                            .graphicsLayer { alpha = if (sortOpen) 0.45f else 1f }, radius = 26.dp) {
+                            LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevron = true) { sortOpen = true }
+                            LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
+                            MenuDivider()
+                            LibMenuRow("Large", Icons.Outlined.ViewAgenda, checked = !b.compactRows) { b.compactRows = false; b.save() }
+                            LibMenuRow("Compact", Icons.AutoMirrored.Outlined.List, checked = b.compactRows) { b.compactRows = true; b.save() }
+                            MenuDivider()
+                            LibMenuRow("New Folder", Icons.Outlined.CreateNewFolder) { menu = false; ui.alert = AlertSpec("New Folder", null) { b.addFolder(it) } }
+                            LibMenuRow("Select Bookmarks", Icons.Outlined.CheckCircle) { menu = false; selecting = true; selected.clear() }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        // sortSubmenu — second glass panel stacked over the first (capture 0674): header ⇅ Sort By / current +
+                        // chevron-down (tap folds it back), hairline, ✓ None / Date Added / Name / Address.
+                        if (sortOpen) GlassPanel(Modifier.width(250.dp).padding(top = 10.dp).alertPop(), radius = 26.dp) {
+                            LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = sortNames[sortMode], chevronDown = true) { sortOpen = false }
+                            MenuDivider()
+                            sortNames.forEachIndexed { i, n -> LibMenuRow(n, null, checked = sortMode == i) { sortMode = i; sortOpen = false; menu = false } }
+                            Spacer(Modifier.height(6.dp))
+                        }
                     }
                 }
             }
-            CircleButton(Icons.Filled.Close, "Close", size = 44.dp) { ui.library = false }
+            if (!selecting) CircleButton(Icons.Filled.Close, "Close", size = 44.dp) { ui.library = false }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
             if (folder == null) {
@@ -104,25 +131,25 @@ fun LibrarySheet(b: Browser, ui: Ui) {
             }
             when {
                 folder != null -> {
-                    val items = b.bookmarks.filter { it.folder == folder }.let { if (sortByTitle) it.sortedBy { x -> x.title.lowercase() } else it }
+                    val items = b.bookmarks.filter { it.folder == folder }.let { sortBookmarks(it, sortMode) }
                     SectionHeader("Bookmarks")
-                    WhiteGroup { if (items.isEmpty()) MenuRow("No Bookmarks", enabled = false) {} ; items.forEach { BookmarkRow(b, ui, it) } }
+                    WhiteGroup { if (items.isEmpty()) MenuRow("No Bookmarks", enabled = false) {} ; items.forEach { bm -> BookmarkRow(b, ui, bm, sel = if (selecting) bm.id in selected else null) { if (bm.id in selected) selected.remove(bm.id) else selected.add(bm.id) } } }
                 }
                 seg == 0 -> {
-                    val loose = b.bookmarks.filter { it.folder.isBlank() }.let { if (sortByTitle) it.sortedBy { x -> x.title.lowercase() } else it }
+                    val loose = b.bookmarks.filter { it.folder.isBlank() }.let { sortBookmarks(it, sortMode) }
                     val folders: @Composable () -> Unit = {
                         SectionHeader("Folders")
                         WhiteGroup {
                             (listOf(FOLDER_FAVORITES) + b.folders).forEachIndexed { i, f ->
                                 if (i > 0) MenuDivider()
                                 MenuRow(f, if (f == FOLDER_FAVORITES) Icons.Filled.Star else Icons.Outlined.Folder, color = if (f == FOLDER_FAVORITES) Ios.Blue else Color.Black, trailing = {
-                                    Text("${b.bookmarks.count { it.folder == f }}", color = Ios.Secondary); Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
-                                }) { folder = f }
+                                    if (!selecting) { Text("${b.bookmarks.count { it.folder == f }}", color = Ios.Secondary); Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary) }
+                                }) { if (!selecting) folder = f }
                             }
                         }
                     }
                     if (b.foldersOnTop) folders()
-                    if (loose.isNotEmpty()) { SectionHeader("Bookmarks"); WhiteGroup { loose.forEach { BookmarkRow(b, ui, it) } } }
+                    if (loose.isNotEmpty()) { SectionHeader("Bookmarks"); WhiteGroup { loose.forEach { bm -> BookmarkRow(b, ui, bm, sel = if (selecting) bm.id in selected else null) { if (bm.id in selected) selected.remove(bm.id) else selected.add(bm.id) } } } }
                     if (!b.foldersOnTop) folders()
                 }
                 seg == 1 -> {
@@ -154,13 +181,21 @@ private fun open(b: Browser, ui: Ui, url: String) {
 
 /** bookmarkRow — favicon + title; tap opens, long-press opens Copy / Open in New Tab / Open in Tab Group / Edit / Delete. */
 @Composable
-private fun BookmarkRow(b: Browser, ui: Ui, bm: Bookmark, reading: Boolean = false) {
+private fun BookmarkRow(b: Browser, ui: Ui, bm: Bookmark, reading: Boolean = false, sel: Boolean? = null, onToggle: () -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
     var groups by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth().heightIn(min = if (b.compactRows) 50.dp else 64.dp)
-            .combinedClickable(onClick = { open(b, ui, bm.url) }, onLongClick = { menu = true }).padding(horizontal = 16.dp),
+            .background(if (sel == true) Color(0x1F000000) else Color.Transparent)
+            .combinedClickable(onClick = { if (sel != null) onToggle() else open(b, ui, bm.url) }, onLongClick = if (sel != null) null else ({ menu = true })).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            if (sel != null) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(if (sel) Ios.Blue else Color.Transparent)
+                    .then(if (sel) Modifier else Modifier.border(1.5.dp, Ios.Disabled, CircleShape)), contentAlignment = Alignment.Center) {
+                    if (sel) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = Color.White)
+                }
+                Spacer(Modifier.width(14.dp))
+            }
             LetterIcon(bm.url, if (b.compactRows) 28.dp else 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -234,16 +269,25 @@ fun AddBookmarkSheet(b: Browser, ui: Ui, draft: BookmarkDraft) {
 
 /** libMenuRow — one row of the Bookmarks ••• glass menu: check column, icon, title (+ grey sub line), optional chevron. */
 @Composable
-private fun LibMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, checked: Boolean = false, sub: String? = null,
-                       chevron: Boolean = false, onClick: () -> Unit) {
+private fun LibMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, checked: Boolean = false, sub: String? = null,
+                       chevron: Boolean = false, chevronDown: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(onClick = onClick).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Filled.Check, null, Modifier.size(14.dp)) }
         Spacer(Modifier.width(6.dp))
-        Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
+        if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(title, style = TextStyle(fontSize = 16.sp))
             if (sub != null) Text(sub, style = TextStyle(fontSize = 12.sp, color = Ios.Secondary))
         }
         if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Ios.Secondary)
+        if (chevronDown) Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
     }
+}
+
+/** sortBookmarks — iOS Sort By choices: None (as saved), Date Added (newest first), Name, Address. */
+private fun sortBookmarks(list: List<Bookmark>, mode: Int): List<Bookmark> = when (mode) {
+    1 -> list.sortedByDescending { it.added }
+    2 -> list.sortedBy { it.title.lowercase() }
+    3 -> list.sortedBy { it.url.substringAfter("://").removePrefix("www.").lowercase() }
+    else -> list
 }
