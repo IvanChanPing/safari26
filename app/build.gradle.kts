@@ -138,5 +138,7 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.geckoview)
+    // Hide IP Address > Through Tor: Tor inside the app (Guardian Project, Maven Central) — TorProxy.kt
+    implementation("info.guardianproject:tor-android:0.4.9.18.1")
     // Reader view = Firefox's own readerview web extension (app/src/main/assets/extensions/readerview, MPL 2.0).
 }

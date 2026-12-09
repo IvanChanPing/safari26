@@ -527,7 +527,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                 androidx.compose.animation.SharedTransitionLayout { Box {
                     GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).alertPop(), contentAlpha = { moveDim }, radius = 34.dp) {
                         Spacer(Modifier.height(10.dp))
-                        if (t.url != null) TabMenuRow("Copy Link", Icons.Outlined.Link) { menu = false; b.copy(t.url!!); ui.toast = "Link copied" }
+                        if (t.url != null) TabMenuRow("Copy Link", Icons.Outlined.Link) { menu = false; b.copy(t.pageUrl!!); ui.toast = "Link copied" }
                         TabMenuRow(if (t.pinned) "Unpin Tab" else "Pin Tab", Icons.Outlined.PushPin) { menu = false; t.pinned = !t.pinned; b.save() }
                         TabMenuRow("Duplicate Tab", Icons.Outlined.LibraryAdd) { menu = false; b.newTab(t.groupId, t.url); ui.overview = false }
                         TabMenuRow("Select Tabs", Icons.Outlined.CheckCircle) { menu = false; onSelectTabs() }

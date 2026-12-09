@@ -17,8 +17,8 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Asks every website not to sell or share your data (Global Privacy Control, as Brave does).
 - Skips AMP copies: links to Google AMP pages open the publisher's own page instead (Brave's "de-AMP"); can be turned off.
 - Hide IP Address > From Trackers turns on the strongest tracker blocking (websites you visit directly still see your
-  IP address). Hide IP Address > Through Tor (Orbot) sends all browsing through Tor via the free Orbot app (SOCKS
-  127.0.0.1:9050, DNS through Tor too), so no website sees your IP address. Applies after reopening the app.
+  IP address). Hide IP Address > Through Tor sends all browsing through Tor, which is built into the app (Guardian
+  Project tor-android; DNS through Tor too), so no website sees your IP address. Applies after reopening the app.
 
 **Fingerprinting protection**
 - Always on: hides some details about your device from websites, and the known fingerprinting scripts are blocked

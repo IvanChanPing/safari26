@@ -255,7 +255,7 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
         Btn(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", tab?.canBack == true, 22,
             onLong = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
         Btn(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", tab?.canForward == true, 22) { tab?.session?.goForward() }
-        Btn(Icons.Outlined.IosShare, "Share", onPage) { b.share(ctx, tab!!.title, tab.url!!) }
+        Btn(Icons.Outlined.IosShare, "Share", onPage) { b.share(ctx, tab!!.title, tab.pageUrl!!) }
         Btn(Icons.AutoMirrored.Outlined.MenuBook, "Show Bookmarks", true) { ui.library = true }
         // Tabs: tap = tab overview; LONG-PRESS = the ••• menu (New Tab, New Private Tab, Safari Settings…), since the
         // Bottom/Top layouts have no ••• button (user 2026-12-09: "in this mode there is no way to get to settings")
@@ -289,8 +289,11 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
             .background(fill.copy(alpha = fill.alpha * (1f - m)))
             .padding(start = lerp(16.dp, 0.dp, m), end = lerp(17.dp, 0.dp, m), top = lerp(15.dp, 0.dp, m), bottom = lerp(10.dp, 0.dp, m)),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            // addressCapsule — grey capsule (panel) that narrows into the glass mini domain pill
+            // addressCapsule — grey capsule (panel) that narrows into the glass mini domain pill; grows ~8 % while the
+            // long-press menu is open (iOS 1491→1493, Bottom layout: no rise)
+            val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
             Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
+                .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
                 .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
@@ -345,7 +348,10 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
     val fill = androidx.compose.ui.graphics.lerp(if (private) Color(0xFF3A3A3C) else Color(0xFFFCFCFC), if (private) Color(0xFF3A3A3C) else Ios.Glass, m)
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
         val fullW = maxWidth
+        // Top layout: same ~8 % grow while the long-press menu is open (assumed like Bottom; Top grow not measured)
+        val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
         Box(Modifier.align(Alignment.TopCenter).width(lerp(fullW, miniW.coerceAtMost(fullW), m)).height(lerp(44.dp, 30.dp, m))
+            .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
             .shadow(lerp(12.dp, 6.dp, m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).background(fill)
             .barGestures(tab?.id, px, swipe, null).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {

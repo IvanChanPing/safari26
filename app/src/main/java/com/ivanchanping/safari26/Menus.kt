@@ -314,7 +314,7 @@ fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
         GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.9f, 1f)), radius = 28.dp) {
             Spacer(Modifier.height(10.dp))
             if (tab?.url != null) {
-                MenuRow("Share", Icons.Outlined.IosShare, height = 42.dp) { ui.moreMenu = false; b.share(ctx, tab.title, tab.url!!) }
+                MenuRow("Share", Icons.Outlined.IosShare, height = 42.dp) { ui.moreMenu = false; b.share(ctx, tab.title, tab.pageUrl!!) }
                 MenuRow("Add to Favorites", Icons.Outlined.BookmarkBorder, height = 42.dp) { ui.moreMenu = false; b.addBookmark(tab.title, tab.url!!, FOLDER_FAVORITES); ui.toast = "Added to Favorites" }
                 MenuRow("Add Bookmark to…", Icons.AutoMirrored.Outlined.MenuBook, height = 42.dp) { ui.moreMenu = false; ui.addBookmark = BookmarkDraft(tab.title, tab.url!!) }
                 MoreMenuGap(21.dp)

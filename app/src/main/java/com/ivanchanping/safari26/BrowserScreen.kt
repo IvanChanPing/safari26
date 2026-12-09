@@ -476,9 +476,11 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                     fill = sideFill, elevation = 12.dp * glass, tint = ink, enabled = tab?.canBack == true && m < 0.5f,
                     onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
             }
-            // addressCapsule
+            // addressCapsule — lifts while the long-press menu is open (iOS 1481→1483: up ~23 pt, ~12 % bigger)
+            val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
             Box(
-                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH)
+                    .graphicsLayer { translationY = -23.dp.toPx() * lift; scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
                     .clip(CircleShape).background(sideFill)
                     .then(if (ui.search) Modifier else Modifier.barGestures(tab?.id, px, swipe, onOverview))   // no tab swipe while typing (Firefox: not with the keyboard up)
                     .combinedClickable(enabled = !ui.search, onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }
@@ -657,8 +659,8 @@ private fun BarLongPressMenu(b: Browser, ui: Ui, tab: Tab) {
         // barMenuPanel — white glass rounded rectangle centred on the bar side, grows out of the bar (pop from its edge)
         GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.5f, if (top) 0f else 1f)), radius = 34.dp) {
             Spacer(Modifier.height(6.dp))
-            MenuRow("Share", Icons.Outlined.IosShare, height = 42.dp) { close(); b.share(ctx, tab.title, tab.url ?: "") }
-            MenuRow("Copy", Icons.Filled.Link, height = 42.dp) { close(); b.copy(tab.url ?: ""); ui.toast = "Copied" }
+            MenuRow("Share", Icons.Outlined.IosShare, height = 42.dp) { close(); b.share(ctx, tab.title, tab.pageUrl ?: "") }
+            MenuRow("Copy", Icons.Filled.Link, height = 42.dp) { close(); b.copy(tab.pageUrl ?: ""); ui.toast = "Copied" }
             MenuRow("Voice Search", Icons.Filled.Mic, height = 42.dp) { close(); b.onVoiceSearch?.invoke() }
             HorizontalDivider(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), thickness = 0.5.dp, color = Ios.Separator)
             Box {

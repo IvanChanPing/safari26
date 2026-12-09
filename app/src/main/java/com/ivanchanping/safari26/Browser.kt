@@ -130,7 +130,9 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     /** Gecko's back/forward history + scroll/form state, from ProgressDelegate.onSessionStateChange (as Firefox's
      *  GeckoEngineSessionState). Saved to disk for normal tabs and handed to restoreState() when the tab comes back. */
     var state: GeckoSession.SessionState? = null
-    val host: String get() = hostOf(url)
+    /** The page's real address: for Firefox reader pages (moz-extension://…/readerview.html?url=…) the article URL. */
+    val pageUrl: String? get() = ReaderExt.articleUrl(url) ?: url
+    val host: String get() = hostOf(pageUrl)
 }
 
 class Group(val id: String, name: String) { var name by mutableStateOf(name) }
@@ -171,20 +173,19 @@ const val VM_ID = "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}"
 const val VM_URL = "https://addons.mozilla.org/firefox/downloads/latest/violentmonkey/latest.xpi"
 
 /** startupNetPrefs — prefs read once at engine start (YAML, so they need an app restart):
- *  - Hide IP Address "Through Tor (Orbot)": SOCKS5 127.0.0.1:9050 (Orbot's local Tor proxy) with remote DNS so address
+ *  - Hide IP Address "Through Tor": SOCKS5 127.0.0.1:9149 = the Tor built into this app (TorProxy.kt) with remote DNS so address
  *    lookups go through Tor too (Firefox/Tor Browser prefs network.proxy.type 1 + socks_remote_dns).
  *  - "Block Dangerous Sites" (Quad9): encrypted DNS through https://dns.quad9.net/dns-query, Quad9's malware/phishing-
  *    blocking resolver (no Google), TRR mode 2 = DoH first. */
 fun startupNetPrefs(ctx: Context): String {
     val p = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
     val sb = StringBuilder()
-    if (p.getString("set:hideIp", "Off") == HIDE_IP_TOR) sb.append("  network.proxy.type: 1\n  network.proxy.socks: \"127.0.0.1\"\n" +
-        "  network.proxy.socks_port: 9050\n  network.proxy.socks_version: 5\n  network.proxy.socks_remote_dns: true\n")
+    if (p.getString("set:hideIp", "Off")?.startsWith("Through Tor") == true) sb.append("  network.proxy.type: 1\n  network.proxy.socks: \"127.0.0.1\"\n" +
+        "  network.proxy.socks_port: ${TorProxy.SOCKS_PORT}\n  network.proxy.socks_version: 5\n  network.proxy.socks_remote_dns: true\n")
     if (p.getBoolean("set:quad9", false)) sb.append("  network.trr.mode: 2\n  network.trr.uri: \"https://dns.quad9.net/dns-query\"\n")
     return sb.toString()
 }
-const val HIDE_IP_TOR = "Through Tor (Orbot)"
-const val ORBOT_PKG = "org.torproject.android"
+const val HIDE_IP_TOR = "Through Tor"
 
 /** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings). */
 const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
@@ -388,6 +389,10 @@ class Browser(val ctx: Context) {
         load()
         runtime.setAutocompleteStorageDelegate(logins)   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
+        // Hide IP Address > Through Tor: start the built-in Tor (TorProxy.kt); Gecko already points at its SOCKS port
+        if (prefs.getString("set:hideIp", "Off")?.startsWith("Through Tor") == true) TorProxy.start(ctx) { s ->
+            main.post { onToast?.invoke(when (s) { "ON" -> "Connected to Tor"; "STARTING" -> "Connecting to Tor…"; else -> "Tor: $s" }) }
+        }
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
         runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
