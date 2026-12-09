@@ -1,8 +1,31 @@
 {
   "manifest_version": 2,
-  "browser_specific_settings": { "gecko": { "id": "fpnoise@safari26" } },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "fpnoise@safari26"
+    }
+  },
   "name": "Safari26 Web Audio noise",
-  "version": "2.0",
-  "background": { "scripts": ["background.js"] },
-  "permissions": ["geckoViewAddons", "nativeMessaging", "<all_urls>"]
+  "version": "2.1",
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "permissions": [
+    "geckoViewAddons",
+    "nativeMessaging",
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "geo.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

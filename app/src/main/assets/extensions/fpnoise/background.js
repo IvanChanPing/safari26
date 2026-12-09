@@ -69,3 +69,5 @@ function connect() {
   });
 }
 connect();
+// DBG/geo: geometry reports from geo.js go straight to the app log (item 65)
+browser.runtime.onMessage.addListener(m => { if (m && m.type === "geo") send(m); });

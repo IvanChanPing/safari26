@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Debug: the app now logs each page's size and layout so the ChatGPT layout problem can be traced. This logging will be removed once it is fixed.
 - Fingerprinting settings now come from one policy so Safari and Firefox noise never run on the same thing at once. The Noise Engine page shows whether the Safari preview is ready.
 - New User Scripts page laid out like AdGuard. Add scripts by web address or file and switch each one on or off. Tapping a .user.js link asks to add it. Violentmonkey is no longer needed.
 - New Noise Engine switch on the fingerprinting page. Pick Safari's noise or Firefox's noise to compare them.
