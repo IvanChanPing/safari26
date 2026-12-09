@@ -344,7 +344,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
     val scope = rememberCoroutineScope()
     val ease = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
     val lifted = menu || moveMenu
-    // closeCard — closing the LAST tab of a named group leaves the overview onto the group's new Start Page (iOS seq 962-963)
+    // closeCard — close this card; closing the LAST tab of a named group deletes the group (Browser.closeTab), overview stays
     val closeCard: () -> Unit = { if (b.closeTab(t)) ui?.overview = false }
     LaunchedEffect(lifted) { onLift(lifted) }
     DisposableEffect(Unit) { onDispose { onLift(false) } }   // card closed from its own menu -> un-dim the rest

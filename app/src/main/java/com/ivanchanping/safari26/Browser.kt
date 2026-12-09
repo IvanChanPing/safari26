@@ -210,8 +210,8 @@ class Browser(val ctx: Context) {
         onCurrentChanged?.invoke()
     }
 
-    /** Returns true when the closed tab was the last one in a named Tab Group and a fresh Start Page took its place
-     *  (iOS 26.5 sim seq 962-963: the overview then closes straight onto that group's Start Page). */
+    /** Closes [t]. Closing the last tab of a named Tab Group deletes that group (user request 2026-12-09) and returns
+     *  false; returns true only if a fresh Start Page had to be made in a named group (no longer happens, kept for callers). */
     fun closeTab(t: Tab): Boolean {
         var refilled = false
         if (!t.private && t.url != null) {
@@ -222,6 +222,9 @@ class Browser(val ctx: Context) {
         t.session?.close(); t.session = null
         val wasCurrent = currentTab === t
         tabs.remove(t)
+        // closing the LAST tab of a named Tab Group deletes the whole group (user 2026-12-09: "Delete a tab group also by
+        // just closing the last tab in it"); deleteGroup moves back to the normal tabs if this group was showing
+        if (groupName(t.groupId) != null && tabsIn(t.groupId).isEmpty()) { deleteGroup(t.groupId); currentTab?.let { select(it) }; save(); return false }
         if (wasCurrent) {
             val rest = tabsIn(t.groupId)
             if (rest.isNotEmpty()) select(rest.maxBy { it.lastUsed })

@@ -10,7 +10,7 @@
 
 ## 0.9 — 2026-12-09
 - Opening a tab from the all-tabs page (and opening the all-tabs page) now zooms the page picture to exactly where the real page sits on screen, so it no longer ends up the wrong size or shifted and jumps when the live page takes over.
-- Closing the last tab in a tab group from the all-tabs page now goes straight to that group's new Start Page, like on iPhone, instead of leaving you on the all-tabs page with an empty Start Page card.
+- Closing the last tab in a tab group now deletes that tab group; you are taken back to your normal tabs. (Tab groups can still also be deleted from ••• > Manage Tab Groups > Edit > the group's ••• > Delete.)
 - Recently Closed Tabs on the Start Page now look like iPhone: each closed tab is its own white rounded row showing just the title, with small gaps between rows.
 - Opening and closing the all-tabs page no longer fades: the page itself shrinks into its card (and grows back) with no see-through double image, and the snapshot is taken fresh first so it shows the page you were just on.
 - The tab group pill at the top of a page ("Test ›") now has the iPhone size and look: a bigger near-white capsule with 17-point name and grey arrow, placed like on iPhone, and it no longer shows over the Start Page.
