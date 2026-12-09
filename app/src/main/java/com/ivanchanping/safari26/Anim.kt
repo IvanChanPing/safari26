@@ -68,13 +68,13 @@ fun Modifier.pop(origin: TransformOrigin): Modifier {
     }
 }
 
-/** sheet — slides up from the bottom edge; slides back down on close. */
+/** sheet — slides up from the bottom edge over [inMs]; slides back down on close. */
 @Composable
-fun Modifier.sheet(): Modifier {
+fun Modifier.sheet(inMs: Int = Dur.SHEET): Modifier {
     val s = LocalOverlayScope.current ?: return this
     return with(s) {
         this@sheet.animateEnterExit(
-            enter = slideInVertically(tween(Dur.SHEET, easing = IosEase)) { it },
+            enter = slideInVertically(tween(inMs, easing = IosEase)) { it },
             exit = slideOutVertically(tween(Dur.SHEET_OUT, easing = IosEase)) { it },
         )
     }

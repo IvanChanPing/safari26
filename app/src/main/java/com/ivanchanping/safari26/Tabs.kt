@@ -430,7 +430,8 @@ fun ManageGroupsSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var edit by remember { mutableStateOf(false) }
     Scrim(Color(0x33000000)) { ui.manageGroups = false }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        GlassPanel(Modifier.sheet().fillMaxWidth().padding(8.dp).navigationBarsPadding(), radius = 34.dp) {
+        // Tab Groups sheet rise ≈0.33 s, no overshoot (run 48164766585 screen.mov t≈3985.5-3985.9)
+        GlassPanel(Modifier.sheet(330).fillMaxWidth().padding(8.dp).navigationBarsPadding(), radius = 34.dp) {
             Box(Modifier.fillMaxWidth().padding(14.dp)) {
                 if (edit) CircleButton(Icons.Filled.Check, "Done Editing", size = 40.dp) { edit = false }
                 else Text("Edit", style = TextStyle(fontSize = 17.sp), modifier = Modifier.align(Alignment.CenterStart).clickable { edit = true }.padding(8.dp))

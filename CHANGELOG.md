@@ -119,3 +119,4 @@
 - Closing a tab in the tab overview now slides the remaining cards into the empty space instead of jumping, timed from the iPhone recording.
 - When the second-last tab is closed, the last card now grows into the big centred card instead of snapping, like iOS.
 - Closing search on a page now squeezes the bar into a small centred website-name capsule before it widens back into the full address bar, like iOS.
+- The Tab Groups sheet now rises in about a third of a second, matching the iPhone timing.
