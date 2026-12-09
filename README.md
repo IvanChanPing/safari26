@@ -5,6 +5,56 @@ using Mozilla GeckoView (the Firefox engine) for its privacy controls.
 
 Builds run on GitHub Actions; the newest APK is attached to the **latest** release.
 
+## Privacy features
+Everything below is built in. The Safari-named switches are in **Settings**, laid out like Safari's settings on iOS 26.
+
+**Tracking protection** (Settings > Prevent Cross-Site Tracking, on by default)
+- Blocks known trackers, including social-media trackers and the scripts on Firefox's tracker and fingerprinting lists.
+- Keeps each website's cookies separate, so a tracker can't follow you from one site to the next (Total Cookie Protection).
+- Regularly clears cookies left by trackers you never visit directly.
+- Stops "bounce" trackers: sites that quickly send you through a tracking address on the way to the page you wanted.
+- Blocks email trackers in Private Browsing.
+- Asks every website not to sell or share your data (Global Privacy Control, as Brave does).
+- Hide IP Address > From Trackers turns on the strongest tracker blocking. There is no relay service, so the
+  websites you visit directly still see your IP address.
+
+**Fingerprinting protection**
+- Always on: hides some details about your device from websites, and the known fingerprinting scripts are blocked
+  (Safari 26 also blocks known fingerprinting scripts everywhere).
+- Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing (default) / All Browsing.
+  Where it applies, websites see randomised values for things like canvas drawing and screen size.
+- Link tracking protection: removes click-tracking codes from web addresses (fbclid, gclid, msclkid, ttclid, twclid,
+  igshid, mc_eid, HubSpot, Marketo and more). It applies in Private Browsing, or everywhere with All Browsing.
+
+**Ads** (Settings > Block Ads, off by default because Safari doesn't block ads)
+- Turns on the uBlock Origin ad blocker, the same kind of filter lists Brave Shields uses. You confirm the install once.
+
+**Private Browsing**
+- Private tabs aren't saved, history and searches aren't recorded, and their cookies and website data stay separate
+  and are thrown away.
+- Screenshots and screen recording are blocked while Private Browsing is on.
+- Require Passcode to Unlock Private Browsing: fingerprint, face or screen lock (Android 9 and later).
+- Private Browsing can use a different search engine (Settings > Also Use in Private Browsing > off).
+- No search suggestions are fetched while you type in Private Browsing.
+
+**Your data**
+- Saved passwords, cards and addresses are encrypted on the phone (Android Keystore, AES-GCM).
+- Clear History: last hour / today / today and yesterday / all history, which also removes those sites' cookies and
+  data. It can close all tabs too.
+- Website Data (Settings > Advanced): remove one site's data, or all of it.
+- Block All Cookies, JavaScript on/off, and per-site Camera, Microphone and Location permissions (Ask / Deny / Allow).
+- Search Engine Suggestions can be turned off, so nothing you type is sent to the suggestion service.
+- The app opts out of Android cloud backup, so your browsing data isn't copied off the phone.
+
+**Safety**
+- Fraudulent Website Warning: Google Safe Browsing warns about phishing and malware sites.
+- Not Secure Connection Warning: HTTPS-Only mode, which asks before opening a page that isn't encrypted. By default,
+  HTTPS-First already tries the secure version of every site.
+- Block Pop-ups: pop-ups a page opens on its own are blocked.
+- Settings > Safari & Privacy explains each of these in plain words.
+
 ## Third-party code
 - `app/src/main/assets/extensions/readerview/` — Firefox reader view extension from Mozilla android-components (MPL 2.0).
-- `BasicGeckoViewPrompt.java` — from Mozilla's GeckoView example app (MPL 2.0), with a save-password question and login picker added.
+- `WebPrompts.kt` — Kotlin port of `BasicGeckoViewPrompt.java` from Mozilla's GeckoView example app (MPL 2.0), drawn as
+  Safari-style glass alerts, with a save-password question and login picker added.
+- uBlock Origin (GPL-3.0) is not bundled: Settings > Block Ads installs it from addons.mozilla.org.
