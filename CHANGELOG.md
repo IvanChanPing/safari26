@@ -11,6 +11,7 @@
 ## 0.9 — 2026-12-09
 - Hide IP Address > Through Tor now uses Tor built into the app; the Orbot app is no longer needed.
 - Long-pressing the address bar now lifts and enlarges the bar like iOS while the menu is open.
+- Compact layout: the lifted address bar stays bright above the dimmed page while that menu is open, and the side buttons fade back (as in iOS).
 - Reader view: the address bar, Share and Copy now use the article's address instead of an internal reader link.
 - Reader view: Reader pages are always recognised, and Show Reader is available again after you leave Reader.
 - Search suggestions now come from the search engine you picked (Google, Yahoo, Bing, DuckDuckGo or Ecosia), not always Google.

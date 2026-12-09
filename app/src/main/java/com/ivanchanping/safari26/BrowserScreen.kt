@@ -361,6 +361,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (topPill) TopAddressPill(b, ui, tab, private, Modifier.align(Alignment.TopCenter), swipe)
         }
         }
+        // Compact: the long-press menu (and its dim) goes UNDER the bar so the lifted pill stays white (iOS 1483)
+        if (b.tabLayout == "Compact") Overlay(tab?.takeIf { ui.barMenu && it.url != null }) { BarLongPressMenu(b, ui, it) }
         if (!ui.overview) bars()
         // 5. overlays
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
@@ -368,7 +370,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // no fade/scale: Mac screen recording (60 fps, run 48229520437) shows it appear and vanish in a single frame
         // every menu animates (user 2026-12-09): pops out of the Back button like the ••• menu
         Overlay(tab?.takeIf { ui.backHistory && it.backList.isNotEmpty() }) { BackHistoryPopover(ui, it) }
-        Overlay(tab?.takeIf { ui.barMenu && it.url != null }) { BarLongPressMenu(b, ui, it) }
+        if (b.tabLayout != "Compact") Overlay(tab?.takeIf { ui.barMenu && it.url != null }) { BarLongPressMenu(b, ui, it) }
         Overlay(ui.textPill) { TextSizePill(b, ui) }
         Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
         Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
@@ -458,10 +460,13 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         val capW = androidx.compose.ui.unit.lerp(capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
         val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, mm)
         val capX = androidx.compose.ui.unit.lerp(androidx.compose.ui.unit.lerp(leftW + gap, (W - capW0) / 2, mm), 0.dp, sh)
+        // barLift — long-press menu open: pill rises + grows (below); in Compact this bar is drawn ABOVE the menu's dim
+        // (BrowserScreen overlays), so the pill stays white like iOS 1483 while the side circles fade back
+        val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).background(sideFill), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).background(sideFill), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).combinedClickable(enabled = tab.canBack && m < 0.5f,
                         onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
@@ -472,12 +477,11 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 }
             } else {
                 // backCircle — disabled grey chevron on the Start Page / first page
-                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
                     fill = sideFill, elevation = 12.dp * glass, tint = ink, enabled = tab?.canBack == true && m < 0.5f,
                     onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
             }
             // addressCapsule — lifts while the long-press menu is open (iOS 1481→1483: up ~23 pt, ~12 % bigger)
-            val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
             Box(
                 Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH)
                     .graphicsLayer { translationY = -23.dp.toPx() * lift; scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
@@ -532,8 +536,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             }
             // ••• turns into the round X (Cancel) while the pill is the search field
             CircleButton(if (ui.search) Icons.Filled.Close else Icons.Filled.MoreHoriz, if (ui.search) "Cancel" else "More",
-                Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+                Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = (1f - m) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
                 fill = fill, tint = ink, enabled = m < 0.5f) { if (ui.search) ui.search = false else ui.moreMenu = true }
+            // while the menu is open a tap anywhere on this bar just closes the menu (it sits above the menu's dim)
+            if (ui.barMenu) Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { ui.barMenu = false })
         }
     }
 }
