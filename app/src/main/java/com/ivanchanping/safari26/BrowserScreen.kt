@@ -274,6 +274,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     val ink = if (private) Color.White else Color.Black
     val onPage = tab?.url != null
+    // glass: 0 while the ••• menu is open — iOS (clip 4866) drops the glass + shadow of Back and the address pill and the
+    // ••• circle grows into the menu; the controls' icons/text stay
+    val glass by animateFloatAsState(if (ui.moreMenu) 0f else 1f, tween(Dur.FADE, easing = IosEase), label = "barGlass")
+    val sideFill = fill.copy(alpha = fill.alpha * glass)
     // m: 0 = full bar, 1 = scrolled-down mini pill. One animated value drives every piece of the same pill.
     val m by animateFloatAsState(if (ui.barsMin && onPage) 1f else 0f, tween(320, easing = IosEase), label = "barMin")
     // sh: address bar tapped -> Back / ••• fade away and the capsule hands over to the search field drawn on top of it
@@ -287,7 +291,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     BoxWithConstraints(
         modifier.fillMaxWidth().navigationBarsPadding()
             .then(if (ui.search) Modifier.imePadding() else Modifier)   // the pill rides up on the keyboard
-            .padding(start = 20.dp, end = 20.dp, bottom = androidx.compose.ui.unit.lerp(26.dp, 10.dp, maxOf(m, sh)))
+            // iOS 26.5 (capture 0758 / SPEC START_PAGE): Back 34..82, pill 90..312, ••• 320..368 pt -> 34 pt side insets;
+            // search field (capture 0774): field 20..338 + Close 346..394 -> insets 20 left / 8 right while searching
+            .padding(start = androidx.compose.ui.unit.lerp(34.dp, 20.dp, sh), end = androidx.compose.ui.unit.lerp(34.dp, 8.dp, sh),
+                bottom = androidx.compose.ui.unit.lerp(26.dp, 10.dp, maxOf(m, sh)))
     ) {
         val W = maxWidth
         val leftW = if (onPage && tab!!.canForward) 96.dp else 48.dp
@@ -300,7 +307,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).background(sideFill), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).combinedClickable(enabled = tab.canBack && m < 0.5f,
                         onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
@@ -312,13 +319,13 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             } else {
                 // backCircle — disabled grey chevron on the Start Page / first page
                 CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
-                    fill = fill, tint = ink, enabled = tab?.canBack == true && m < 0.5f,
+                    fill = sideFill, elevation = 12.dp * glass, tint = ink, enabled = tab?.canBack == true && m < 0.5f,
                     onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
             }
             // addressCapsule
             Box(
-                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-                    .clip(CircleShape).background(fill)
+                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+                    .clip(CircleShape).background(sideFill)
                     .pointerInput(tab?.id) {
                         var dx = 0f; var dy = 0f
                         detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
@@ -402,7 +409,7 @@ private fun TextSizePill(b: Browser, ui: Ui) {
 @Composable
 private fun BackHistoryPopover(ui: Ui, tab: Tab) {
     Scrim(Color.Transparent) { ui.backHistory = false }
-    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 13.dp, bottom = 26.dp), contentAlignment = Alignment.BottomStart) {
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 27.dp, bottom = 26.dp), contentAlignment = Alignment.BottomStart) {
         // backHistoryPanel — white glass rounded rectangle growing out of the Back circle (bottom-left)
         GlassPanel(Modifier.width(250.dp).heightIn(max = 440.dp).pop(TransformOrigin(0.12f, 1f)), radius = 34.dp) {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState(Int.MAX_VALUE))) {

@@ -10,6 +10,8 @@
 
 ## 0.9 — 2026-12-09
 - Long-press Back: a list of the pages behind you pops up over the bar (page title with its address under it, like on iPhone); tap one to jump straight back to it.
+- Bottom bar now sits 34 points in from each side like on iPhone (it was closer to the edges); while you search, the field and X stretch out to the edges like iPhone.
+- The ••• menu now opens right over the ••• button (its bottom lines up with the bar, like iPhone) with iPhone's row heights and thin separators, and the Back button and address bar lose their glass while it is open.
 
 ## 0.8 — 2026-12-09
 - Tapping the address bar: the address pill itself becomes the search field — it widens, rides up with the keyboard, the whole address is selected, Back fades away and ••• turns into the X. No second bar any more.

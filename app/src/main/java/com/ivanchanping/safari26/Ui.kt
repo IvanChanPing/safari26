@@ -62,9 +62,9 @@ fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean 
 /** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search). */
 @Composable
 fun CircleButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, size: Dp = 48.dp, tint: Color = Color.Black,
-                 fill: Color = Ios.Glass, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+                 fill: Color = Ios.Glass, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, elevation: Dp = 12.dp, onClick: () -> Unit) {
     Box(
-        modifier.size(size).shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+        modifier.size(size).shadow(elevation, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).background(fill).combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, desc, tint = if (enabled) tint else Ios.Disabled, modifier = Modifier.size(size * 0.46f)) }

@@ -304,20 +304,22 @@ fun SecuritySheet(tab: Tab, onClose: () -> Unit) {
 fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
     val ctx = LocalContext.current
     Scrim(Color.Transparent) { ui.moreMenu = false }
-    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(end = 16.dp, bottom = 90.dp), contentAlignment = Alignment.BottomEnd) {
-        // moreMenuPanel — grows out of the ••• circle (bottom-right)
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(end = 34.dp, bottom = 26.dp), contentAlignment = Alignment.BottomEnd) {
+        // moreMenuPanel — 250x329 pt glass panel that COVERS the ••• circle (iOS capture 0694: x118..368, y511..840 = bar bottom),
+        // grows out of it; rows 42 pt, 10 pt top inset, 21 pt hairline gap between groups, 11 pt gap + 77 pt tile row
         GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.9f, 1f)), radius = 28.dp) {
+            Spacer(Modifier.height(10.dp))
             if (tab?.url != null) {
-                MenuRow("Share", Icons.Outlined.IosShare) { ui.moreMenu = false; b.share(ctx, tab.title, tab.url!!) }
-                MenuRow("Add to Favorites", Icons.Outlined.BookmarkBorder) { ui.moreMenu = false; b.addBookmark(tab.title, tab.url!!, FOLDER_FAVORITES); ui.toast = "Added to Favorites" }
-                MenuRow("Add Bookmark to…", Icons.AutoMirrored.Outlined.MenuBook) { ui.moreMenu = false; ui.addBookmark = BookmarkDraft(tab.title, tab.url!!) }
-                MenuDivider(thick = true)
+                MenuRow("Share", Icons.Outlined.IosShare, height = 42.dp) { ui.moreMenu = false; b.share(ctx, tab.title, tab.url!!) }
+                MenuRow("Add to Favorites", Icons.Outlined.BookmarkBorder, height = 42.dp) { ui.moreMenu = false; b.addBookmark(tab.title, tab.url!!, FOLDER_FAVORITES); ui.toast = "Added to Favorites" }
+                MenuRow("Add Bookmark to…", Icons.AutoMirrored.Outlined.MenuBook, height = 42.dp) { ui.moreMenu = false; ui.addBookmark = BookmarkDraft(tab.title, tab.url!!) }
+                MoreMenuGap(21.dp)
             }
-            MenuRow("New Tab", Icons.Filled.Add) { ui.moreMenu = false; b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, null) }
-            MenuRow("New Private Tab", Icons.Outlined.FrontHand) { ui.moreMenu = false; b.newTab(SPACE_PRIVATE, null) }
-            MenuDivider(thick = true)
+            MenuRow("New Tab", Icons.Filled.Add, height = 42.dp) { ui.moreMenu = false; b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, null) }
+            MenuRow("New Private Tab", Icons.Outlined.FrontHand, height = 42.dp) { ui.moreMenu = false; b.newTab(SPACE_PRIVATE, null) }
+            MoreMenuGap(11.dp)
             // bookmarksTile + allTabsTile — two icon-over-label tiles side by side
-            Row(Modifier.fillMaxWidth().height(70.dp)) {
+            Row(Modifier.fillMaxWidth().height(77.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().clickable { ui.moreMenu = false; ui.library = true }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(Icons.AutoMirrored.Outlined.MenuBook, null); Text("Bookmarks", fontSize = 12.sp)
                 }
@@ -327,6 +329,12 @@ fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
             }
         }
     }
+}
+
+/** moreMenuGap — empty band between menu groups with one hairline across its middle (iOS 26 menu group separator). */
+@Composable
+private fun MoreMenuGap(h: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.fillMaxWidth().height(h), contentAlignment = Alignment.Center) { MenuDivider() }
 }
 
 /** linkMenu — long-press on a link: live preview card (domain + "Hide preview") above a glass action menu. */
