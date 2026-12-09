@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -77,7 +78,26 @@ import androidx.compose.ui.unit.sp
  *  - PrivateIntroSheet: dark "Locked Private Browsing" sheet shown the first time Private is opened (Turn On / Not Now).
  *  - PrivateEmpty: grey hand + "Private Browsing" explainer when Private has no tabs.
  */
-private val overviewBg = Brush.verticalGradient(listOf(Color(0xFFDDE7F6), Color(0xFFE8EEF8), Color(0xFFD6E2F3)))
+// overviewBg — iOS overview background sampled from the user's crop (centre column, 2026-12-10): blue at the top, pale
+// lavender in the middle, aqua lower down, sky blue at the bottom
+private val overviewBg = Brush.verticalGradient(0f to Color(0xFFC8D7F6), 0.15f to Color(0xFFC9DCFC), 0.3f to Color(0xFFD0DFFC),
+    0.45f to Color(0xFFD9E8FB), 0.6f to Color(0xFFE1F2F9), 0.75f to Color(0xFFDCF4F8), 0.9f to Color(0xFFCBEFFB), 1f to Color(0xFFC4EBFC))
+// overviewGlass — iOS 0445 measured: round buttons (228,240,255) over bg (191,206,229) = ~62% white; pill track black ~7%;
+// selected segment (209,237,255) light-blue glass with a bright rim; "Private" label (107,124,134). User crops 2026-12-10.
+private val OvButtonFill = Color(0x9EFFFFFF)
+private val OvButtonRim = Color(0x99FFFFFF)
+private val OvTrack = Color(0x12000000)
+private val OvSelected = Color(0xFFD1EDFF)
+private val OvLabel = Color(0xFF6B7C86)
+// magnifierGlyph — SF-style outline magnifier (ring + round-capped handle), larger than Material's filled search icon
+private val MagnifierGlyph: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("magnifier", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString("M10,3.6 a6.4,6.4 0 1,0 0.01,0 Z").toNodes(),
+            stroke = SolidColor(Color.Black), strokeLineWidth = 2.3f)
+        addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString("M14.9,14.9 L20.2,20.2").toNodes(),
+            stroke = SolidColor(Color.Black), strokeLineWidth = 2.8f, strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round)
+    }.build()
+}
 
 fun enterSpace(b: Browser, ui: Ui, s: String, unlockPrivate: (() -> Unit) -> Unit, then: () -> Unit = {}) {
     if (s != SPACE_PRIVATE) { b.space = s; then(); return }
@@ -125,7 +145,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var dragId by remember { mutableStateOf<Long?>(null) }                 // card being dragged to a new place
     var dragOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var dragLive by remember { mutableStateOf(false) }                     // finger still down (glide after drop does not auto-scroll)
-    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = list.indexOf(b.currentTab).coerceAtLeast(0))
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = (list.indexOf(b.currentTab).coerceAtLeast(0) +
+        (if (b.space != b.home && b.space != SPACE_PRIVATE) 1 else 0) + (if (b.space != SPACE_PRIVATE && !tipSeen) 1 else 0)))
     // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
     // drag offset by the slot change so the card stays under the finger
     fun dragHit(t: Tab) {
@@ -178,11 +199,12 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (overviewReady) 1f else 0f }.background(overviewBg)
         .onGloballyPositioned { rootRect = it.boundsInWindow() }) {
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {   // overviewChrome — everything except the background
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            // topRow — hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val topInset = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp
+        Box(Modifier.fillMaxSize()) {
+            // topRow — floats over the cards (drawn last, below); hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)
+            @Composable fun TopRow() = Row(Modifier.statusBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!searching) Box {
-                    CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp) { menu = true }
+                    CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp) { menu = true }
                     // overviewMoreMenu — iOS captures 0251/0254/0259 + clip 3668: glass panel 250 pt wide at x8 y62 (covers the •••),
                     // 42 pt rows (icon centred 43 pt in, title from 67 pt, 17 pt), 10 pt top inset, 21 pt hairline gap:
                     // [Manage Tab Groups, Select Tabs] | [Rename Tab Group (named group only), Arrange Tabs By >, Copy N Links,
@@ -227,18 +249,21 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
                 // profilePill — top centre when profiles exist (iOS 1475/1477), not in Private
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (!searching && b.profiles.isNotEmpty() && b.space != SPACE_PRIVATE) ProfilePill(b) }
-                if (!searching) CircleButton(Icons.Filled.Search, "Search Tabs", size = 44.dp, onLongClick = { searching = true }) { searching = true }
+                if (!searching) CircleButton(MagnifierGlyph, "Search Tabs", size = 44.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, iconScale = 0.66f, onLongClick = { searching = true }) { searching = true }
             }
-            if (title != null) Text(title, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
-            if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.weight(1f)) { PrivateEmptyBody() }
+            if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.fillMaxSize().padding(top = topInset)) { PrivateEmptyBody() }
             // singleCard — one tab in the plain tab list = one big card centred (capture 0529: 268x400pt at x67 on 402pt).
             // A named group with one tab keeps the small 2-column card (clip 3543, group "Second").
             // gridStart — the grid OPENS on the current tab's row (user video 13:05: it opened at the top, so the page snapshot
             // had no card to zoom into and the list then visibly scrolled down to it). Lazy grids clamp at the end.
-            else LazyVerticalGrid(GridCells.Fixed(if (single) 1 else 2), Modifier.weight(1f).padding(horizontal = 10.dp)
+            else LazyVerticalGrid(GridCells.Fixed(if (single) 1 else 2), Modifier.fillMaxSize().padding(horizontal = 10.dp)
                 .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier),
                 state = gridState,
-                contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = 16.dp, bottom = 110.dp) else PaddingValues(bottom = 110.dp)) {
+                contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = topInset + 16.dp, bottom = 110.dp) else PaddingValues(top = topInset, bottom = 110.dp)) {
+                // groupTitle — large bold group name above the cards (iOS 0237); scrolls with the cards
+                if (title != null) item(key = "groupTitle", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(title, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 8.dp))
+                }
                 // quickAccessTipCard — iOS 26 sim 1420: first-run tip above the cards: white rounded card, grey hand-swipe glyph on
                 // the left, bold "Quickly Access All Tabs", grey explanation, small round grey ✕ top-right. Shown until closed
                 // (pref overviewTipSeen); swiping up on our bar really opens this overview (Layouts.barGestures onOverview).
@@ -289,6 +314,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     }
                 }
             }
+            TopRow()   // drawn after the grid so the cards scroll underneath it
         }
         // searchBar — iOS capture 0552-0577: glass pill "Search Tabs" (magnifier, ⊗ clear when typed) + round glass X, sitting
         // just above the keyboard. Cards stay blurred until something is typed; then only matches show, sharp.
@@ -331,7 +357,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             // rows = favicon + title; tapping a row reopens that page in a new tab. No menu when nothing was closed / in Private.
             var recentMenu by remember { mutableStateOf(false) }
             Box {
-                CircleButton(Icons.Filled.Add, "New Tab",
+                CircleButton(Icons.Filled.Add, "New Tab", fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp,
                     onLongClick = { if (b.space != SPACE_PRIVATE && b.recentlyClosed.isNotEmpty()) recentMenu = true }) {
                     b.newTab(b.space, null); ui.overview = false
                 }
@@ -357,13 +383,16 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     }
                 }
             }
-            Row(Modifier.weight(1f).height(48.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Ios.Glass).horizontalScroll(rememberScrollState()).padding(4.dp),
+            // spacePill — iOS 0445 + user crops: grey translucent track (no white glass, no shadow); selected segment = light-blue
+            // glass capsule with a bright rim; both labels semibold 17, unselected slate grey
+            Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(OvTrack).horizontalScroll(rememberScrollState()).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 (listOf(SPACE_PRIVATE, b.home) + b.groups.map { it.id }).forEach { s ->
                     val sel = s == b.space
-                    Box(Modifier.fillMaxHeight().clip(CircleShape).background(if (sel) Color.White else Color.Transparent)
-                        .clickable { enterSpace(b, ui, s, unlockPrivate) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                        Text(b.spaceName(s), style = TextStyle(fontSize = 15.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) Color.Black else Ios.Secondary))
+                    Box(Modifier.fillMaxHeight().clip(CircleShape).background(if (sel) OvSelected else Color.Transparent)
+                        .border(if (sel) 1.dp else 0.dp, if (sel) Color(0xCCFFFFFF) else Color.Transparent, CircleShape)
+                        .clickable { enterSpace(b, ui, s, unlockPrivate) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text(b.spaceName(s), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.Black else OvLabel))
                     }
                 }
             }

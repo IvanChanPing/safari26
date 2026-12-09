@@ -1,6 +1,7 @@
 package com.ivanchanping.safari26
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -69,12 +70,14 @@ fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean 
 /** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search). */
 @Composable
 fun CircleButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, size: Dp = 48.dp, tint: Color = Color.Black,
-                 fill: Color = Ios.Glass, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, elevation: Dp = 12.dp, onClick: () -> Unit) {
+                 fill: Color = Ios.Glass, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, elevation: Dp = 12.dp,
+                 iconScale: Float = 0.46f, rim: Color = Color.Transparent, onClick: () -> Unit) {
     Box(
         modifier.size(size).shadow(elevation, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).background(fill).combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick),
+            .clip(CircleShape).background(fill).border(0.75.dp, rim, CircleShape)
+            .combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, desc, tint = if (enabled) tint else Ios.Disabled, modifier = Modifier.size(size * 0.46f)) }
+    ) { Icon(icon, desc, tint = if (enabled) tint else Ios.Disabled, modifier = Modifier.size(size * iconScale)) }
 }
 
 /** bluePillButton — full-width blue capsule with white semibold label (Show Reader, Customize, Turn On). */

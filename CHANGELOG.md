@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Tab overview looks closer to Safari: the background has the same blue to aqua colours and the cards scroll under the round buttons instead of being cut off. The round buttons and the Private and Tabs switch are see-through glass now and the search button has a bigger magnifier.
 - Strongest Protection is now on by default. If you turned it off before your choice is kept.
 - Fingerprinting settings now come from one policy so Safari and Firefox noise never run on the same thing at once. The Noise Engine page shows whether the Safari preview is ready.
 - New User Scripts page laid out like AdGuard. Add scripts by web address or file and switch each one on or off. Tapping a .user.js link asks to add it. Violentmonkey is no longer needed.
