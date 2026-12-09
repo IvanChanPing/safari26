@@ -87,9 +87,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var query by remember { mutableStateOf("") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
-    val single = list.size == 1 && b.space == SPACE_DEFAULT
+    val single = list.size == 1 && (b.space == SPACE_DEFAULT || b.space == SPACE_PRIVATE)   // 1-tab Private also big (capture 0714)
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
-    Box(Modifier.zoom().fillMaxSize().background(if (b.space == SPACE_PRIVATE) Brush.verticalGradient(listOf(Color(0xFF2C2C30), Color(0xFF1C1C1E))) else overviewBg)) {
+    // Private keeps the same light blue gradient as the normal tab screen (iOS capture 0714, light mode).
+    Box(Modifier.zoom().fillMaxSize().background(overviewBg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // topRow — hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
