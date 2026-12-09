@@ -1,0 +1,178 @@
+package com.ivanchanping.safari26
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * Ui.kt — shared iOS-26-style building blocks used by every Safari26 screen.
+ * Colours are pixel samples from the iOS 26.5 simulator capture (coord safari-sim, run 48164766585). "Glass" = the
+ * translucent white rounded panels iOS 26 uses for menus/bars; drawn as near-opaque white + soft shadow (no live blur).
+ */
+object Ios {
+    val PageBg = Color(0xFFF3F2F8)
+    val Card = Color(0xFFFFFFFF)
+    val Blue = Color(0xFF0088FE)
+    val Red = Color(0xFFFF3B30)
+    val Secondary = Color(0xFF818183)
+    val Placeholder = Color(0xFF68676C)
+    val Separator = Color(0x1F3C3C43)
+    val Disabled = Color(0xFFBDBCC1)
+    val Glass = Color(0xF5FBFAFF)
+    val GlassDark = Color(0xEE2C2C2E)
+    val Scrim = Color(0x1F000000)
+    val Fill = Color(0x14767680)    // grey control fill (segmented pill, field)
+}
+
+/** glassPanel — rounded translucent-white panel with soft shadow (menus, bars, sheets). */
+@Composable
+fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.shadow(18.dp, RoundedCornerShape(radius), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+            .clip(RoundedCornerShape(radius)).background(if (dark) Ios.GlassDark else Ios.Glass),
+        content = content
+    )
+}
+
+/** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search). */
+@Composable
+fun CircleButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, size: Dp = 48.dp, tint: Color = Color.Black,
+                 fill: Color = Ios.Glass, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier.size(size).shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+            .clip(CircleShape).background(fill).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, desc, tint = if (enabled) tint else Ios.Disabled, modifier = Modifier.size(size * 0.46f)) }
+}
+
+/** bluePillButton — full-width blue capsule with white semibold label (Show Reader, Customize, Turn On). */
+@Composable
+fun BluePill(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, color: Color = Ios.Blue, textColor: Color = Color.White, onClick: () -> Unit) {
+    Row(
+        modifier.height(48.dp).clip(CircleShape).background(color).clickable(onClick = onClick).padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) { Icon(icon, null, tint = textColor, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(text, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = textColor))
+    }
+}
+
+/** menuRow — one row of a glass menu: leading icon, title (optional subtitle), optional trailing chevron/check. */
+@Composable
+fun MenuRow(title: String, icon: ImageVector? = null, subtitle: String? = null, color: Color = Color.Black, trailing: (@Composable () -> Unit)? = null,
+            height: Dp = 50.dp, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = height).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) { Icon(icon, null, tint = if (enabled) color else Ios.Disabled, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(14.dp)) }
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(title, style = TextStyle(fontSize = 17.sp, color = if (enabled) color else Ios.Disabled), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = TextStyle(fontSize = 14.sp, color = Ios.Secondary), maxLines = 1)
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable fun MenuDivider(thick: Boolean = false) {
+    if (thick) Box(Modifier.fillMaxWidth().height(8.dp).background(Color(0x0F000000)))
+    else HorizontalDivider(Modifier.padding(start = 18.dp), thickness = 0.5.dp, color = Ios.Separator)
+}
+
+/** dimScrim — full-screen light dim behind a menu; tap dismisses. */
+@Composable
+fun Scrim(color: Color = Ios.Scrim, onDismiss: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(color).clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss))
+}
+
+/** letterFavicon — rounded square with the site's first letter (stand-in favicon, like iOS' monogram tiles). */
+@Composable
+fun LetterIcon(url: String, size: Dp = 28.dp, radius: Dp = 7.dp) {
+    val h = hostOf(url)
+    val letter = h.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
+    Box(Modifier.size(size).clip(RoundedCornerShape(radius)).background(Color(0xFFEDEDF0)), contentAlignment = Alignment.Center) {
+        Text(letter, style = TextStyle(fontSize = (size.value * 0.55f).sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF3A3A3C)))
+    }
+}
+
+/** sectionHeader — grey small caption above a grouped list ("Page Actions", "Location"). */
+@Composable fun SectionHeader(text: String) {
+    Text(text, style = TextStyle(fontSize = 15.sp, color = Ios.Secondary), modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 8.dp))
+}
+
+/** whiteGroup — white rounded group of rows on the grey sheet background. */
+@Composable fun WhiteGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Card), content = content)
+}
+
+/**
+ * inputAlert — centered glass alert with title, message, one pill text field and Cancel (grey) / OK (blue) pills.
+ * Used for "Move to New Tab Group", "Open in New Tab Group", "New Folder", "Rename Tab Group".
+ */
+@Composable
+fun InputAlert(title: String, message: String?, initial: String = "", okLabel: String = "OK", onCancel: () -> Unit, onOk: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    val fr = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.width(300.dp).imePadding(), radius = 30.dp) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
+                if (message != null) { Spacer(Modifier.height(6.dp)); Text(message, style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center, color = Color(0xFF3C3C43))) }
+                Spacer(Modifier.height(14.dp))
+                BasicTextField(
+                    text, { text = it }, singleLine = true, textStyle = TextStyle(fontSize = 17.sp), cursorBrush = SolidColor(Ios.Blue),
+                    modifier = Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).background(Ios.Fill).padding(horizontal = 14.dp, vertical = 9.dp).focusRequester(fr)
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BluePill("Cancel", Modifier.weight(1f), color = Ios.Fill, textColor = Color.Black, onClick = onCancel)
+                    BluePill(okLabel, Modifier.weight(1f)) { onOk(text.trim()) }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { fr.requestFocus() }
+}
+
+/** confirmAlert — two-button alert (website permission prompt, delete confirmations). */
+@Composable
+fun ConfirmAlert(title: String, message: String, no: String, yes: String, onNo: () -> Unit, onYes: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.width(300.dp), radius = 30.dp) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
+                Spacer(Modifier.height(6.dp))
+                Text(message, style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center, color = Color(0xFF3C3C43)))
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BluePill(no, Modifier.weight(1f), color = Ios.Fill, textColor = Color.Black, onClick = onNo)
+                    BluePill(yes, Modifier.weight(1f), onClick = onYes)
+                }
+            }
+        }
+    }
+}

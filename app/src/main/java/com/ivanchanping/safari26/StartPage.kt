@@ -49,37 +49,93 @@ private object SafariColors {
     val BarFill = Color(0xFFFBFAFF)
 }
 
+/**
+ * Start Page (v0.2): onboarding card (closes for good) · Favorites tiles (bookmarks in the Favorites folder) ·
+ * Privacy Report (real 7-day tracker count from GeckoView content blocking) · Recently Closed Tabs (+ Clear All) · Edit pill.
+ * Private variant: dark rounded "Private Browsing" explainer card on top, private wording in the Privacy Report.
+ * The bottom bar is drawn by BrowserScreen.
+ */
 @Composable
-fun StartPage() {
-    var showOnboarding by remember { mutableStateOf(true) }
-    Box(Modifier.fillMaxSize().background(SafariColors.PageBg)) {
+fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomize: () -> Unit, topInset: androidx.compose.ui.unit.Dp) {
+    val ink = if (private) Color.White else Color.Black
+    val card = if (private) Color(0xFF2C2C2E) else SafariColors.Card
+    Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else SafariColors.PageBg)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .statusBarsPadding().padding(horizontal = 16.dp)
+                .statusBarsPadding().padding(top = topInset).padding(horizontal = 16.dp)
                 .padding(top = 20.dp, bottom = 140.dp)
         ) {
-            if (showOnboarding) {
-                OnboardingCard(onClose = { showOnboarding = false })
+            if (private) {
+                // privateExplainerCard — dark rounded card, white bold title + grey paragraph
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFF3A3A3C)).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Private Browsing", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White))
+                    Spacer(Modifier.height(6.dp))
+                    Text("Safari is designed with privacy in mind by preventing tracking by default. Private Browsing adds additional privacy protections for all your private tabs. After you close a tab, Safari won’t remember the pages you visited, your search history, or your AutoFill information.",
+                        style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color(0xFFD1D1D6), textAlign = TextAlign.Center))
+                }
+                Spacer(Modifier.height(30.dp))
+            } else if (!b.onboardingClosed) {
+                OnboardingCard(onClose = { b.onboardingClosed = true; b.save() }, onCustomize = onCustomize)
                 Spacer(Modifier.height(30.dp))
             }
-            Text("Privacy Report", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.Black),
-                modifier = Modifier.height(26.3.dp))
-            Spacer(Modifier.height(10.dp))
-            PrivacyCard()
-            Spacer(Modifier.height(30.dp))
+            val favs = b.bookmarks.filter { it.folder == FOLDER_FAVORITES }
+            if (b.showFavorites && favs.isNotEmpty()) {
+                Text("Favorites", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink))
+                Spacer(Modifier.height(12.dp))
+                // favoritesGrid — 4 per row: white rounded letter tile + 2-line caption
+                favs.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                        row.forEach { f ->
+                            Column(Modifier.weight(1f).clickable { onOpen(f.url) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(66.dp).clip(RoundedCornerShape(16.dp)).background(card), contentAlignment = Alignment.Center) {
+                                    Text(hostOf(f.url).firstOrNull()?.uppercase() ?: "•", style = TextStyle(fontSize = 30.sp, color = ink))
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(f.title, style = TextStyle(fontSize = 11.sp, color = ink, textAlign = TextAlign.Center), maxLines = 2)
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            if (b.showPrivacy) {
+                Text("Privacy Report", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink),
+                    modifier = Modifier.height(26.3.dp))
+                Spacer(Modifier.height(10.dp))
+                PrivacyCard(if (private) "Safari has not blocked any connections yet in Private Browsing." else
+                    "In the last seven days, Safari has prevented ${b.trackersWeek} tracker${if (b.trackersWeek == 1) "" else "s"} from profiling you.", card, ink)
+                Spacer(Modifier.height(30.dp))
+            }
+            if (!private && b.showRecentlyClosed && b.recentlyClosed.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recently Closed Tabs", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink), modifier = Modifier.weight(1f))
+                    Text("Clear All", style = TextStyle(fontSize = 17.sp, color = SafariColors.Blue), modifier = Modifier.clickable { b.recentlyClosed.clear(); b.save() })
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(card)) {
+                    b.recentlyClosed.take(5).forEach { r ->
+                        Row(Modifier.fillMaxWidth().height(48.dp).clickable { onOpen(r.url) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LetterIcon(r.url, 24.dp, 5.dp); Spacer(Modifier.width(12.dp))
+                            Text(r.title, style = TextStyle(fontSize = 17.sp, color = ink), maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(30.dp))
+            }
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
                 Box(
-                    Modifier.size(71.dp, 34.3.dp).clip(CircleShape).background(SafariColors.Card).clickable { },
+                    Modifier.size(71.dp, 34.3.dp).clip(CircleShape).background(card).clickable(onClick = onCustomize),
                     contentAlignment = Alignment.Center
-                ) { Text("Edit", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)) }
+                ) { Text("Edit", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ink)) }
             }
         }
-        BottomBar(Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun OnboardingCard(onClose: () -> Unit) {
+private fun OnboardingCard(onClose: () -> Unit, onCustomize: () -> Unit) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(SafariColors.Card)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Start Page", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.Black),
@@ -94,7 +150,7 @@ private fun OnboardingCard(onClose: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             Box(
-                Modifier.fillMaxWidth().height(34.3.dp).clip(CircleShape).background(SafariColors.Blue).clickable { },
+                Modifier.fillMaxWidth().height(34.3.dp).clip(CircleShape).background(SafariColors.Blue).clickable(onClick = onCustomize),
                 contentAlignment = Alignment.Center
             ) { Text("Customize Start Page", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)) }
         }
@@ -134,20 +190,19 @@ private fun Illustration(modifier: Modifier) {
 }
 
 @Composable
-private fun PrivacyCard() {
+private fun PrivacyCard(text: String, card: Color, ink: Color) {
     Row(
-        Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(22.dp)).background(SafariColors.Card).padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(22.dp)).background(card).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Canvas(Modifier.size(21.dp, 38.dp)) { drawShield() }
+        Canvas(Modifier.size(21.dp, 38.dp)) { drawShield(ink) }
         Spacer(Modifier.width(20.dp))
-        Text("In the last seven days, Safari has prevented 0 trackers from profiling you.",
-            style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, color = Color.Black))
+        Text(text, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, color = ink))
     }
 }
 
 /** Half-filled shield (left half solid, right half outline). */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShield() {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShield(ink: Color) {
     val w = size.width; val h = size.width * 1.15f; val top = (size.height - h) / 2f
     val p = Path().apply {
         moveTo(w / 2, top); lineTo(w * 0.95f, top + h * 0.16f); lineTo(w * 0.92f, top + h * 0.55f)
@@ -155,49 +210,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShield() {
         quadraticBezierTo(w * 0.15f, top + h * 0.85f, w * 0.08f, top + h * 0.55f)
         lineTo(w * 0.05f, top + h * 0.16f); close()
     }
-    drawPath(p, Color.Black, style = Stroke(width = w * 0.11f))
+    drawPath(p, ink, style = Stroke(width = w * 0.11f))
     val left = Path().apply {
         moveTo(w / 2, top); lineTo(w * 0.05f, top + h * 0.16f); lineTo(w * 0.08f, top + h * 0.55f)
         quadraticBezierTo(w * 0.15f, top + h * 0.85f, w / 2, top + h); close()
     }
-    drawPath(left, Color.Black)
-}
-
-/** Floating bottom controls: Back (disabled) · address capsule · More, 34dp from the bottom edge, 8dp apart. */
-@Composable
-private fun BottomBar(modifier: Modifier) {
-    Row(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(start = 34.dp, end = 34.dp, bottom = 34.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
-    ) {
-        Circle48 {
-            Canvas(Modifier.size(12.dp, 20.dp)) {
-                drawLine(SafariColors.ChevronDisabled, Offset(size.width * 0.85f, 0f), Offset(size.width * 0.15f, size.height / 2), 2.2.dp.toPx(), StrokeCap.Round)
-                drawLine(SafariColors.ChevronDisabled, Offset(size.width * 0.15f, size.height / 2), Offset(size.width * 0.85f, size.height), 2.2.dp.toPx(), StrokeCap.Round)
-            }
-        }
-        Row(
-            Modifier.weight(1f).height(48.dp).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-                .clip(CircleShape).background(SafariColors.BarFill).clickable { }.padding(start = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Filled.Search, contentDescription = "Search", tint = Color.Black, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(12.dp))
-            Text("Search or enter website", style = TextStyle(fontSize = 17.sp, color = SafariColors.Placeholder), maxLines = 1)
-        }
-        Circle48 {
-            Canvas(Modifier.size(22.dp, 6.dp)) {
-                for (i in 0..2) drawCircle(Color.Black, radius = 2.6.dp.toPx(), center = Offset(size.width * (0.15f + 0.35f * i), size.height / 2))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Circle48(content: @Composable () -> Unit) {
-    Box(
-        Modifier.size(48.dp).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).background(SafariColors.BarFill).clickable { },
-        contentAlignment = Alignment.Center
-    ) { content() }
+    drawPath(left, ink)
 }

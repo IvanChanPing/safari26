@@ -1,0 +1,228 @@
+package com.ivanchanping.safari26
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * Library.kt — Bookmarks library + Add Bookmark, rebuilt from the iOS 26.5 capture (NOTES.md 0165-0168, 0302-0319):
+ *  - LibrarySheet: ••• + X circles top-right; 3-segment pill (open book = Bookmarks | glasses = Reading List | clock = History).
+ *    Bookmarks: "Recently Saved >" card, "Folders" (Favorites ★ + user folders, with counts) → folder page; rows long-press →
+ *    Copy / Open in New Tab / Open in Tab Group > / Edit / Delete. ••• menu: Sort By, Show Folders on Top, Large/Compact, New Folder.
+ *  - AddBookmarkSheet: round X, "Add Bookmark", blue "Save" pill; card with favicon + title field + URL; "Location" list.
+ */
+@Composable
+fun LibrarySheet(b: Browser, ui: Ui) {
+    var seg by remember { mutableIntStateOf(0) }
+    var folder by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var sortByTitle by remember { mutableStateOf(false) }
+    Scrim(Color(0x33000000)) { ui.library = false }
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (folder != null) CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp) { folder = null }
+            Text(folder ?: "", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            Box {
+                CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp) { menu = true }
+                // libraryMoreMenu
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("Sort By: " + if (sortByTitle) "Title" else "None") }, leadingIcon = { Icon(Icons.Outlined.SwapVert, null) },
+                        onClick = { sortByTitle = !sortByTitle })
+                    DropdownMenuItem(text = { Text("Show Folders on Top") }, leadingIcon = { if (b.foldersOnTop) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                        onClick = { b.foldersOnTop = !b.foldersOnTop; b.save() })
+                    DropdownMenuItem(text = { Text("Large") }, leadingIcon = { if (!b.compactRows) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) }, onClick = { b.compactRows = false; b.save() })
+                    DropdownMenuItem(text = { Text("Compact") }, leadingIcon = { if (b.compactRows) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) }, onClick = { b.compactRows = true; b.save() })
+                    DropdownMenuItem(text = { Text("New Folder") }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = {
+                        menu = false; ui.alert = AlertSpec("New Folder", null) { b.addFolder(it) }
+                    })
+                }
+            }
+            CircleButton(Icons.Filled.Close, "Close", size = 44.dp) { ui.library = false }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+            if (folder == null) {
+                if (seg == 0) b.bookmarks.lastOrNull()?.let { last ->
+                    Row(Modifier.padding(start = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recently Saved", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
+                    // recentlySavedCard — large white card: favicon tile, title, domain, folder
+                    Column(Modifier.padding(horizontal = 16.dp).width(170.dp).clip(RoundedCornerShape(20.dp)).background(Ios.Card)
+                        .clickable { open(b, ui, last.url) }.padding(12.dp)) {
+                        Box(Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(12.dp)).background(Ios.Fill), contentAlignment = Alignment.Center) { LetterIcon(last.url, 44.dp, 10.dp) }
+                        Spacer(Modifier.height(8.dp))
+                        Text(last.title, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(hostOf(last.url), style = TextStyle(fontSize = 12.sp, color = Ios.Secondary), maxLines = 1)
+                    }
+                }
+                // segmentedPill — book | glasses | clock
+                Row(Modifier.padding(16.dp).fillMaxWidth().height(40.dp).clip(CircleShape).background(Ios.Fill).padding(3.dp)) {
+                    listOf(Icons.AutoMirrored.Outlined.MenuBook, Icons.Outlined.Visibility, Icons.Outlined.History).forEachIndexed { i, ic ->
+                        Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (seg == i) Color.White else Color.Transparent).clickable { seg = i },
+                            contentAlignment = Alignment.Center) { Icon(ic, null, Modifier.size(20.dp)) }
+                    }
+                }
+            }
+            when {
+                folder != null -> {
+                    val items = b.bookmarks.filter { it.folder == folder }.let { if (sortByTitle) it.sortedBy { x -> x.title.lowercase() } else it }
+                    SectionHeader("Bookmarks")
+                    WhiteGroup { if (items.isEmpty()) MenuRow("No Bookmarks", enabled = false) {} ; items.forEach { BookmarkRow(b, ui, it) } }
+                }
+                seg == 0 -> {
+                    val loose = b.bookmarks.filter { it.folder.isBlank() }.let { if (sortByTitle) it.sortedBy { x -> x.title.lowercase() } else it }
+                    val folders: @Composable () -> Unit = {
+                        SectionHeader("Folders")
+                        WhiteGroup {
+                            (listOf(FOLDER_FAVORITES) + b.folders).forEachIndexed { i, f ->
+                                if (i > 0) MenuDivider()
+                                MenuRow(f, if (f == FOLDER_FAVORITES) Icons.Filled.Star else Icons.Outlined.Folder, color = if (f == FOLDER_FAVORITES) Ios.Blue else Color.Black, trailing = {
+                                    Text("${b.bookmarks.count { it.folder == f }}", color = Ios.Secondary); Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
+                                }) { folder = f }
+                            }
+                        }
+                    }
+                    if (b.foldersOnTop) folders()
+                    if (loose.isNotEmpty()) { SectionHeader("Bookmarks"); WhiteGroup { loose.forEach { BookmarkRow(b, ui, it) } } }
+                    if (!b.foldersOnTop) folders()
+                }
+                seg == 1 -> {
+                    SectionHeader("Reading List")
+                    WhiteGroup { if (b.readingList.isEmpty()) MenuRow("Add pages with “Add to Reading List”", enabled = false) {}; b.readingList.forEach { BookmarkRow(b, ui, it, reading = true) } }
+                }
+                else -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionHeader("History"); Spacer(Modifier.weight(1f))
+                        Text("Clear", color = Ios.Blue, fontSize = 17.sp, modifier = Modifier.padding(end = 24.dp, top = 14.dp).clickable { b.history.clear(); b.save() })
+                    }
+                    WhiteGroup {
+                        b.history.take(200).forEach { v ->
+                            MenuRow(v.title.ifBlank { hostOf(v.url) }, subtitle = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(v.time)),
+                                trailing = { LetterIcon(v.url, 22.dp, 5.dp) }) { open(b, ui, v.url) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun open(b: Browser, ui: Ui, url: String) {
+    val t = b.currentTab
+    if (t != null && t.url == null) b.load(t, url) else b.newTab(if (b.space == SPACE_PRIVATE) SPACE_PRIVATE else b.space, url)
+    ui.library = false
+}
+
+/** bookmarkRow — favicon + title; tap opens, long-press opens Copy / Open in New Tab / Open in Tab Group / Edit / Delete. */
+@Composable
+private fun BookmarkRow(b: Browser, ui: Ui, bm: Bookmark, reading: Boolean = false) {
+    var menu by remember { mutableStateOf(false) }
+    var groups by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (b.compactRows) 50.dp else 64.dp)
+            .combinedClickable(onClick = { open(b, ui, bm.url) }, onLongClick = { menu = true }).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            LetterIcon(bm.url, if (b.compactRows) 28.dp else 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(bm.title, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!b.compactRows || reading) Text(hostOf(bm.url), fontSize = 13.sp, color = Ios.Secondary, maxLines = 1)
+            }
+        }
+        DropdownMenu(menu, { menu = false; groups = false }) {
+            DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { b.copy(bm.url); menu = false })
+            DropdownMenuItem(text = { Text("Open in New Tab") }, leadingIcon = { Icon(Icons.Outlined.AddBox, null) }, onClick = {
+                b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, bm.url); menu = false; ui.library = false
+            })
+            DropdownMenuItem(text = { Text("Open in Tab Group") }, leadingIcon = { Icon(Icons.Outlined.FilterNone, null) },
+                trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }, onClick = { groups = !groups })
+            if (groups) (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                DropdownMenuItem(text = { Text("    " + b.spaceName(s)) }, onClick = { b.newTab(s, bm.url); menu = false; ui.library = false })
+            }
+            if (!reading) DropdownMenuItem(text = { Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = {
+                menu = false; ui.addBookmark = BookmarkDraft(bm.title, bm.url, editing = bm)
+            })
+            DropdownMenuItem(text = { Text("Delete", color = Ios.Red) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Ios.Red) }, onClick = { b.deleteBookmark(bm); menu = false })
+        }
+    }
+}
+
+/** addBookmarkSheet — see file header. Location defaults to Favorites (as on iOS). */
+@Composable
+fun AddBookmarkSheet(b: Browser, ui: Ui, draft: BookmarkDraft) {
+    var title by remember { mutableStateOf(draft.title.ifBlank { hostOf(draft.url) }) }
+    var url by remember { mutableStateOf(draft.url) }
+    var folder by remember { mutableStateOf(draft.editing?.folder?.ifBlank { null } ?: FOLDER_FAVORITES) }
+    val fr = remember { FocusRequester() }
+    Scrim(Color(0x33000000)) { ui.addBookmark = null }
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg).imePadding()) {
+        Box(Modifier.fillMaxWidth().padding(14.dp)) {
+            CircleButton(Icons.Filled.Close, "Cancel", size = 44.dp) { ui.addBookmark = null }
+            Text(if (draft.editing != null) "Edit Bookmark" else "Add Bookmark", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))
+            // saveBluePill — small blue capsule "Save" top-right
+            Text("Save", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                modifier = Modifier.align(Alignment.CenterEnd).clip(CircleShape).background(Ios.Blue).clickable {
+                    val e = draft.editing
+                    if (e != null) b.updateBookmark(e, title, url, folder) else b.addBookmark(title, url, folder)
+                    ui.addBookmark = null; ui.toast = "Bookmark saved"
+                }.padding(horizontal = 16.dp, vertical = 9.dp))
+        }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Card).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                LetterIcon(url, 56.dp, 12.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicTextField(title, { title = it }, singleLine = true, textStyle = TextStyle(fontSize = 15.sp), cursorBrush = SolidColor(Ios.Blue),
+                        modifier = Modifier.fillMaxWidth().focusRequester(fr))
+                    MenuDivider()
+                    BasicTextField(url, { url = it }, singleLine = true, textStyle = TextStyle(fontSize = 15.sp, color = Ios.Secondary), cursorBrush = SolidColor(Ios.Blue),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                }
+            }
+            SectionHeader("Location")
+            WhiteGroup {
+                (listOf(FOLDER_FAVORITES) + b.folders + listOf("")).forEachIndexed { i, f ->
+                    if (i > 0) MenuDivider()
+                    MenuRow(if (f.isBlank()) "Bookmarks" else f, if (f == FOLDER_FAVORITES) Icons.Outlined.StarBorder else Icons.Outlined.Folder,
+                        color = if (f == FOLDER_FAVORITES) Ios.Blue else Color.Black,
+                        trailing = { if (folder == f) Icon(Icons.Filled.Check, null, tint = Ios.Blue) }) { folder = f }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { fr.requestFocus() }
+}

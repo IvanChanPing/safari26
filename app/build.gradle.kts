@@ -17,8 +17,20 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "0.2"
-        // arm64 = the phone; x86_64 = redroid on the box.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // Error/crash reporter host (Diag.kt), injected from CI secret SAFARI26_DIAG_HOST; blank = reporter off.
+        val diagHost = providers.environmentVariable("SAFARI26_DIAG_HOST").orElse("").get().trimEnd('/')
+        require(diagHost.isEmpty() || diagHost.matches(Regex("https://[A-Za-z0-9._:-]+")))
+        buildConfigField("String", "DIAG_HOST", "\"$diagHost\"")
+    }
+
+    // One APK per ABI: arm64-v8a = the phone, x86_64 = redroid on the box (GeckoView's libxul is ~160 MB per ABI).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
     }
 
     // One fixed signing key for every build (local + CI) so each APK installs over the last.
@@ -40,9 +52,13 @@ android {
     }
     tasks.withType<KotlinCompile>().configureEach { compilerOptions.jvmTarget.set(JvmTarget.JVM_17) }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // Compress native libs in the APK (download size ~half; Android extracts them at install).
+        jniLibs.useLegacyPackaging = true
+    }
 }
 
 dependencies {

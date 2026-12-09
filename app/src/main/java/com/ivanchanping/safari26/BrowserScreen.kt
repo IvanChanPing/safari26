@@ -1,0 +1,308 @@
+package com.ivanchanping.safari26
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.automirrored.outlined.Subject
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
+import kotlin.math.abs
+
+/**
+ * BrowserScreen.kt — the main Safari screen (everything the user sees outside the full-screen sheets).
+ *
+ * Layers, bottom to top:
+ *  1. pageView — one GeckoView showing the current tab's session (or the shared reader session when Reader is on).
+ *  2. Start Page (StartPage.kt) when the current tab has no URL.
+ *  3. tabGroupPill — small glass capsule "Test >" top-left when inside a named Tab Group; tap = tab overview.
+ *  4. bottomBar — floating Back circle (or Back+Forward capsule) · address capsule · ••• circle, 34dp above the bottom.
+ *     Address capsule: page-menu button (left) · domain · reload/stop (right) · thin blue progress line.
+ *     Gestures on the capsule: tap = search; swipe right-to-left = next tab, left-to-right = previous tab (iOS 26, verified
+ *     in the sim capture shots 0376-0381); swipe up = tab overview.
+ *  5. overlays: page menu, Page Menu sheet, ••• menu, link long-press menu, search, find bar, tab overview, Tab Groups
+ *     sheet, bookmarks library, Add Bookmark, alerts, website permission prompt, text-size pill, toast.
+ * Status: compile target for CI; on-device behaviour UNVERIFIED until the user runs the APK.
+ */
+class Ui {
+    var pageMenu by mutableStateOf(false)
+    var pageSheet by mutableStateOf(false)
+    var moreMenu by mutableStateOf(false)
+    var search by mutableStateOf(false)
+    var find by mutableStateOf<String?>(null)          // non-null = find bar open (initial text)
+    var overview by mutableStateOf(false)
+    var manageGroups by mutableStateOf(false)
+    var library by mutableStateOf(false)
+    var addBookmark by mutableStateOf<BookmarkDraft?>(null)
+    var alert by mutableStateOf<AlertSpec?>(null)
+    var link by mutableStateOf<LinkSpec?>(null)
+    var textPill by mutableStateOf(false)
+    var hideToolbar by mutableStateOf(false)
+    var security by mutableStateOf(false)
+    var privateIntro by mutableStateOf(false)
+    var permission by mutableStateOf<PermissionAsk?>(null)
+    var toast by mutableStateOf<String?>(null)
+    var customize by mutableStateOf(false)
+    fun anyOpen() = pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
+        addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize
+    fun closeTop(): Boolean {
+        when {
+            alert != null -> alert = null
+            permission != null -> { permission?.answer?.invoke(false); permission = null }
+            addBookmark != null -> addBookmark = null
+            link != null -> link = null
+            privateIntro -> privateIntro = false
+            manageGroups -> manageGroups = false
+            security -> security = false
+            customize -> customize = false
+            pageSheet -> pageSheet = false
+            library -> library = false
+            overview -> overview = false
+            find != null -> find = null
+            search -> search = false
+            pageMenu -> pageMenu = false
+            moreMenu -> moreMenu = false
+            textPill -> textPill = false
+            else -> return false
+        }
+        return true
+    }
+}
+
+data class AlertSpec(val title: String, val message: String?, val initial: String = "", val ok: String = "OK", val onOk: (String) -> Unit)
+data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean)
+data class BookmarkDraft(val title: String, val url: String, val editing: Bookmark? = null)
+
+private val iosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)   // CAMediaTimingFunction default
+
+@Composable
+fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
+    val ctx = LocalContext.current
+    val tab = b.currentTab
+    val pageView = remember { GeckoView(ctx) }
+    val private = b.space == SPACE_PRIVATE
+
+    // Which session the GeckoView shows: the tab's own, or the shared reader session while Reader is on.
+    val shown: GeckoSession? = when {
+        tab == null || tab.url == null -> null
+        tab.reader -> b.readerSession
+        else -> tab.session
+    }
+    LaunchedEffect(tab?.id, tab?.url != null) { tab?.let { b.wake(it) } }
+    LaunchedEffect(shown) {
+        val s = shown
+        if (pageView.session !== s) {
+            if (pageView.session != null) pageView.releaseSession()
+            if (s != null) {
+                var n = 0
+                while (!s.isOpen && n++ < 40) delay(50)   // onNewSession: GeckoView opens the returned session itself
+                if (s.isOpen) pageView.setSession(s)
+            }
+        }
+    }
+    // Reader view (re)render when Reader turns on, the URL changes, or theme/font change.
+    LaunchedEffect(tab?.reader, tab?.url, b.readerTheme, b.readerFont) {
+        val t = tab ?: return@LaunchedEffect
+        if (!t.reader || t.url == null) return@LaunchedEffect
+        val rs = b.readerSession ?: GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(true).build()).also { it.open(b.runtime); b.readerSession = it }
+        Reader.show(t.url!!, rs, b.readerTheme, b.readerFont) { t.reader = false; ui.toast = "Reader is not available for this page" }
+    }
+    LaunchedEffect(ui.toast) { if (ui.toast != null) { delay(2200); ui.toast = null } }
+
+    fun capture(t: Tab?) { if (t != null && t.url != null && pageView.session != null) pageView.capturePixels().accept({ bmp -> b.setThumb(t, bmp) }, { }) }
+    fun openOverview() { capture(tab); ui.overview = true }
+
+    BackHandler(enabled = true) {
+        if (ui.closeTop()) return@BackHandler
+        val t = b.currentTab
+        when {
+            t?.reader == true -> t.reader = false
+            t?.canBack == true -> t.session?.goBack()
+            else -> (ctx as? android.app.Activity)?.moveTaskToBack(true)
+        }
+    }
+
+    val groupName = b.groupName(b.space)
+    Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
+        // 1. pageView
+        AndroidView(
+            factory = { pageView },
+            modifier = Modifier.fillMaxSize().background(Color.White).statusBarsPadding()
+                .padding(top = if (groupName != null) 40.dp else 0.dp)
+        )
+        // 2. Start Page for an empty tab
+        if (tab == null || tab.url == null) {
+            if (tab == null && private) PrivateEmpty(b, ui) else
+            StartPage(b, private, onOpen = { url -> b.currentTab?.let { t -> b.load(t, url) } }, onCustomize = { ui.customize = true },
+                topInset = if (groupName != null) 40.dp else 0.dp)
+        }
+        // 3. tabGroupPill
+        if (groupName != null && !ui.overview) {
+            Row(
+                Modifier.statusBarsPadding().padding(start = 16.dp, top = 4.dp).height(32.dp).clip(CircleShape)
+                    .background(Ios.Glass).clickable { openOverview() }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(groupName, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Ios.Secondary)
+            }
+        }
+        // 4. bottomBar (or the hidden-toolbar domain chip)
+        if (!ui.overview && !ui.search && ui.find == null) {
+            if (ui.hideToolbar && tab?.url != null) {
+                Text(tab.host, style = TextStyle(fontSize = 13.sp, color = Color.Black),
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
+                        .clip(CircleShape).background(Ios.Glass).clickable { ui.hideToolbar = false }.padding(horizontal = 14.dp, vertical = 6.dp))
+            } else {
+                BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter),
+                    onSwitch = { dir -> capture(tab); b.switchBy(dir) }, onOverview = { openOverview() })
+            }
+        }
+        // 5. overlays
+        if (ui.pageMenu && tab != null) PageMenu(b, ui, tab)
+        if (ui.textPill) TextSizePill(b, ui)
+        if (ui.moreMenu) MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() })
+        ui.link?.let { LinkMenu(b, ui, it) }
+        if (ui.search) SearchOverlay(b, ui, tab)
+        ui.find?.let { if (tab?.session != null) FindBar(ui, tab.session!!, it) }
+        if (ui.pageSheet && tab != null) PageMenuSheet(b, ui, tab)
+        if (ui.security && tab != null) SecuritySheet(tab) { ui.security = false }
+        if (ui.overview) TabOverview(b, ui, unlockPrivate)
+        if (ui.manageGroups) ManageGroupsSheet(b, ui, unlockPrivate)
+        if (ui.privateIntro) PrivateIntroSheet(b, ui, unlockPrivate)
+        if (ui.library) LibrarySheet(b, ui)
+        if (ui.customize) CustomizeSheet(b) { ui.customize = false }
+        ui.addBookmark?.let { AddBookmarkSheet(b, ui, it) }
+        ui.alert?.let { a -> InputAlert(a.title, a.message, a.initial, a.ok, onCancel = { ui.alert = null }) { ui.alert = null; a.onOk(it) } }
+        ui.permission?.let { p ->
+            ConfirmAlert("“${p.host}” Would Like to Use Your ${p.what}", "You can change this in Website Settings in the page menu.", "Don’t Allow", "Allow",
+                onNo = { ui.permission = null; p.answer(false) }, onYes = { ui.permission = null; p.answer(true) })
+        }
+        // toast — small dark capsule at the top
+        AnimatedVisibility(ui.toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+            enter = fadeIn(tween(200, easing = iosEase)) + slideInVertically(tween(250, easing = iosEase)) { -it },
+            exit = fadeOut(tween(200, easing = iosEase))) {
+            Text(ui.toast ?: "", style = TextStyle(fontSize = 15.sp, color = Color.White),
+                modifier = Modifier.clip(CircleShape).background(Color(0xE6202022)).padding(horizontal = 16.dp, vertical = 10.dp))
+        }
+    }
+}
+
+/** bottomBar — the three floating controls along the bottom (see file header). */
+@Composable
+private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onSwitch: (Int) -> Unit, onOverview: () -> Unit) {
+    val px = with(LocalDensity.current) { 70.dp.toPx() }
+    val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
+    val ink = if (private) Color.White else Color.Black
+    Row(
+        modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 26.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        val onPage = tab?.url != null
+        if (onPage && tab!!.canForward) {
+            // backForwardCapsule — one glass capsule holding < and > when there is forward history
+            Row(Modifier.height(48.dp).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clickable(enabled = tab.canBack) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
+                }
+                Box(Modifier.size(48.dp).clickable { tab.session?.goForward() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", Modifier.size(20.dp), tint = ink)
+                }
+            }
+        } else {
+            // backCircle — disabled grey chevron on the Start Page / first page
+            CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", fill = fill, tint = ink,
+                enabled = tab?.reader == true || tab?.canBack == true) { if (tab?.reader == true) tab.reader = false else tab?.session?.goBack() }
+        }
+        // addressCapsule
+        Box(
+            Modifier.weight(1f).height(48.dp).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+                .clip(CircleShape).background(fill)
+                .pointerInput(tab?.id) {
+                    var dx = 0f; var dy = 0f
+                    detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
+                        if (abs(dx) > abs(dy) && abs(dx) > px) onSwitch(if (dx < 0) 1 else -1)
+                        else if (-dy > px * 0.7f) onOverview()
+                    }) { change, d -> change.consume(); dx += d.x; dy += d.y }
+                }
+                .clickable { ui.search = true }
+        ) {
+            if (!onPage) {
+                Row(Modifier.fillMaxSize().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Search, null, Modifier.size(21.dp), tint = ink)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Search or enter website", style = TextStyle(fontSize = 17.sp, color = if (private) Color(0xFFAEAEB2) else Ios.Placeholder), maxLines = 1)
+                }
+            } else {
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    // pageMenuButton — left icon; a filled blue circle with the reader glyph while Reader is on
+                    Box(Modifier.size(48.dp).clickable { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
+                        if (tab!!.reader) Box(Modifier.size(30.dp).clip(CircleShape).background(Ios.Blue), contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Page Menu", Modifier.size(18.dp), tint = Color.White)
+                        } else Icon(Icons.AutoMirrored.Outlined.Subject, "Page Menu", Modifier.size(22.dp), tint = ink)
+                    }
+                    Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink),
+                        maxLines = 1, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(44.dp).clickable { if (tab.loading) tab.session?.stop() else tab.session?.reload() }, contentAlignment = Alignment.Center) {
+                        Icon(if (tab.loading) Icons.Filled.Close else Icons.Filled.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.size(21.dp), tint = ink)
+                    }
+                }
+                // progressLine — thin blue line along the bottom of the capsule while loading
+                if (tab!!.loading) Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp).fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f)
+                    .height(2.dp).background(Ios.Blue))
+            }
+        }
+        CircleButton(Icons.Filled.MoreHoriz, "More", fill = fill, tint = ink) { ui.moreMenu = true }
+    }
+}
+
+/** textSizePill — floating white "A | A" capsule above the bottom bar (iOS collapses the page menu into it). */
+@Composable
+private fun TextSizePill(b: Browser, ui: Ui) {
+    Scrim(Color.Transparent) { ui.textPill = false }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+        GlassPanel(Modifier.width(200.dp), radius = 26.dp) {
+            Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor - 0.1f) }, contentAlignment = Alignment.Center) { Text("A", fontSize = 14.sp) }
+                Text("${(b.fontFactor * 100).toInt()}%", style = TextStyle(fontSize = 13.sp, color = Ios.Secondary))
+                Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor + 0.1f) }, contentAlignment = Alignment.Center) { Text("A", fontSize = 21.sp) }
+            }
+        }
+    }
+}

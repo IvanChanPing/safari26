@@ -1,10 +1,16 @@
 package com.ivanchanping.safari26
 
+import android.content.Intent
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Color as AColor
 
 /**
@@ -12,12 +18,58 @@ import android.graphics.Color as AColor
  * light grouped background, as on iOS.
  */
 class MainActivity : ComponentActivity() {
+    // v0.2: owns the Browser (engine + data) and Ui (overlay state); provides website runtime permissions,
+    // the Locked Private Browsing unlock prompt, and http(s) links opened from other apps.
+    private lateinit var browser: Browser
+    private val ui = Ui()
+    private var permDone: ((Boolean) -> Unit)? = null
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        permDone?.invoke(r.values.all { it }); permDone = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        setContent { StartPage() }
+        Diag.start()
+        browser = Browser(this).apply {
+            onLinkLongPress = { tab, el ->
+                val isImage = el.linkUri == null
+                ui.link = LinkSpec(tab, (el.linkUri ?: el.srcUri ?: "").toString(), (el.title ?: el.linkText ?: "").toString(), isImage)
+            }
+            onPermissionAsk = { ui.permission = it }
+            onToast = { ui.toast = it }
+            onAndroidPermissions = { perms, done -> permDone = done; permLauncher.launch(perms) }
+        }
+        handleIntent(intent)
+        setContent { BrowserScreen(browser, ui, ::unlockPrivate) }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
+
+    private fun handleIntent(i: Intent?) {
+        val url = i?.data?.toString() ?: return
+        if (i.action == Intent.ACTION_VIEW && (url.startsWith("http://") || url.startsWith("https://"))) {
+            browser.newTab(if (browser.space == SPACE_PRIVATE) SPACE_DEFAULT else browser.space, url)
+        }
+    }
+
+    override fun onStop() { super.onStop(); browser.onBackground() }
+
+    /** Locked Private Browsing: biometric or device screen lock (API 28+). Below API 28 there is no system prompt -> opens directly. */
+    private fun unlockPrivate(onOk: () -> Unit) {
+        if (Build.VERSION.SDK_INT < 28) { onOk(); return }
+        val b = BiometricPrompt.Builder(this).setTitle("Unlock Private Browsing")
+        if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+        b.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { onOk() }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT) onOk()
+                else ui.toast = errString?.toString() ?: "Not unlocked"
+            }
+        })
     }
 }

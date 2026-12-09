@@ -1,0 +1,506 @@
+package com.ivanchanping.safari26
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import org.json.JSONArray
+import org.json.JSONObject
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.ContentBlocking
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.WebResponse
+import java.io.File
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.util.concurrent.Executors
+
+/**
+ * Browser.kt — the engine + data layer of Safari26.
+ *
+ * - One process-wide GeckoRuntime (Firefox engine, GeckoView 162) with strict privacy defaults:
+ *   Enhanced Tracking Protection STRICT, strict social tracking, cookies isolated per site (Total Cookie Protection),
+ *   cookie purging, query-parameter stripping, Global Privacy Control. Text size = runtime fontSizeFactor (the A/A buttons).
+ * - Tabs live in "spaces": the unnamed default set ("N Tabs"), user Tab Groups, and Private. Each Tab owns one GeckoSession,
+ *   created lazily the first time it loads a page (a tab with url == null shows the Start Page).
+ * - Bookmarks (folders: Favorites + user folders), Reading List, History, Recently Closed, per-site settings and the
+ *   7-day tracker count are saved as JSON in SharedPreferences. Private tabs/history are never saved.
+ */
+object Gecko {
+    @Volatile private var rt: GeckoRuntime? = null
+    fun runtime(ctx: Context, fontFactor: Float): GeckoRuntime = rt ?: synchronized(this) {
+        rt ?: run {
+            val isolate = ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+            val blocking = ContentBlocking.Settings.Builder()
+                .antiTracking(ContentBlocking.AntiTracking.STRICT)
+                .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
+                .strictSocialTrackingProtection(true)
+                .cookieBehavior(isolate)
+                .cookieBehaviorPrivateMode(isolate)
+                .cookiePurging(true)
+                .queryParameterStrippingEnabled(true)
+                .queryParameterStrippingPrivateBrowsingEnabled(true)
+                .build()
+            val settings = GeckoRuntimeSettings.Builder()
+                .contentBlocking(blocking)
+                .globalPrivacyControlEnabled(true)
+                .automaticFontSizeAdjustment(false)
+                .fontSizeFactor(fontFactor)
+                .consoleOutput(false)
+                .build()
+            GeckoRuntime.create(ctx.applicationContext, settings).also { rt = it }
+        }
+    }
+}
+
+const val SPACE_DEFAULT = ""
+const val SPACE_PRIVATE = "private"
+const val FOLDER_FAVORITES = "Favorites"
+
+class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
+    var groupId by mutableStateOf(groupId)
+    var url by mutableStateOf(url)                 // null = Start Page
+    var title by mutableStateOf("")
+    var canBack by mutableStateOf(false)
+    var canForward by mutableStateOf(false)
+    var progress by mutableIntStateOf(0)
+    var loading by mutableStateOf(false)
+    var secure by mutableStateOf<GeckoSession.ProgressDelegate.SecurityInformation?>(null)
+    var blocked by mutableIntStateOf(0)            // trackers blocked on the current page
+    var desktop by mutableStateOf(false)
+    var reader by mutableStateOf(false)
+    var pinned by mutableStateOf(false)
+    var thumb by mutableStateOf<ImageBitmap?>(null)
+    var lastUsed = System.currentTimeMillis()
+    var session: GeckoSession? = null
+    val host: String get() = hostOf(url)
+}
+
+class Group(val id: String, name: String) { var name by mutableStateOf(name) }
+data class Bookmark(val id: Long, val title: String, val url: String, val folder: String, val added: Long = System.currentTimeMillis())
+data class Visit(val title: String, val url: String, val time: Long)
+
+/** A pending website permission question (Website Settings "Ask"). */
+class PermissionAsk(val host: String, val what: String, val answer: (Boolean) -> Unit)
+
+fun hostOf(url: String?): String = try { Uri.parse(url ?: "").host?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
+
+class Browser(private val ctx: Context) {
+    private val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newFixedThreadPool(2)
+
+    var fontFactor by mutableFloatStateOf(prefs.getFloat("fontFactor", 1f))
+    val runtime: GeckoRuntime = Gecko.runtime(ctx, fontFactor)
+
+    val tabs = mutableStateListOf<Tab>()
+    val groups = mutableStateListOf<Group>()
+    var space by mutableStateOf(SPACE_DEFAULT)
+    private val currentId = mutableStateMapOf<String, Long>()
+    val bookmarks = mutableStateListOf<Bookmark>()
+    val folders = mutableStateListOf<String>()
+    val readingList = mutableStateListOf<Bookmark>()
+    val history = mutableStateListOf<Visit>()
+    val recentlyClosed = mutableStateListOf<Bookmark>()
+    var readerTheme by mutableIntStateOf(prefs.getInt("readerTheme", 0))
+    var readerFont by mutableStateOf(prefs.getString("readerFont", "System") ?: "System")
+    var lockPrivate by mutableStateOf(prefs.getBoolean("lockPrivate", false))
+    var privateIntroSeen by mutableStateOf(prefs.getBoolean("privateIntroSeen", false))
+    var privateUnlocked by mutableStateOf(false)
+    var showFavorites by mutableStateOf(prefs.getBoolean("showFavorites", true))
+    var showPrivacy by mutableStateOf(prefs.getBoolean("showPrivacy", true))
+    var showRecentlyClosed by mutableStateOf(prefs.getBoolean("showRecentlyClosed", true))
+    var onboardingClosed by mutableStateOf(prefs.getBoolean("onboardingClosed", false))
+    var foldersOnTop by mutableStateOf(prefs.getBoolean("foldersOnTop", true))
+    var compactRows by mutableStateOf(prefs.getBoolean("compactRows", true))
+    var trackersWeek by mutableIntStateOf(0)
+    private val trackerDays = HashMap<String, Int>()
+
+    /** UI hooks, set by BrowserScreen. */
+    var onLinkLongPress: ((Tab, GeckoSession.ContentDelegate.ContextElement) -> Unit)? = null
+    var onPermissionAsk: ((PermissionAsk) -> Unit)? = null
+    var onAndroidPermissions: ((Array<String>, (Boolean) -> Unit) -> Unit)? = null
+    var onToast: ((String) -> Unit)? = null
+    var onCurrentChanged: (() -> Unit)? = null
+    var readerSession: GeckoSession? = null
+
+    init { load(); if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null) }
+
+    // ---------------------------------------------------------------- tabs
+    fun tabsIn(s: String): List<Tab> = tabs.filter { it.groupId == s }.sortedByDescending { it.pinned }
+    val currentTab: Tab? get() = tabs.firstOrNull { it.id == currentId[space] } ?: tabsIn(space).lastOrNull()
+    fun spaceName(s: String): String = when (s) {
+        SPACE_PRIVATE -> "Private"
+        SPACE_DEFAULT -> tabsIn(SPACE_DEFAULT).size.let { if (it == 1) "1 Tab" else "$it Tabs" }
+        else -> groups.firstOrNull { it.id == s }?.name ?: ""
+    }
+    fun groupName(s: String): String? = groups.firstOrNull { it.id == s }?.name
+
+    fun newTab(inSpace: String, url: String?, select: Boolean = true): Tab {
+        val t = Tab(System.nanoTime(), inSpace, inSpace == SPACE_PRIVATE, null)
+        tabs.add(t)
+        if (url != null) load(t, url)
+        if (select) select(t)
+        save(); return t
+    }
+
+    fun select(t: Tab) {
+        if (t.groupId != space) space = t.groupId
+        currentId[t.groupId] = t.id; t.lastUsed = System.currentTimeMillis()
+        tabs.forEach { it.session?.setActive(it === t) }
+        onCurrentChanged?.invoke()
+    }
+
+    fun closeTab(t: Tab) {
+        if (!t.private && t.url != null) {
+            recentlyClosed.add(0, Bookmark(System.nanoTime(), t.title.ifBlank { t.host }, t.url!!, ""))
+            while (recentlyClosed.size > 10) recentlyClosed.removeAt(recentlyClosed.lastIndex)
+        }
+        t.session?.close(); t.session = null
+        val wasCurrent = currentTab === t
+        tabs.remove(t)
+        if (wasCurrent) {
+            val rest = tabsIn(t.groupId)
+            if (rest.isNotEmpty()) select(rest.maxBy { it.lastUsed })
+            else if (t.groupId != SPACE_PRIVATE) newTab(t.groupId, null) else { currentId.remove(SPACE_PRIVATE); onCurrentChanged?.invoke() }
+        }
+        save()
+    }
+
+    /** Swipe on the address bar: +1 = next tab, -1 = previous tab, within the current space. */
+    fun switchBy(dir: Int) {
+        val list = tabsIn(space); val cur = currentTab ?: return
+        val i = list.indexOf(cur) + dir
+        if (i in list.indices) select(list[i])
+    }
+
+    fun moveToGroup(t: Tab, groupId: String) { t.groupId = groupId; select(t); save() }
+
+    fun createGroup(name: String): Group = Group("g" + System.nanoTime(), name.ifBlank { "Untitled" }).also { groups.add(it); save() }
+    fun renameGroup(id: String, name: String) { groups.firstOrNull { it.id == id }?.name = name; save() }
+    fun deleteGroup(id: String) {
+        tabsIn(id).forEach { it.session?.close() }
+        tabs.removeAll { it.groupId == id }; groups.removeAll { it.id == id }
+        if (space == id) { space = SPACE_DEFAULT; if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null) }
+        save()
+    }
+
+    fun arrange(byTitle: Boolean) {
+        val inSpace = tabsIn(space); tabs.removeAll(inSpace)
+        tabs.addAll(if (byTitle) inSpace.sortedBy { it.title.lowercase() } else inSpace.sortedBy { it.host })
+        save()
+    }
+
+    // ---------------------------------------------------------------- loading
+    fun load(t: Tab, input: String) {
+        val url = toUrl(input)
+        t.url = url; t.reader = false
+        val s = ensureSession(t)
+        s.loadUri(url)
+        if (!t.private) save()
+    }
+
+    fun toUrl(input: String): String {
+        val s = input.trim()
+        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(s) || s.startsWith("about:")) return s
+        if (!s.contains(' ') && Regex("^[^\\s/]+\\.[a-zA-Z]{2,}(:\\d+)?(/.*)?$").matches(s)) return "https://$s"
+        return "https://www.google.com/search?q=" + URLEncoder.encode(s, "UTF-8")
+    }
+
+    fun ensureSession(t: Tab, open: Boolean = true): GeckoSession {
+        t.session?.let { return it }
+        val settings = GeckoSessionSettings.Builder()
+            .usePrivateMode(t.private)
+            .userAgentMode(if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+            .viewportMode(if (t.desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+            .build()
+        val s = GeckoSession(settings)
+        wire(t, s)
+        if (open) s.open(runtime)
+        t.session = s
+        return s
+    }
+
+    private fun wire(t: Tab, s: GeckoSession) {
+        s.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
+            override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean?) {
+                if (url != null && !url.startsWith("data:")) { t.url = url; if (!t.private) save() }
+                t.blocked = 0
+            }
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { t.canBack = canGoBack }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward }
+            override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> {
+                // target=_blank / window.open: new tab in the same space; GeckoView opens the returned (unopened) session.
+                val nt = Tab(System.nanoTime(), t.groupId, t.private, uri)
+                tabs.add(nt)
+                val ns = ensureSession(nt, open = false)
+                select(nt)
+                return GeckoResult.fromValue(ns)
+            }
+        })
+        s.setProgressDelegate(object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(session: GeckoSession, url: String) { t.loading = true; t.progress = 5 }
+            override fun onPageStop(session: GeckoSession, success: Boolean) { t.loading = false; t.progress = 100 }
+            override fun onProgressChange(session: GeckoSession, progress: Int) { t.progress = progress }
+            override fun onSecurityChange(session: GeckoSession, securityInfo: GeckoSession.ProgressDelegate.SecurityInformation) { t.secure = securityInfo }
+        })
+        s.setContentDelegate(object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) { t.title = title ?: "" }
+            override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
+                if (element.linkUri != null || element.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE) onLinkLongPress?.invoke(t, element)
+            }
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) { saveDownload(response) }
+            override fun onCloseRequest(session: GeckoSession) { closeTab(t) }
+            override fun onCrash(session: GeckoSession) { recover(t, "crash") }
+            override fun onKill(session: GeckoSession) { recover(t, "kill") }
+        })
+        s.setContentBlockingDelegate(object : ContentBlocking.Delegate {
+            override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {
+                main.post { t.blocked += 1; if (!t.private) countTracker() }
+            }
+        })
+        s.setHistoryDelegate(object : GeckoSession.HistoryDelegate {
+            override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean>? {
+                if (t.private || url.startsWith("data:") || url.startsWith("about:")) return GeckoResult.fromValue(false)
+                main.post {
+                    history.removeAll { it.url == url }
+                    history.add(0, Visit(t.title.ifBlank { hostOf(url) }, url, System.currentTimeMillis()))
+                    while (history.size > 300) history.removeAt(history.lastIndex)
+                    save()
+                }
+                return GeckoResult.fromValue(true)
+            }
+        })
+        s.setPermissionDelegate(object : GeckoSession.PermissionDelegate {
+            override fun onAndroidPermissionsRequest(session: GeckoSession, permissions: Array<out String>?, callback: GeckoSession.PermissionDelegate.Callback) {
+                val p = permissions ?: return callback.grant()
+                val ask = onAndroidPermissions ?: return callback.reject()
+                ask(arrayOf(*p)) { ok -> if (ok) callback.grant() else callback.reject() }
+            }
+            override fun onContentPermissionRequest(session: GeckoSession, perm: GeckoSession.PermissionDelegate.ContentPermission): GeckoResult<Int>? {
+                val allow = GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                val deny = GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                return when (perm.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> {
+                        val host = hostOf(perm.uri)
+                        val r = GeckoResult<Int>()
+                        decide(host, "location", "Location") { ok -> r.complete(if (ok) allow else deny) }
+                        r
+                    }
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> GeckoResult.fromValue(allow)
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> GeckoResult.fromValue(deny)
+                    GeckoSession.PermissionDelegate.PERMISSION_TRACKING,
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> GeckoResult.fromValue(deny)
+                    else -> null
+                }
+            }
+            override fun onMediaPermissionRequest(
+                session: GeckoSession, uri: String,
+                video: Array<out GeckoSession.PermissionDelegate.MediaSource>?, audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                callback: GeckoSession.PermissionDelegate.MediaCallback
+            ) {
+                val host = hostOf(uri)
+                val v = video?.firstOrNull(); val a = audio?.firstOrNull()
+                val key = if (v != null) "camera" else "microphone"
+                decide(host, key, if (v != null) "Camera" else "Microphone") { ok -> if (ok) callback.grant(v, a) else callback.reject() }
+            }
+        })
+    }
+
+    private fun recover(t: Tab, why: String) {
+        Diag.log("content process $why on ${t.host}")
+        main.post {
+            val url = t.url
+            t.session?.close(); t.session = null
+            if (url != null) load(t, url)
+        }
+    }
+
+    // ---------------------------------------------------------------- site settings (Website Settings)
+    fun site(host: String, key: String, def: String = "ask"): String = prefs.getString("site:$host:$key", def) ?: def
+    fun setSite(host: String, key: String, value: String) { prefs.edit().putString("site:$host:$key", value).apply() }
+
+    private fun decide(host: String, key: String, label: String, done: (Boolean) -> Unit) {
+        main.post {
+            when (site(host, key)) {
+                "allow" -> done(true)
+                "deny" -> done(false)
+                else -> onPermissionAsk?.invoke(PermissionAsk(host, label, done)) ?: done(false)
+            }
+        }
+    }
+
+    fun setDesktop(t: Tab, on: Boolean) {
+        t.desktop = on
+        val s = t.session ?: return
+        s.settings.setUserAgentMode(if (on) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+        s.settings.setViewportMode(if (on) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+        s.reload()
+    }
+
+    fun setTextSize(f: Float) {
+        fontFactor = f.coerceIn(0.5f, 3f)
+        runtime.settings.setFontSizeFactor(fontFactor)
+        prefs.edit().putFloat("fontFactor", fontFactor).apply()
+    }
+
+    // ---------------------------------------------------------------- trackers (Privacy Report)
+    private fun countTracker() {
+        val d = LocalDate.now().toString()
+        trackerDays[d] = (trackerDays[d] ?: 0) + 1
+        recountWeek()
+        prefs.edit().putString("trackerDays", JSONObject(trackerDays as Map<*, *>).toString()).apply()
+    }
+    private fun recountWeek() {
+        val cutoff = LocalDate.now().minusDays(6)
+        trackerDays.keys.filter { LocalDate.parse(it).isBefore(cutoff) }.forEach { trackerDays.remove(it) }
+        trackersWeek = trackerDays.values.sum()
+    }
+
+    // ---------------------------------------------------------------- bookmarks / reading list
+    fun addBookmark(title: String, url: String, folder: String) {
+        bookmarks.add(Bookmark(System.nanoTime(), title.ifBlank { hostOf(url) }, url, folder)); save()
+    }
+    fun updateBookmark(old: Bookmark, title: String, url: String, folder: String) {
+        val i = bookmarks.indexOfFirst { it.id == old.id }
+        if (i >= 0) bookmarks[i] = old.copy(title = title, url = url, folder = folder); save()
+    }
+    fun deleteBookmark(b: Bookmark) { bookmarks.removeAll { it.id == b.id }; readingList.removeAll { it.id == b.id }; save() }
+    fun addToReadingList(title: String, url: String) {
+        readingList.removeAll { it.url == url }
+        readingList.add(0, Bookmark(System.nanoTime(), title.ifBlank { hostOf(url) }, url, "")); save()
+        onToast?.invoke("Added to Reading List")
+    }
+    fun addFolder(name: String) { if (name.isNotBlank() && name !in folders && name != FOLDER_FAVORITES) { folders.add(name); save() } }
+
+    fun copy(text: String) {
+        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", text))
+    }
+    fun share(ctxActivity: Context, title: String, url: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_SUBJECT, title)
+        ctxActivity.startActivity(Intent.createChooser(i, null))
+    }
+
+    // ---------------------------------------------------------------- downloads
+    private fun fileName(url: String, headers: Map<String, String>?): String {
+        val cd = headers?.entries?.firstOrNull { it.key.equals("content-disposition", true) }?.value
+        Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?").find(cd ?: "")?.groupValues?.get(1)?.let { return Uri.decode(it) }
+        return Uri.parse(url).lastPathSegment?.takeIf { it.isNotBlank() } ?: "download"
+    }
+
+    private fun saveDownload(r: WebResponse) {
+        val body = r.body ?: return
+        val name = fileName(r.uri, r.headers)
+        val mime = r.headers?.entries?.firstOrNull { it.key.equals("content-type", true) }?.value?.substringBefore(';') ?: "application/octet-stream"
+        io.execute {
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: error("no MediaStore row")
+                    ctx.contentResolver.openOutputStream(uri)!!.use { out -> body.use { it.copyTo(out) } }
+                } else {
+                    val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir
+                    File(dir, name).outputStream().use { out -> body.use { it.copyTo(out) } }
+                }
+                main.post { onToast?.invoke("Downloaded $name") }
+            } catch (e: Exception) {
+                Diag.log("download failed $name: $e")
+                main.post { onToast?.invoke("Download failed") }
+            }
+        }
+    }
+
+    fun downloadLink(url: String) {
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val req = android.app.DownloadManager.Request(Uri.parse(url))
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName(url, null))
+        try { dm.enqueue(req); onToast?.invoke("Downloading…") } catch (e: Exception) { Diag.log("downloadLink: $e"); onToast?.invoke("Download failed") }
+    }
+
+    fun setThumb(t: Tab, bmp: Bitmap?) {
+        if (bmp == null) return
+        val w = 360; val h = (bmp.height * w / bmp.width.coerceAtLeast(1)).coerceAtLeast(1)
+        t.thumb = Bitmap.createScaledBitmap(bmp, w, h, true).asImageBitmap()
+    }
+
+    // ---------------------------------------------------------------- persistence
+    fun save() {
+        val o = JSONObject()
+        o.put("tabs", JSONArray().apply {
+            tabs.filter { !it.private }.forEach { t ->
+                put(JSONObject().put("url", t.url ?: "").put("title", t.title).put("group", t.groupId).put("pinned", t.pinned))
+            }
+        })
+        o.put("groups", JSONArray().apply { groups.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } })
+        o.put("current", JSONObject().apply { currentId.forEach { (k, v) -> tabs.indexOfFirst { it.id == v }.takeIf { it >= 0 }?.let { put(k, it) } } })
+        o.put("space", if (space == SPACE_PRIVATE) SPACE_DEFAULT else space)
+        fun list(l: List<Bookmark>) = JSONArray().apply { l.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("f", it.folder).put("a", it.added)) } }
+        o.put("bookmarks", list(bookmarks)); o.put("reading", list(readingList)); o.put("closed", list(recentlyClosed))
+        o.put("folders", JSONArray(folders.toList()))
+        o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time)) } })
+        prefs.edit().putString("state", o.toString())
+            .putInt("readerTheme", readerTheme).putString("readerFont", readerFont)
+            .putBoolean("lockPrivate", lockPrivate).putBoolean("privateIntroSeen", privateIntroSeen)
+            .putBoolean("showFavorites", showFavorites).putBoolean("showPrivacy", showPrivacy).putBoolean("showRecentlyClosed", showRecentlyClosed)
+            .putBoolean("onboardingClosed", onboardingClosed).putBoolean("foldersOnTop", foldersOnTop).putBoolean("compactRows", compactRows)
+            .apply()
+    }
+
+    private fun load() {
+        try {
+            JSONObject(prefs.getString("trackerDays", "{}")!!).let { j -> j.keys().forEach { trackerDays[it] = j.getInt(it) } }
+            recountWeek()
+            val o = JSONObject(prefs.getString("state", null) ?: return)
+            o.optJSONArray("groups")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { groups.add(Group(it.getString("id"), it.getString("name"))) } }
+            val ids = ArrayList<Long>()
+            o.optJSONArray("tabs")?.let { a ->
+                for (i in 0 until a.length()) a.getJSONObject(i).let { j ->
+                    val t = Tab(System.nanoTime() + i, j.optString("group"), false, j.optString("url").ifBlank { null })
+                    t.title = j.optString("title"); t.pinned = j.optBoolean("pinned")
+                    if (t.groupId != SPACE_DEFAULT && groups.none { it.id == t.groupId }) t.groupId = SPACE_DEFAULT
+                    tabs.add(t); ids.add(t.id)
+                }
+            }
+            o.optJSONObject("current")?.let { c -> c.keys().forEach { k -> ids.getOrNull(c.getInt(k))?.let { currentId[k] = it } } }
+            space = o.optString("space", SPACE_DEFAULT).takeIf { s -> s == SPACE_DEFAULT || groups.any { it.id == s } } ?: SPACE_DEFAULT
+            fun read(key: String, into: MutableList<Bookmark>) = o.optJSONArray(key)?.let { a ->
+                for (i in 0 until a.length()) a.getJSONObject(i).let { into.add(Bookmark(System.nanoTime() + i, it.optString("t"), it.optString("u"), it.optString("f"), it.optLong("a"))) }
+            }
+            read("bookmarks", bookmarks); read("reading", readingList); read("closed", recentlyClosed)
+            o.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) folders.add(a.getString(i)) }
+            o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"))) } }
+        } catch (e: Exception) { Diag.log("state load failed: $e") }
+    }
+
+    /** Tabs restored from disk get their session (and page) when first shown. */
+    fun wake(t: Tab) { if (t.url != null && t.session == null) { ensureSession(t).loadUri(t.url!!) } }
+
+    fun onBackground() { privateUnlocked = false; save() }
+
+    @Suppress("unused") private val keepAllowOrDeny: AllowOrDeny? = null
+}

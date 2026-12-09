@@ -1,0 +1,379 @@
+package com.ivanchanping.safari26
+
+import android.content.Context
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
+import kotlin.concurrent.thread
+
+/**
+ * Menus.kt — Safari's menus, rebuilt from the iOS 26.5 capture (NOTES.md shots 0099-0214, 0369-0374):
+ *  - PageMenu: small glass sheet from the address-bar page button: [Reader card when in Reader] · row [find | A A | •••] ·
+ *    blue "Show Reader"/"Hide Reader".
+ *  - PageMenuSheet: full "Page Menu" sheet (••• in the page menu): Page Actions, Tab Actions, Website Settings for <host>.
+ *  - MoreMenu: bottom-right ••• menu (Share, Add to Favorites, Add Bookmark to… | New Tab, New Private Tab | Bookmarks, All Tabs).
+ *  - LinkMenu: long-press on a link: live preview card + Open / Open in New Tab / Open in Tab Group > / Download Linked File /
+ *    Add to Reading List / Copy Link / Share.
+ * Not built (iOS-only features with no engine equivalent): Highlights card, Hide Distracting Items, the Page Menu "Edit".
+ */
+
+/** pageMenu — compact glass sheet above the bottom bar, page dimmed behind. */
+@Composable
+fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
+    Scrim { ui.pageMenu = false }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
+        GlassPanel(Modifier.fillMaxWidth(), radius = 32.dp) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (tab.reader) ReaderCard(b)
+                // controlRow — [find] [A | A] [•••], each a grey rounded tile
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Ios.Fill).clickable { ui.pageMenu = false; ui.find = "" }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.FindInPage, "Find on Page", Modifier.size(24.dp))
+                    }
+                    Row(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp)).background(Ios.Fill)) {
+                        Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor - 0.1f); ui.pageMenu = false }, contentAlignment = Alignment.Center) { Text("A", fontSize = 14.sp) }
+                        Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor + 0.1f); ui.pageMenu = false; ui.textPill = true }, contentAlignment = Alignment.Center) { Text("A", fontSize = 22.sp) }
+                    }
+                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Ios.Fill).clickable { ui.pageMenu = false; ui.pageSheet = true }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.MoreHoriz, "Page Menu", Modifier.size(24.dp))
+                    }
+                }
+                BluePill(if (tab.reader) "Hide Reader" else "Show Reader", Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Outlined.ChromeReaderMode) {
+                    tab.reader = !tab.reader; ui.pageMenu = false
+                }
+            }
+        }
+    }
+}
+
+/** readerCard — "Reader" label, font popup (name + up/down chevrons) and 4 theme circles (white/sepia/gray/black). */
+@Composable
+private fun ReaderCard(b: Browser) {
+    var fontMenu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ios.Fill).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Reader", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            Box {
+                Row(Modifier.clip(CircleShape).clickable { fontMenu = true }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(b.readerFont, fontSize = 15.sp); Icon(Icons.Filled.UnfoldMore, null, Modifier.size(16.dp))
+                }
+                DropdownMenu(fontMenu, { fontMenu = false }) {
+                    Reader.fonts.forEach { (name, css) ->
+                        val fam = when { css.startsWith("serif") -> FontFamily.Serif; css.startsWith("monospace") -> FontFamily.Monospace; else -> FontFamily.SansSerif }
+                        DropdownMenuItem(text = { Text(name, fontFamily = fam) }, onClick = { b.readerFont = name; b.save(); fontMenu = false },
+                            leadingIcon = { if (b.readerFont == name) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) })
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
+            Reader.themes.forEachIndexed { i, th ->
+                val c = Color(android.graphics.Color.parseColor(th.bg))
+                Box(Modifier.size(56.dp).clip(CircleShape).background(c).border(1.dp, Color(0x22000000), CircleShape)
+                    .clickable { b.readerTheme = i; b.save() }, contentAlignment = Alignment.Center) {
+                    if (b.readerTheme == i) Icon(Icons.Filled.Check, null, tint = if (i >= 2) Color.White else Color.Black)
+                }
+            }
+        }
+    }
+}
+
+/** pageMenuSheet — full-height "Page Menu" sheet: round X left, title centered; grouped white lists on grey. */
+@Composable
+fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
+    val ctx = LocalContext.current
+    var moveMenu by remember { mutableStateOf(false) }
+    val host = tab.host
+    Scrim(Color(0x33000000)) { ui.pageSheet = false }
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
+        Box(Modifier.fillMaxWidth().padding(14.dp)) {
+            CircleButton(Icons.Filled.Close, "Close", size = 44.dp) { ui.pageSheet = false }
+            Text("Page Menu", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+            SectionHeader("Page Actions")
+            WhiteGroup {
+                MenuRow("Privacy Report", Icons.Outlined.Shield, subtitle = if (tab.blocked == 0) "No Trackers Contacted" else "${tab.blocked} Trackers Blocked") {
+                    ui.toast = "Trackers blocked this week: ${b.trackersWeek}"
+                }
+                MenuDivider()
+                MenuRow("Hide Toolbar", Icons.Outlined.OpenInFull) { ui.hideToolbar = true; ui.pageSheet = false }
+                MenuDivider()
+                MenuRow(if (tab.desktop) "Request Mobile Website" else "Request Desktop Website", Icons.Outlined.DesktopWindows) {
+                    b.setDesktop(tab, !tab.desktop); ui.pageSheet = false
+                }
+                MenuDivider()
+                MenuRow("Print", Icons.Outlined.Print) { ui.pageSheet = false; tab.session?.let { printPage(ctx, it, tab.title.ifBlank { host }, ui) } }
+                MenuDivider()
+                MenuRow("Report a Website Issue", Icons.Outlined.Report) {
+                    ui.pageSheet = false; b.newTab(b.space, "https://webcompat.com/issues/new?url=" + java.net.URLEncoder.encode(tab.url ?: "", "UTF-8"))
+                }
+                MenuDivider()
+                MenuRow("Connection Security Details", if (tab.secure?.isSecure == true) Icons.Outlined.Lock else Icons.Outlined.LockOpen) { ui.security = true }
+            }
+            SectionHeader("Tab Actions")
+            WhiteGroup {
+                MenuRow("Add to Favorites", Icons.Outlined.StarBorder) { b.addBookmark(tab.title, tab.url ?: "", FOLDER_FAVORITES); ui.toast = "Added to Favorites"; ui.pageSheet = false }
+                MenuDivider()
+                MenuRow("Add Bookmark", Icons.AutoMirrored.Outlined.MenuBook) { ui.pageSheet = false; ui.addBookmark = BookmarkDraft(tab.title, tab.url ?: "") }
+                MenuDivider()
+                MenuRow("Add to Reading List", Icons.Outlined.Visibility) { b.addToReadingList(tab.title, tab.url ?: ""); ui.pageSheet = false }
+                MenuDivider()
+                Box {
+                    MenuRow("Move to Tab Group", Icons.AutoMirrored.Outlined.DriveFileMove) { moveMenu = true }
+                    // moveToTabGroupPopover — "New Tab Group" + every space, current one checked
+                    DropdownMenu(moveMenu, { moveMenu = false }) {
+                        DropdownMenuItem(text = { Text("New Tab Group") }, leadingIcon = { Icon(Icons.Outlined.AddBox, null) }, onClick = {
+                            moveMenu = false
+                            ui.alert = AlertSpec("Move to New Tab Group", "This will move “$host” into a new Tab Group.", ok = "Move") { name ->
+                                b.moveToGroup(tab, b.createGroup(name).id); ui.pageSheet = false
+                            }
+                        })
+                        (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                            DropdownMenuItem(text = { Text(b.spaceName(s)) }, leadingIcon = { if (tab.groupId == s) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                                onClick = { moveMenu = false; b.moveToGroup(tab, s); ui.pageSheet = false })
+                        }
+                    }
+                }
+                MenuDivider()
+                MenuRow(if (tab.pinned) "Unpin Tab" else "Pin Tab", Icons.Outlined.PushPin) { tab.pinned = !tab.pinned; b.save(); ui.pageSheet = false }
+            }
+            SectionHeader("Website Settings for $host")
+            WhiteGroup {
+                ToggleRow("Request Desktop Website", b.site(host, "desktop", "no") == "yes") { on -> b.setSite(host, "desktop", if (on) "yes" else "no"); b.setDesktop(tab, on) }
+                MenuDivider()
+                ToggleRow("Use Reader Automatically", b.site(host, "reader", "no") == "yes") { on -> b.setSite(host, "reader", if (on) "yes" else "no") }
+                MenuDivider()
+                AskRow(b, host, "Camera", "camera"); MenuDivider()
+                AskRow(b, host, "Microphone", "microphone"); MenuDivider()
+                AskRow(b, host, "Location", "location")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, initial: Boolean, onChange: (Boolean) -> Unit) {
+    var on by remember { mutableStateOf(initial) }
+    Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Switch(on, { on = it; onChange(it) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White))
+    }
+}
+
+/** askRow — "Camera   Ask ⌃⌄" row; tapping opens Ask / Deny / Allow. */
+@Composable
+private fun AskRow(b: Browser, host: String, title: String, key: String) {
+    var v by remember { mutableStateOf(b.site(host, key)) }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        MenuRow(title, trailing = {
+            Text(v.replaceFirstChar { it.uppercase() }, fontSize = 17.sp, color = Ios.Secondary)
+            Icon(Icons.Filled.UnfoldMore, null, Modifier.size(16.dp), tint = Ios.Secondary)
+        }) { open = true }
+        DropdownMenu(open, { open = false }) {
+            listOf("ask", "deny", "allow").forEach { opt ->
+                DropdownMenuItem(text = { Text(opt.replaceFirstChar { it.uppercase() }) }, onClick = { v = opt; b.setSite(host, key, opt); open = false },
+                    leadingIcon = { if (v == opt) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) })
+            }
+        }
+    }
+}
+
+/** Print: Gecko renders the page to PDF (saveAsPdf), then Android's print dialog prints that PDF. */
+private fun printPage(ctx: Context, session: GeckoSession, title: String, ui: Ui) {
+    session.saveAsPdf().accept({ stream ->
+        if (stream == null) { ui.toast = "Can’t print this page"; return@accept }
+        thread {
+            val bytes = stream.use { it.readBytes() }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val pm = ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                pm.print(title, object : PrintDocumentAdapter() {
+                    override fun onLayout(o: PrintAttributes?, n: PrintAttributes?, c: CancellationSignal?, cb: PrintDocumentAdapter.LayoutResultCallback, e: Bundle?) {
+                        cb.onLayoutFinished(PrintDocumentInfo.Builder("$title.pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true)
+                    }
+                    override fun onWrite(pages: Array<out PageRange>?, dest: ParcelFileDescriptor, c: CancellationSignal?, cb: PrintDocumentAdapter.WriteResultCallback) {
+                        ParcelFileDescriptor.AutoCloseOutputStream(dest).use { it.write(bytes) }
+                        cb.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    }
+                }, null)
+            }
+        }
+    }, { e -> Diag.log("print failed: $e"); ui.toast = "Can’t print this page" })
+}
+
+/** securitySheet — Connection Security Details: secure/not secure, host, certificate issuer + validity. */
+@Composable
+fun SecuritySheet(tab: Tab, onClose: () -> Unit) {
+    val s = tab.secure
+    val cert = s?.certificate
+    Scrim(Color(0x33000000), onClose)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.padding(24.dp).fillMaxWidth(), radius = 30.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (s?.isSecure == true) "Connection Secure" else "Connection Not Secure", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                Text(tab.host, color = Ios.Secondary)
+                if (cert != null) {
+                    Text("Issued by: " + (cert.issuerX500Principal.name.split(",").firstOrNull { it.trim().startsWith("O=") }?.substringAfter("O=") ?: cert.issuerX500Principal.name), fontSize = 15.sp)
+                    Text("Valid until: ${java.text.DateFormat.getDateInstance().format(cert.notAfter)}", fontSize = 15.sp)
+                }
+                if (s?.isSecure != true) Text("Information you send to this website could be read by others.", fontSize = 15.sp)
+                BluePill("Done", Modifier.fillMaxWidth(), onClick = onClose)
+            }
+        }
+    }
+}
+
+/** moreMenu — bottom-right glass menu from the ••• circle. */
+@Composable
+fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
+    val ctx = LocalContext.current
+    Scrim(Color.Transparent) { ui.moreMenu = false }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(end = 16.dp, bottom = 90.dp), contentAlignment = Alignment.BottomEnd) {
+        GlassPanel(Modifier.width(250.dp), radius = 28.dp) {
+            if (tab?.url != null) {
+                MenuRow("Share", Icons.Outlined.IosShare) { ui.moreMenu = false; b.share(ctx, tab.title, tab.url!!) }
+                MenuRow("Add to Favorites", Icons.Outlined.BookmarkBorder) { ui.moreMenu = false; b.addBookmark(tab.title, tab.url!!, FOLDER_FAVORITES); ui.toast = "Added to Favorites" }
+                MenuRow("Add Bookmark to…", Icons.AutoMirrored.Outlined.MenuBook) { ui.moreMenu = false; ui.addBookmark = BookmarkDraft(tab.title, tab.url!!) }
+                MenuDivider(thick = true)
+            }
+            MenuRow("New Tab", Icons.Filled.Add) { ui.moreMenu = false; b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, null) }
+            MenuRow("New Private Tab", Icons.Outlined.FrontHand) { ui.moreMenu = false; b.newTab(SPACE_PRIVATE, null) }
+            MenuDivider(thick = true)
+            // bookmarksTile + allTabsTile — two icon-over-label tiles side by side
+            Row(Modifier.fillMaxWidth().height(70.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().clickable { ui.moreMenu = false; ui.library = true }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.AutoMirrored.Outlined.MenuBook, null); Text("Bookmarks", fontSize = 12.sp)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().clickable(onClick = onAllTabs), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.Outlined.FilterNone, null); Text("All Tabs", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+/** linkMenu — long-press on a link: live preview card (domain + "Hide preview") above a glass action menu. */
+@Composable
+fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
+    val ctx = LocalContext.current
+    var showPreview by remember { mutableStateOf(!spec.isImage) }
+    var groupsOpen by remember { mutableStateOf(false) }
+    val previewSession = remember {
+        GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(spec.tab.private).build()).also { it.open(b.runtime); it.loadUri(spec.url) }
+    }
+    DisposableEffect(Unit) { onDispose { previewSession.close() } }
+    fun done() { ui.link = null }
+    Scrim(Color(0x55000000), ::done)
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
+        if (showPreview) {
+            Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).background(Color.White).clickable { b.load(spec.tab, spec.url); done() }) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Text(hostOf(spec.url), fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f))
+                    Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.clickable { showPreview = false })
+                }
+                AndroidView({ GeckoView(it).apply { setSession(previewSession) } }, Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        GlassPanel(Modifier.width(280.dp), radius = 26.dp) {
+            if (spec.isImage) {
+                MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
+                MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
+                MenuRow("Copy Image Address", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
+                return@GlassPanel
+            }
+            MenuRow("Open", Icons.Outlined.Explore, enabled = !groupsOpen) { b.load(spec.tab, spec.url); done() }
+            MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url); done() }
+            MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {
+                Icon(if (groupsOpen) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
+            }) { groupsOpen = !groupsOpen }
+            if (groupsOpen) {
+                // Open in Tab Group expands inline: New Tab Group / every space
+                MenuRow("New Tab Group", Icons.Outlined.AddBox) {
+                    done()
+                    ui.alert = AlertSpec("Open in New Tab Group", "This will open “${hostOf(spec.url)}” in a new Tab Group.") { name ->
+                        b.newTab(b.createGroup(name).id, spec.url)
+                    }
+                }
+                (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                    MenuRow(b.spaceName(s), if (s == SPACE_DEFAULT) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) { b.newTab(s, spec.url); done() }
+                }
+            } else {
+                MenuRow("Download Linked File", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
+                MenuRow("Add to Reading List", Icons.Outlined.Visibility) { b.addToReadingList(spec.title, spec.url); done() }
+                MenuRow("Copy Link", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
+                MenuRow("Share…", Icons.Outlined.IosShare) { b.share(ctx, spec.title, spec.url); done() }
+            }
+        }
+    }
+}
+
+/** customizeSheet — Start Page sections on/off (opened by "Customize Start Page" and the Start Page "Edit" pill). */
+@Composable
+fun CustomizeSheet(b: Browser, onClose: () -> Unit) {
+    Scrim(Color(0x33000000), onClose)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg).navigationBarsPadding().padding(bottom = 20.dp)) {
+            Box(Modifier.fillMaxWidth().padding(14.dp)) {
+                CircleButton(Icons.Filled.Close, "Close", size = 44.dp, onClick = onClose)
+                Text("Customize Start Page", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))
+            }
+            WhiteGroup {
+                ToggleRow("Favorites", b.showFavorites) { b.showFavorites = it; b.save() }
+                MenuDivider()
+                ToggleRow("Privacy Report", b.showPrivacy) { b.showPrivacy = it; b.save() }
+                MenuDivider()
+                ToggleRow("Recently Closed Tabs", b.showRecentlyClosed) { b.showRecentlyClosed = it; b.save() }
+            }
+        }
+    }
+}
+
+@Suppress("unused") private val keepStar = Icons.Filled.Star
