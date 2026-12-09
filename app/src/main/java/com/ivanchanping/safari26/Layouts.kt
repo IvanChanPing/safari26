@@ -271,13 +271,21 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val ink = if (private) Color.White else Color.Black
     val m by animateFloatAsState(if (ui.barsMin && tab?.url != null) 1f else 0f, tween(150, easing = IosEase), label = "topMin")
-    Box(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(lerp(44.dp, 30.dp, m))
-        .shadow(12.dp * (1f - m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-        .clip(CircleShape).background((if (private) Color(0xFF3A3A3C) else Color(0xFFFCFCFC)).copy(alpha = 1f - m))
-        .barGestures(tab?.id, px, onSwitch, null).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
-        if (m > 0f) Text(tab?.host ?: "", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink), maxLines = 1,
-            modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
+    // scrolled (m=1): the pill narrows to a small frosted glass capsule around the domain (iOS 1195), never bare text
+    val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val miniW = with(LocalDensity.current) { measurer.measure(tab?.host ?: "", miniStyle).size.width.toDp() } + 28.dp
+    val fill = androidx.compose.ui.graphics.lerp(if (private) Color(0xFF3A3A3C) else Color(0xFFFCFCFC), if (private) Color(0xFF3A3A3C) else Ios.Glass, m)
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
+        val fullW = maxWidth
+        Box(Modifier.align(Alignment.TopCenter).width(lerp(fullW, miniW.coerceAtMost(fullW), m)).height(lerp(44.dp, 30.dp, m))
+            .shadow(lerp(12.dp, 6.dp, m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+            .clip(CircleShape).background(fill)
+            .barGestures(tab?.id, px, onSwitch, null).clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink) }
+            if (m > 0f) Text(tab?.host ?: "", style = miniStyle, maxLines = 1,
+                modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = m })
+        }
     }
 }
 

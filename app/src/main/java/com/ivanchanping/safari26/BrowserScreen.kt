@@ -153,10 +153,14 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (d != 0) { slide.snapTo(d * widthPx); slide.animateTo(0f, tween(Dur.TAB, easing = IosEase)) }
     }
     LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
+    // topScroll — current tab's scroll Y (GeckoView ScrollDelegate = visual viewport offset, CSS px); drives the Top
+    // layout's page inset (topPageSlide below)
+    var topScroll by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     DisposableEffect(b) {
         var lastY = 0
         b.onScroll = { t, y ->
             if (t === b.currentTab) {
+                topScroll = y
                 val dy = y - lastY
                 if (dy > 14 && y > 80) ui.barsMin = true else if (dy < -14 || y < 24) ui.barsMin = false
                 lastY = y
@@ -166,7 +170,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         b.onSelection = { s, sel -> if (s === b.currentTab?.session) ui.selection = sel }
         onDispose { b.onScroll = null; b.onSelection = null }
     }
-    LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false; ui.selection = null }
+    LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false; ui.selection = null; topScroll = 0 }
     val private = b.space == SPACE_PRIVATE
 
     // The GeckoView always shows the tab's own session (Firefox's Reader view loads inside the same tab).
@@ -217,29 +221,41 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val layout = b.tabLayout
     val topPill = layout == "Top" && !ui.overview && ui.find == null && !ui.fullscreen
     val topOff = if (layout == "Top" && !ui.fullscreen) TOP_BAR_SPACE else 0.dp
-    // topPageSlide — Top layout: there is NO flat bar (user 2026-12-09; iOS 1198/1202: the page scrolls up under the
-    // glass pill). Same model Firefox Android uses for its top toolbar (android-components EngineViewClippingBehavior):
-    // the GeckoView keeps its full height and is moved down by translationY = barHeight * shown; setDynamicToolbarMaxHeight
-    // = barHeight and setVerticalClipping = translationY - barHeight keep the page's own layout/fixed bars correct.
-    // shown = 1 with the full pill, 0 once scrolled down (pill shrunk to the small domain, page under it).
-    val topShown by animateFloatAsState(if (layout == "Top" && ui.barsMin && tab?.url != null) 0f else 1f,
-        tween(150, easing = IosEase), label = "topShown")
-    val topOffPx = with(LocalDensity.current) { topOff.toPx() }
+    // topPageSlide — Top layout: there is NO flat bar (user 2026-12-09 "Stil bad top"). iOS 1195/1198: the page always
+    // runs under the status bar and the glass pill; only at the very top of a page does the content start below the
+    // pill (a content inset). Our model: the GeckoView fills the whole screen (no status-bar padding in Top) and is
+    // moved down by T = max(0, H - scrollY*density), H = status bar + pill space, so at scroll 0 content sits under
+    // the pill and once scrolled past H it runs under it. setDynamicToolbarMaxHeight(H) + setVerticalClipping(T - H)
+    // (Fenix EngineViewClippingBehavior model) keep the page's own layout and fixed bars right. Content moves at 2x
+    // speed during the first H px of scroll (no content-inset API in GeckoView).
+    val topLayout = layout == "Top" && !ui.fullscreen
+    val dens = LocalDensity.current
+    val statusPx = if (topLayout) androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toFloat() else 0f
+    val topOffPx = with(dens) { topOff.toPx() }
+    val topH = statusPx + topOffPx
+    val topT = if (topLayout && tab?.url != null) (topH - topScroll * dens.density).coerceIn(0f, topH) else topH
+    val topShown = if (topH > 0f) topT / topH else 1f
     val topOffNow = topOff * topShown
-    LaunchedEffect(topOffPx) { pageView.setDynamicToolbarMaxHeight(topOffPx.toInt()) }
+    LaunchedEffect(topH) { pageView.setDynamicToolbarMaxHeight(topH.toInt()) }
     androidx.compose.runtime.SideEffect {
-        val t = topOffPx * topShown
-        pageView.translationY = t
-        pageView.setVerticalClipping((t - topOffPx).toInt())
+        pageView.translationY = topT
+        pageView.setVerticalClipping((topT - topH).toInt())
     }
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         // 1. pageView
         AndroidView(
             factory = { pageView },
-            modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen) Modifier else Modifier.statusBarsPadding())
+            modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding())
                 .padding(top = if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // Top layout offset = topPageSlide translationY; TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
                 .graphicsLayer { translationX = slide.value; alpha = fade.value }
         )
+        // 1a. topFade — Top layout: soft page-coloured fade over the status bar + upper pill area once content runs under
+        //     the pill (iOS 1195: text scrolling under the status bar fades out instead of showing a hard band)
+        if (topLayout && tab?.url != null && !ui.overview && topShown < 1f) {
+            val bg = if (private) Color(0xFF1C1C1E) else Color.White
+            Box(Modifier.fillMaxWidth().height(with(dens) { statusPx.toDp() } + 34.dp).graphicsLayer { alpha = 1f - topShown }
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.85f), bg.copy(alpha = 0f)))))
+        }
         // 2. Start Page for an empty tab
         if (tab == null || tab.url == null) {
             if (tab == null && private) PrivateEmpty(b, ui) else
