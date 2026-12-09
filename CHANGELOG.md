@@ -9,26 +9,26 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
-- Fingerprinting protection now also adds Safari's small random changes to web audio readings, and websites only see your main language (as in Safari).
-- Fingerprinting protection now also hides the phone's graphics chip name from websites, like Safari.
-- New Settings > User Scripts page: turn user scripts on or off, open the script manager, and find scripts on Greasy Fork.
-- The LibreWolf settings (no link prefetching, shorter referrer for other sites) are now an opt-in switch, Extra Hardening (LibreWolf).
+- Fingerprinting protection now adds Safari's small random changes to web audio readings. Websites also see only your main language as in Safari.
+- Fingerprinting protection now hides the phone's graphics chip name from websites like Safari does.
+- New Settings > User Scripts page. Turn user scripts on or off and open the script manager. Find new scripts on Greasy Fork.
+- The LibreWolf settings are now an opt-in switch called Extra Hardening (LibreWolf). It turns off link prefetching and shortens the referrer sent to other sites.
 - Force Enable Zoom moved to Settings > Page Zoom.
-- Hide IP Address > Through Tor now uses Tor built into the app; the Orbot app is no longer needed.
+- Hide IP Address > Through Tor now uses Tor built into the app. The Orbot app is no longer needed.
 - Long-pressing the address bar now lifts and enlarges the bar like iOS while the menu is open.
-- Compact layout: the lifted address bar stays bright above the dimmed page while that menu is open, and the side buttons fade back (as in iOS).
-- Reader view: the address bar, Share and Copy now use the article's address instead of an internal reader link.
-- Reader view: Reader pages are always recognised, and Show Reader is available again after you leave Reader.
-- Search suggestions now come from the search engine you picked (Google, Yahoo, Bing, DuckDuckGo or Ecosia), not always Google.
-- The address-bar long-press menu sits below the bar in the Top layout and above it in Compact and Bottom, like Safari.
-- Long-press the address bar for Share, Copy, Voice Search, Switch Tab Groups, Move to Tab Group and Close Tab, like Safari.
-- Hide IP Address > Through Tor (Orbot): browse through the Tor network with the free Orbot app, so no website sees your IP address.
-- Block Dangerous Sites (Quad9): encrypted DNS that blocks malware and phishing sites without Google (in addition to, or instead of, Fraudulent Website Warning).
-- User Scripts (Settings): turns on Violentmonkey so you can run Greasemonkey/Tampermonkey user scripts.
-- Stronger privacy after testing against fingerprinting sites: video-call code can no longer see your local IP address, your font list is hidden, links no longer prefetch, and the page you came from is trimmed when you visit another site.
-- New Strongest Protection (Settings > Advanced > Advanced Tracking and Fingerprinting Protection) makes you look like every other user, and video calls only use relay servers so your IP address is never shown.
+- Compact layout: the lifted address bar stays bright above the dimmed page while that menu is open. The side buttons fade back as in iOS.
+- Reader view: the address bar plus Share and Copy now use the article's address instead of an internal reader link.
+- Reader view: Reader pages are always recognised. Show Reader is available again after you leave Reader.
+- Search suggestions now come from the search engine you picked instead of always Google.
+- The address-bar long-press menu sits below the bar in the Top layout and above it in Compact and Bottom like Safari.
+- Long-press the address bar for Share / Copy / Voice Search / Switch Tab Groups / Move to Tab Group / Close Tab like Safari.
+- Hide IP Address > Through Tor (Orbot): browse through the Tor network with the free Orbot app so no website sees your IP address.
+- Block Dangerous Sites (Quad9): encrypted DNS that blocks malware and phishing sites without Google. Use it with or instead of Fraudulent Website Warning.
+- User Scripts (Settings) turns on Violentmonkey so you can run Greasemonkey and Tampermonkey user scripts.
+- Stronger privacy after testing against fingerprinting sites. Video-call code can no longer see your local IP address. Your font list is hidden. Links no longer prefetch. The page you came from is trimmed when you visit another site.
+- New Strongest Protection (Settings > Advanced > Advanced Tracking and Fingerprinting Protection) makes you look like every other user. Video calls then only use relay servers so your IP address is never shown.
 - Opening Google AMP links as the original page can now be turned off.
-- Advanced Tracking and Fingerprinting Protection now covers the same things Safari 26 protects: screen and window size, number of processor cores, the list of voices, web audio, and canvas and WebGL drawing.
+- Advanced Tracking and Fingerprinting Protection now covers what Safari 26 protects: screen and window size plus processor core count plus the voice list plus web audio plus canvas and WebGL drawing.
 - Preload Top Hit: while you type, the browser starts connecting to the best history or bookmark match so it opens faster (not in Private Browsing).
 - Automatically Save Offline: pages you add to the Reading List are kept on the phone, and open from there when you have no connection.
 - Settings > Advanced now explains that Ad Measurement and Apple Pay are Apple services this browser doesn’t have, so nothing is shared either way.
