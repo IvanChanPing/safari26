@@ -95,6 +95,9 @@ object Gecko {
                 // (GeckoRuntimeSettings: general.aboutConfig.enable = false). Opened from Settings > Feature Flags.
                 .aboutConfigEnabled(true)
                 .globalPrivacyControlEnabled(true)
+                // Safari exposes only the primary language in navigator.languages (WebKit NavigatorBase.cpp:143-151);
+                // GeckoView would otherwise send the phone's whole language list (also in Accept-Language)
+                .locales(arrayOf(java.util.Locale.getDefault().toLanguageTag()))
                 .automaticFontSizeAdjustment(false)
                 .fontSizeFactor(fontFactor)
                 .consoleOutput(false)
@@ -195,8 +198,9 @@ const val HIDE_IP_TOR = "Through Tor"
  *  NavigatorHWConcurrency = 4; everyone else Safari buckets <8 cores -> 4 else 8 = Gecko NavigatorHWConcurrencyTiered,
  *  RuntimeService::ClampedHardwareConcurrency, on by default); no speech voices; audio latency fixed; canvas noise;
  *  unmasked WebGL renderer/vendor fixed ("Apple GPU"/"Apple Inc." in Safari) -> WebGLRendererConstant/VendorConstant
- *  ("Mozilla", ClientWebGLContext.cpp). Not matched yet: Safari's multiplicative Web Audio noise (Gecko has none) and
- *  navigator.languages = primary language only. */
+ *  ("Mozilla", ClientWebGLContext.cpp). Web Audio noise (Gecko has none) = FpNoiseExt.kt; navigator.languages = primary
+ *  language only = runtime locales (init). Not built (no Gecko hook): AudioWorklet input noise, form-control value
+ *  hiding and localStorage blocking for tracker scripts, Apple Pay card hiding (no Apple Pay on Android). */
 const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
     "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate,+CanvasRandomization," +
     "+EfficientCanvasRandomization,+WebGLRandomization,+WebGLRendererConstant,+WebGLVendorConstant,+FontVisibilityBaseSystem,+FontVisibilityLangPack"
@@ -265,6 +269,12 @@ class Browser(val ctx: Context) {
      *    never receives a connection and never sees the IP address. (iOS does it by relaying tracker traffic through
      *    Apple's servers; blocking the request is what Firefox can do without a relay.)
      *  Constants verified in GeckoView ContentBlocking.java / GeckoRuntimeSettings.java (tmp/gv). */
+    /** Where Safari-style Web Audio noise applies: "all" / "private" / "off" (FpNoiseExt). */
+    fun fpNoiseMode(): String = when {
+        prefs.getBoolean("set:strongestFp", false) -> "all"
+        else -> when (prefs.getString("set:fpProtect", "Private Browsing")) { "All Browsing" -> "all"; "Off" -> "off"; else -> "private" }
+    }
+
     fun applyEngineSettings() {
         val hideIp = prefs.getString("set:hideIp", "Off") != "Off"
         val track = prefs.getBoolean("set:preventTracking", true) || hideIp
@@ -294,6 +304,7 @@ class Browser(val ctx: Context) {
         val strongest = prefs.getBoolean("set:strongestFp", false)
         if (strongest) { s.setFingerprintingProtection(true); s.setFingerprintingProtectionPrivateBrowsing(true) }
         s.setFingerprintingProtectionOverrides(if (strongest) "+AllTargets" else SAFARI_FP_TARGETS)
+        FpNoiseExt.update(fpNoiseMode())   // Safari's Web Audio noise (Gecko has none): FpNoiseExt.kt
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
         // Safari anti-tracking (user 2026-12-09 "safari anti tracking"), mapped to Gecko's own protections:
@@ -403,6 +414,7 @@ class Browser(val ctx: Context) {
             main.post { onToast?.invoke(when (s) { "ON" -> "Connected to Tor"; "STARTING" -> "Connecting to Tor…"; else -> "Tor: $s" }) }
         }
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
+        FpNoiseExt.install(runtime, fpNoiseMode())            // Safari's Web Audio fingerprinting noise
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
         runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
             override fun onInstallPromptRequest(ext: org.mozilla.geckoview.WebExtension, permissions: Array<String>, origins: Array<String>,

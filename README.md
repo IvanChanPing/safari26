@@ -25,7 +25,7 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
   (Safari 26 also blocks known fingerprinting scripts everywhere).
 - Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing (default) / All Browsing.
   Where it applies it covers what Safari 26 protects: websites get fixed screen and window sizes and processor
-  count, no list of speech voices, and slightly randomised web audio, canvas and WebGL readings. The graphics chip name is hidden too, as in Safari.
+  count, no list of speech voices, and slightly randomised web audio, canvas and WebGL readings. The graphics chip name is hidden too, as in Safari. Web audio readings get the same small random changes Safari makes (sound processing and frequency analysis), and websites only see your main language.
 - Strongest Protection (same page): every fingerprinting protection the engine has, in all browsing, so every user
   looks alike (like Firefox's resistFingerprinting and LibreWolf). Video calls then only use relay servers.
 - Video-call code (WebRTC) never sees your local IP address, and stays inside a proxy when you use one.
