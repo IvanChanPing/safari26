@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.8 — 2026-12-09
+- Long-press a Favorites tile on the Start Page: live preview of the site plus iPhone's menu (Copy, Open in New Tab, Open in Tab Group, Edit, Share, Delete).
 - Bookmarks: "Sort By" opens iPhone's sort list (None, Date Added, Name, Address) on top of the menu, and "Select Bookmarks" lets you tick bookmarks and delete them with the red trash button (or make a new folder), like on iPhone.
 - Bookmarks ••• menu now looks like iPhone's: white glass menu in three groups (Sort By with the current choice under it, Show Folders on Top / Large, Compact / New Folder).
 - Tapping the address bar now animates like on iPhone: the address pill stretches out into the full-width search field, which rides up on top of the keyboard, and the X fades in beside it.

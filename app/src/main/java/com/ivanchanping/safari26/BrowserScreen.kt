@@ -122,7 +122,7 @@ class Ui {
 data class AlertSpec(val title: String, val message: String?, val initial: String = "", val ok: String = "OK", val onOk: (String) -> Unit)
 /** confirmSpec — two-button glass alert (Cancel | action). destructive = red action text on grey pill (iOS capture 0543, delete tab group). */
 data class ConfirmSpec(val title: String, val message: String, val yes: String, val destructive: Boolean = false, val onYes: () -> Unit)
-data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean)
+data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean, val bookmark: Bookmark? = null)
 data class BookmarkDraft(val title: String, val url: String, val editing: Bookmark? = null)
 
 private val iosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)   // CAMediaTimingFunction default
@@ -198,6 +198,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (tab == null || tab.url == null) {
             if (tab == null && private) PrivateEmpty(b, ui) else
             StartPage(b, private, onOpen = { url -> b.currentTab?.let { t -> b.load(t, url) } }, onCustomize = { ui.customize = true },
+                onLongPress = { bm -> b.currentTab?.let { t -> ui.link = LinkSpec(t, bm.url, bm.title, false, bm) } },
                 topInset = if (groupName != null) 40.dp else 0.dp)
         }
         // 3. tabGroupPill

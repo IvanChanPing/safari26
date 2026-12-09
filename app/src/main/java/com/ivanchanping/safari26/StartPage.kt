@@ -3,6 +3,7 @@ package com.ivanchanping.safari26
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,7 +57,8 @@ private object SafariColors {
  * The bottom bar is drawn by BrowserScreen.
  */
 @Composable
-fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomize: () -> Unit, topInset: androidx.compose.ui.unit.Dp) {
+fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomize: () -> Unit, topInset: androidx.compose.ui.unit.Dp,
+              onLongPress: ((Bookmark) -> Unit)? = null) {
     val ink = if (private) Color.White else Color.Black
     val card = if (private) Color(0xFF2C2C2E) else SafariColors.Card
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else SafariColors.PageBg)) {
@@ -87,7 +89,8 @@ fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomiz
                 favs.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
                         row.forEach { f ->
-                            Column(Modifier.weight(1f).clickable { onOpen(f.url) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            // tile long-press (iOS capture 0700-0703) -> live preview + Copy | Open in New Tab, Open in Tab Group > | Edit, Share, Delete
+                            Column(Modifier.weight(1f).combinedClickable(onLongClick = onLongPress?.let { { it(f) } }) { onOpen(f.url) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.size(66.dp).clip(RoundedCornerShape(16.dp)).background(card), contentAlignment = Alignment.Center) {
                                     Text(hostOf(f.url).firstOrNull()?.uppercase() ?: "•", style = TextStyle(fontSize = 30.sp, color = ink))
                                 }
