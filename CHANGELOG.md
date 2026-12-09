@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Hide IP Address "From Trackers" now does something real: every known tracker request is blocked by the engine (strict tracker blocking), so trackers never connect to you and never see your IP — even if Prevent Cross-Site Tracking is off.
 - Settings for Websites now work like iOS: Page Zoom (50–300% for all sites), Request Desktop Website and Reader ("All Websites" switch), Camera / Microphone / Location (Ask / Deny / Allow) set the default every site uses unless that site has its own setting. Hide IP Address opens its Off / From Trackers page (look only).
 - Top layout: scrolling near the top of a page now moves at normal finger speed (the gap under the address pill closes with your drag first, then the page scrolls) instead of twice as fast. Uses Firefox's own nested-scroll page view.
 - Settings now really change the browser: Prevent Cross-Site Tracking, Fraudulent Website Warning and Not Secure Connection Warning switch the engine's tracker blocking, Safe Browsing and HTTPS-Only mode. New Advanced page (like iOS): Website Data (remove all), Advanced Tracking and Fingerprinting Protection (Off / Private Browsing / All Browsing), Block All Cookies, JavaScript on/off, Feature Flags.

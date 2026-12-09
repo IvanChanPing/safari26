@@ -166,9 +166,14 @@ class Browser(val ctx: Context) {
      *  - Advanced Tracking and Fingerprinting Protection (Off / Private Browsing / All Browsing) -> Gecko fingerprinting
      *    protection for private tabs / all tabs
      *  - JavaScript -> javaScriptEnabled
+     *  - Hide IP Address "From Trackers" -> anti-tracking STRICT ("Block all known trackers", ContentBlocking.AntiTracking)
+     *    even when Prevent Cross-Site Tracking is off: Gecko cancels every request to a known tracker, so the tracker
+     *    never receives a connection and never sees the IP address. (iOS does it by relaying tracker traffic through
+     *    Apple's servers; blocking the request is what Firefox can do without a relay.)
      *  Constants verified in GeckoView ContentBlocking.java / GeckoRuntimeSettings.java (tmp/gv). */
     fun applyEngineSettings() {
-        val track = prefs.getBoolean("set:preventTracking", true)
+        val hideIp = prefs.getString("set:hideIp", "Off") == "From Trackers"
+        val track = prefs.getBoolean("set:preventTracking", true) || hideIp
         val noCookies = prefs.getBoolean("set:blockAllCookies", false)
         val cb = runtime.settings.contentBlocking
         cb.setAntiTracking(if (track) ContentBlocking.AntiTracking.STRICT else ContentBlocking.AntiTracking.NONE)

@@ -100,7 +100,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "engine" -> EnginePage(prefs)
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
-                    "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off")
+                    "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
                     in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"))
                     else -> MainPage(b, ui, prefs) { page = it }
                 }
@@ -281,15 +281,15 @@ private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String) {
 }
 
 /** choicePage — plain check-mark list stored in one pref (Hide IP Address: From Trackers / Off, iOS dump safrc-1024).
- *  Hide IP relies on Apple's relay servers, so ours only remembers the choice. */
+ *  Hide IP "From Trackers" -> Browser.applyEngineSettings blocks every known tracker request (no Apple relay here). */
 @Composable
-private fun ChoicePage(prefs: SharedPreferences, pref: String, opts: List<String>, def: String) {
+private fun ChoicePage(prefs: SharedPreferences, pref: String, opts: List<String>, def: String, onPick: () -> Unit = {}) {
     var sel by remember { mutableStateOf(prefs.getString(pref, def) ?: def) }
     Group {
         opts.forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < opts.lastIndex,
                 trailing = { if (sel == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
-                sel = name; prefs.edit().putString(pref, name).apply()
+                sel = name; prefs.edit().putString(pref, name).commit(); onPick()
             }
         }
     }
