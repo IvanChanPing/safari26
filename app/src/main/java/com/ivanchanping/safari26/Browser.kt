@@ -85,7 +85,7 @@ object Gecko {
                 "  media.peerconnection.ice.no_host: true\n  media.peerconnection.ice.default_address_only: true\n" +
                 "  media.peerconnection.ice.proxy_only_if_behind_proxy: true\n  media.peerconnection.ice.relay_only: $relayOnly\n" +
                 "  network.prefetch-next: false\n  network.dns.disablePrefetch: true\n  network.dns.disablePrefetchFromHTTPS: true\n" +
-                "  network.http.referer.XOriginTrimmingPolicy: 2\n") }
+                "  network.http.referer.XOriginTrimmingPolicy: 2\n" + startupNetPrefs(ctx)) }
             val settings = GeckoRuntimeSettings.Builder()
                 .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)
@@ -170,6 +170,22 @@ const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-
 const val VM_ID = "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}"
 const val VM_URL = "https://addons.mozilla.org/firefox/downloads/latest/violentmonkey/latest.xpi"
 
+/** startupNetPrefs — prefs read once at engine start (YAML, so they need an app restart):
+ *  - Hide IP Address "Through Tor (Orbot)": SOCKS5 127.0.0.1:9050 (Orbot's local Tor proxy) with remote DNS so address
+ *    lookups go through Tor too (Firefox/Tor Browser prefs network.proxy.type 1 + socks_remote_dns).
+ *  - "Block Dangerous Sites" (Quad9): encrypted DNS through https://dns.quad9.net/dns-query, Quad9's malware/phishing-
+ *    blocking resolver (no Google), TRR mode 2 = DoH first. */
+fun startupNetPrefs(ctx: Context): String {
+    val p = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
+    val sb = StringBuilder()
+    if (p.getString("set:hideIp", "Off") == HIDE_IP_TOR) sb.append("  network.proxy.type: 1\n  network.proxy.socks: \"127.0.0.1\"\n" +
+        "  network.proxy.socks_port: 9050\n  network.proxy.socks_version: 5\n  network.proxy.socks_remote_dns: true\n")
+    if (p.getBoolean("set:quad9", false)) sb.append("  network.trr.mode: 2\n  network.trr.uri: \"https://dns.quad9.net/dns-query\"\n")
+    return sb.toString()
+}
+const val HIDE_IP_TOR = "Through Tor (Orbot)"
+const val ORBOT_PKG = "org.torproject.android"
+
 /** Gecko fingerprinting targets matching Safari 26's protected APIs (see applyEngineSettings). */
 const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
     "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate,+CanvasRandomization," +
@@ -240,7 +256,7 @@ class Browser(val ctx: Context) {
      *    Apple's servers; blocking the request is what Firefox can do without a relay.)
      *  Constants verified in GeckoView ContentBlocking.java / GeckoRuntimeSettings.java (tmp/gv). */
     fun applyEngineSettings() {
-        val hideIp = prefs.getString("set:hideIp", "Off") == "From Trackers"
+        val hideIp = prefs.getString("set:hideIp", "Off") != "Off"
         val track = prefs.getBoolean("set:preventTracking", true) || hideIp
         val noCookies = prefs.getBoolean("set:blockAllCookies", false)
         val cb = runtime.settings.contentBlocking

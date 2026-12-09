@@ -9,6 +9,8 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Hide IP Address > Through Tor (Orbot): browse through the Tor network with the free Orbot app, so no website sees your IP address.
+- Block Dangerous Sites (Quad9): encrypted DNS that blocks malware and phishing sites without Google (in addition to, or instead of, Fraudulent Website Warning).
 - User Scripts (Settings): turns on Violentmonkey so you can run Greasemonkey/Tampermonkey user scripts.
 - Stronger privacy after testing against fingerprinting sites: video-call code can no longer see your local IP address, your font list is hidden, links no longer prefetch, and the page you came from is trimmed when you visit another site.
 - New Strongest Protection (Settings > Advanced > Advanced Tracking and Fingerprinting Protection) makes you look like every other user, and video calls only use relay servers so your IP address is never shown.

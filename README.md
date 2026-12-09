@@ -16,8 +16,9 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Blocks email trackers in Private Browsing.
 - Asks every website not to sell or share your data (Global Privacy Control, as Brave does).
 - Skips AMP copies: links to Google AMP pages open the publisher's own page instead (Brave's "de-AMP"); can be turned off.
-- Hide IP Address > From Trackers turns on the strongest tracker blocking. There is no relay service, so the
-  websites you visit directly still see your IP address.
+- Hide IP Address > From Trackers turns on the strongest tracker blocking (websites you visit directly still see your
+  IP address). Hide IP Address > Through Tor (Orbot) sends all browsing through Tor via the free Orbot app (SOCKS
+  127.0.0.1:9050, DNS through Tor too), so no website sees your IP address. Applies after reopening the app.
 
 **Fingerprinting protection**
 - Always on: hides some details about your device from websites, and the known fingerprinting scripts are blocked
@@ -57,6 +58,8 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 
 **Safety**
 - Fraudulent Website Warning: Google Safe Browsing warns about phishing and malware sites.
+- Block Dangerous Sites (Quad9): encrypted DNS through Quad9, which refuses known malware and phishing domains with no
+  Google involved; also hides your DNS lookups from the network. Applies after reopening the app.
 - Not Secure Connection Warning: HTTPS-Only mode, which asks before opening a page that isn't encrypted. By default,
   HTTPS-First already tries the secure version of every site.
 - Block Pop-ups: pop-ups a page opens on its own are blocked.

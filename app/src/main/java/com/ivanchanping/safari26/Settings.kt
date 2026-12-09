@@ -140,7 +140,18 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                         }
                     }
                     "extensions" -> ExtensionsPage(b, ui)
-                    "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
+                    "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", HIDE_IP_TOR, "Off"), "Off") {
+                        val v = prefs.getString("set:hideIp", "Off")
+                        b.applyEngineSettings()
+                        // Tor option: needs Orbot running; proxy prefs are read at engine start (startupNetPrefs)
+                        if (v == HIDE_IP_TOR) {
+                            val has = runCatching { ctx.packageManager.getPackageInfo(ORBOT_PKG, 0) }.isSuccess
+                            ui.toast = if (has) "Start Orbot, then reopen Safari26 to browse through Tor" else "Install Orbot from the Play Store to use Tor"
+                            if (!has) runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("market://details?id=$ORBOT_PKG")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            Diag.log("hideIp tor orbotInstalled=$has")
+                        }
+                    }
                     // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
                     "openlinks" -> ChoicePage(prefs, "set:openLinks", listOf("In New Tab", "In Background"), "In New Tab")
                     "closetabs" -> ChoicePage(prefs, "set:closeTabs", listOf("Manually", "After One Day", "After One Week", "After One Month"), "Manually")
@@ -240,6 +251,9 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
             IosToggle(b.lockPrivate) { b.lockPrivate = it; b.save() }
         })
         Flag(prefs, "Fraudulent Website Warning", "fraudWarning", true) { b.applyEngineSettings() }
+        // quad9Row — Android-only (user 2026-12-09 "is there a better service"): Quad9 encrypted DNS blocks malware/phishing
+        // domains without Google; read at engine start (startupNetPrefs)
+        Flag(prefs, "Block Dangerous Sites (Quad9)", "quad9", false) { ui.toast = "Reopen Safari26 to apply" }
         Flag(prefs, "Not Secure Connection Warning", "insecureWarning", false) { b.applyEngineSettings() }
         Flag(prefs, "Highlights", "highlights", false, divider = false)
     }
@@ -367,7 +381,7 @@ private fun AboutPrivacyPage() {
         null to "Safari is designed to protect your information and enable you to choose what you share. Use Safari settings to remove and block data that websites can use to track you.",
         "Prevent Cross-Site Tracking" to "Some websites use third-party content providers that can follow you from site to site. With this option on, known trackers are blocked, third-party cookies are kept separate for each site, tracker cookies are cleared regularly, bounce trackers are stopped, known tracking codes are removed from links in Private Browsing, and websites are asked not to sell or share your data.",
         "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked, some device details are always hidden, and your local IP address is never shown to video-call code. In Private Browsing (or everywhere, if you choose All Browsing) websites also get the same protections as Safari: fixed screen and window size, processor count and font list, no list of speech voices, randomised canvas and WebGL drawing, and tracking codes removed from links. Strongest Protection goes further and makes everyone using it look the same.",
-        "Hide IP Address" to "From Trackers turns on the strongest tracker blocking so known trackers never receive your connection. This app has no relay service, so websites you visit directly still see your IP address.",
+        "Hide IP Address" to "From Trackers turns on the strongest tracker blocking so known trackers never receive your connection; websites you visit directly still see your IP address. Through Tor (Orbot) sends all browsing through the Tor network with the free Orbot app, so no website sees your IP address (slower; start Orbot first).",
         "Fraudulent Website Warning" to "When this is on, Safari checks the websites you visit against Google Safe Browsing lists and warns you about suspected phishing or malware sites.",
         "Private Browsing" to "When Private Browsing is on, Safari doesn’t remember the pages you visit, your searches or AutoFill information, and the tabs are not saved. Cookies and website data are thrown away when the tabs close. Screenshots are blocked while Private Browsing is on.",
     )
