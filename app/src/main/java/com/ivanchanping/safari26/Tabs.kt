@@ -87,6 +87,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var query by remember { mutableStateOf("") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
+    val single = list.size == 1 && b.space == SPACE_DEFAULT
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
     Box(Modifier.zoom().fillMaxSize().background(if (b.space == SPACE_PRIVATE) Brush.verticalGradient(listOf(Color(0xFF2C2C30), Color(0xFF1C1C1E))) else overviewBg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -123,10 +124,11 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             if (title != null) Text(title, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.weight(1f)) { PrivateEmptyBody() }
-            // singleCard — one tab = one big card centred (capture 0529: 268x400pt at x67 on a 402pt-wide screen)
-            else LazyVerticalGrid(GridCells.Fixed(if (list.size == 1) 1 else 2), Modifier.weight(1f).padding(horizontal = 10.dp)
+            // singleCard — one tab in the plain tab list = one big card centred (capture 0529: 268x400pt at x67 on 402pt).
+            // A named group with one tab keeps the small 2-column card (clip 3543, group "Second").
+            else LazyVerticalGrid(GridCells.Fixed(if (single) 1 else 2), Modifier.weight(1f).padding(horizontal = 10.dp)
                 .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier),
-                contentPadding = if (list.size == 1) PaddingValues(start = 51.dp, end = 51.dp, top = 16.dp, bottom = 110.dp) else PaddingValues(bottom = 110.dp)) {
+                contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = 16.dp, bottom = 110.dp) else PaddingValues(bottom = 110.dp)) {
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
                         onSelectTabs = { selecting = true; selected.add(t.id) },

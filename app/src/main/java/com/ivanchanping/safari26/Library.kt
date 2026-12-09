@@ -58,17 +58,22 @@ fun LibrarySheet(b: Browser, ui: Ui) {
             Text(folder ?: "", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
             Box {
                 CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp) { menu = true }
-                // libraryMoreMenu
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Sort By: " + if (sortByTitle) "Title" else "None") }, leadingIcon = { Icon(Icons.Outlined.SwapVert, null) },
-                        onClick = { sortByTitle = !sortByTitle })
-                    DropdownMenuItem(text = { Text("Show Folders on Top") }, leadingIcon = { if (b.foldersOnTop) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
-                        onClick = { b.foldersOnTop = !b.foldersOnTop; b.save() })
-                    DropdownMenuItem(text = { Text("Large") }, leadingIcon = { if (!b.compactRows) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) }, onClick = { b.compactRows = false; b.save() })
-                    DropdownMenuItem(text = { Text("Compact") }, leadingIcon = { if (b.compactRows) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) }, onClick = { b.compactRows = true; b.save() })
-                    DropdownMenuItem(text = { Text("New Folder") }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = {
-                        menu = false; ui.alert = AlertSpec("New Folder", null) { b.addFolder(it) }
-                    })
+                // libraryMoreMenu — iOS capture (run 48164766585 clip 4055 / NOTES 0307-0314): white glass menu dropping from the
+                // •••, three groups split by hairlines: [Sort By (grey current value under it) >, ✓ Show Folders on Top],
+                // [Large, ✓ Compact], [New Folder]. Left column holds the check, then an icon, then the title.
+                // iOS also has "Select Bookmarks" and a Sort By submenu; neither was opened in a capture yet, so they are not built.
+                if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { menu = false },
+                    properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                    GlassPanel(Modifier.width(250.dp).pop(androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)), radius = 26.dp) {
+                        LibMenuRow("Sort By", Icons.Outlined.SwapVert, sub = if (sortByTitle) "Title" else "None", chevron = true) { sortByTitle = !sortByTitle }
+                        LibMenuRow("Show Folders on Top", Icons.Outlined.Folder, checked = b.foldersOnTop) { b.foldersOnTop = !b.foldersOnTop; b.save() }
+                        MenuDivider()
+                        LibMenuRow("Large", Icons.Outlined.ViewAgenda, checked = !b.compactRows) { b.compactRows = false; b.save() }
+                        LibMenuRow("Compact", Icons.AutoMirrored.Outlined.List, checked = b.compactRows) { b.compactRows = true; b.save() }
+                        MenuDivider()
+                        LibMenuRow("New Folder", Icons.Outlined.CreateNewFolder) { menu = false; ui.alert = AlertSpec("New Folder", null) { b.addFolder(it) } }
+                        Spacer(Modifier.height(6.dp))
+                    }
                 }
             }
             CircleButton(Icons.Filled.Close, "Close", size = 44.dp) { ui.library = false }
@@ -225,4 +230,20 @@ fun AddBookmarkSheet(b: Browser, ui: Ui, draft: BookmarkDraft) {
         }
     }
     LaunchedEffect(Unit) { fr.requestFocus() }
+}
+
+/** libMenuRow — one row of the Bookmarks ••• glass menu: check column, icon, title (+ grey sub line), optional chevron. */
+@Composable
+private fun LibMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, checked: Boolean = false, sub: String? = null,
+                       chevron: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(onClick = onClick).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Filled.Check, null, Modifier.size(14.dp)) }
+        Spacer(Modifier.width(6.dp))
+        Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(title, style = TextStyle(fontSize = 16.sp))
+            if (sub != null) Text(sub, style = TextStyle(fontSize = 12.sp, color = Ios.Secondary))
+        }
+        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Ios.Secondary)
+    }
 }
