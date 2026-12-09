@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -197,5 +198,36 @@ fun ConfirmAlert(title: String, message: String, no: String, yes: String, onNo: 
                 }
             }
         }
+    }
+}
+
+/** glassPullDown — iOS pull-down menu: white glass panel (26 dp corners) that grows out of the control that opened it
+ *  (pop from its top corner) and shrinks back into it. Used for the website permission picker (Ask / Deny / Allow), the
+ *  Reader font picker, Move to Tab Group and the bookmark long-press menu (user 2026-12-09: no Android-style dropdowns). */
+@Composable
+fun GlassPullDown(open: Boolean, onDismiss: () -> Unit, alignment: Alignment = Alignment.TopEnd, offsetY: Dp = 46.dp,
+                  width: Dp = 220.dp, content: @Composable ColumnScope.() -> Unit) {
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val right = alignment == Alignment.TopEnd
+    AnimatedPopup(open, { c -> androidx.compose.ui.window.Popup(alignment = alignment,
+        offset = androidx.compose.ui.unit.IntOffset(with(dens) { (if (right) -8 else 8).dp.roundToPx() }, with(dens) { offsetY.roundToPx() }),
+        onDismissRequest = onDismiss, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
+        GlassPanel(Modifier.padding(horizontal = 8.dp).width(width)
+            .pop(androidx.compose.ui.graphics.TransformOrigin(if (right) 0.9f else 0.1f, 0f)), radius = 26.dp) {
+            Spacer(Modifier.height(6.dp)); content(); Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+/** pullRow — one 48 dp pull-down row: 30 dp check column on the left (✓ when [checked]), title, optional icon on the right. */
+@Composable
+fun PullRow(title: String, checked: Boolean = false, icon: ImageVector? = null, color: Color = Color.Black,
+            fontFamily: androidx.compose.ui.text.font.FontFamily? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(48.dp).iosPressRow { onClick() }.padding(start = 14.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(30.dp)) {
+            if (checked) Icon(androidx.compose.material.icons.Icons.Filled.Check, null, Modifier.size(18.dp), tint = color)
+        }
+        Text(title, fontSize = 17.sp, color = color, fontFamily = fontFamily, maxLines = 1, modifier = Modifier.weight(1f))
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = color)
     }
 }

@@ -28,8 +28,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -109,10 +107,10 @@ private fun ReaderCard(b: Browser, tab: Tab) {
                 Row(Modifier.clip(CircleShape).clickable { fontMenu = true }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (b.readerFontType == 1) "Serif" else "Sans-serif", fontSize = 15.sp); Icon(Icons.Filled.UnfoldMore, null, Modifier.size(16.dp))
                 }
-                DropdownMenu(fontMenu, { fontMenu = false }) {
+                // readerFontPullDown — glass pull-down under the "Sans-serif ⌃⌄" pill
+                GlassPullDown(fontMenu, { fontMenu = false }, offsetY = 32.dp, width = 200.dp) {
                     listOf("Sans-serif" to FontFamily.SansSerif, "Serif" to FontFamily.Serif).forEachIndexed { i, (name, fam) ->
-                        DropdownMenuItem(text = { Text(name, fontFamily = fam) }, onClick = { ReaderExt.setFont(tab, i); fontMenu = false },
-                            leadingIcon = { if (b.readerFontType == i) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) })
+                        PullRow(name, checked = b.readerFontType == i, fontFamily = fam) { ReaderExt.setFont(tab, i); fontMenu = false }
                     }
                 }
             }
@@ -176,16 +174,15 @@ fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
                 Box {
                     MenuRow("Move to Tab Group", Icons.AutoMirrored.Outlined.DriveFileMove) { moveMenu = true }
                     // moveToTabGroupPopover — "New Tab Group" + every space, current one checked
-                    DropdownMenu(moveMenu, { moveMenu = false }) {
-                        DropdownMenuItem(text = { Text("New Tab Group") }, leadingIcon = { Icon(Icons.Outlined.AddBox, null) }, onClick = {
+                    GlassPullDown(moveMenu, { moveMenu = false }, offsetY = 50.dp, width = 240.dp) {
+                        PullRow("New Tab Group", icon = Icons.Outlined.AddBox) {
                             moveMenu = false
                             ui.alert = AlertSpec("Move to New Tab Group", "This will move “$host” into a new Tab Group.", ok = "Move") { name ->
                                 b.moveToGroup(tab, b.createGroup(name).id); ui.pageSheet = false
                             }
-                        })
+                        }
                         (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
-                            DropdownMenuItem(text = { Text(b.spaceName(s)) }, leadingIcon = { if (tab.groupId == s) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
-                                onClick = { moveMenu = false; b.moveToGroup(tab, s); ui.pageSheet = false })
+                            PullRow(b.spaceName(s), checked = tab.groupId == s) { moveMenu = false; b.moveToGroup(tab, s); ui.pageSheet = false }
                         }
                     }
                 }
@@ -227,18 +224,9 @@ private fun AskRow(b: Browser, host: String, title: String, key: String) {
         }) { open = true }
         // askPullDown — iOS glass pull-down that grows out of the value on the right (user screenshot 14:01: the Material
         // dropdown was purple and pinned to the left): ✓ column, then Ask / Deny / Allow; same pop animation as every menu.
-        val dens = androidx.compose.ui.platform.LocalDensity.current
-        AnimatedPopup(open, { c -> androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd,
-            offset = androidx.compose.ui.unit.IntOffset(with(dens) { (-8).dp.roundToPx() }, with(dens) { 46.dp.roundToPx() }),
-            onDismissRequest = { open = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { c() } }) {
-            GlassPanel(Modifier.padding(horizontal = 8.dp).width(200.dp).pop(TransformOrigin(0.9f, 0f)), radius = 26.dp) {
-                listOf("ask", "deny", "allow").forEach { opt ->
-                    Row(Modifier.fillMaxWidth().height(48.dp).iosPressRow { v = opt; b.setSite(host, key, opt); open = false }.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(30.dp)) { if (v == opt) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = Color.Black) }
-                        Text(opt.replaceFirstChar { it.uppercase() }, fontSize = 17.sp, color = Color.Black)
-                    }
-                }
+        GlassPullDown(open, { open = false }, width = 200.dp) {
+            listOf("ask", "deny", "allow").forEach { opt ->
+                PullRow(opt.replaceFirstChar { it.uppercase() }, checked = v == opt) { v = opt; b.setSite(host, key, opt); open = false }
             }
         }
     }

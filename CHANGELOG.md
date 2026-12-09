@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- The Reader font picker, Move to Tab Group and the bookmark long-press menu now use the same glass pop-up menu as Safari.
 - Website permission choices (Camera, Microphone, Location: Ask / Deny / Allow) now open in Safari's glass pop-up menu.
 - While a submenu is open, the menu behind it stays as a solid panel with greyed rows instead of fading away.
 - The tab group pill now floats over the page with a soft shadow; the white strip and line under it are gone.

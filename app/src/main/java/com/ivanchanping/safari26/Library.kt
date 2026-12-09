@@ -23,8 +23,6 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -211,20 +209,18 @@ private fun BookmarkRow(b: Browser, ui: Ui, bm: Bookmark, reading: Boolean = fal
                 if (!b.compactRows || reading) Text(hostOf(bm.url), fontSize = 13.sp, color = Ios.Secondary, maxLines = 1)
             }
         }
-        DropdownMenu(menu, { menu = false; groups = false }) {
-            DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { b.copy(bm.url); menu = false })
-            DropdownMenuItem(text = { Text("Open in New Tab") }, leadingIcon = { Icon(Icons.Outlined.AddBox, null) }, onClick = {
+        // bookmarkPullDown — glass pull-down under the long-pressed row (iOS: icons on the right, red Delete last)
+        GlassPullDown(menu, { menu = false; groups = false }, offsetY = 50.dp, width = 250.dp) {
+            PullRow("Copy", icon = Icons.Outlined.ContentCopy) { b.copy(bm.url); menu = false }
+            PullRow("Open in New Tab", icon = Icons.Outlined.AddBox) {
                 b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, bm.url); menu = false; ui.library = false
-            })
-            DropdownMenuItem(text = { Text("Open in Tab Group") }, leadingIcon = { Icon(Icons.Outlined.FilterNone, null) },
-                trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }, onClick = { groups = !groups })
-            if (groups) (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
-                DropdownMenuItem(text = { Text("    " + b.spaceName(s)) }, onClick = { b.newTab(s, bm.url); menu = false; ui.library = false })
             }
-            if (!reading) DropdownMenuItem(text = { Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = {
-                menu = false; ui.addBookmark = BookmarkDraft(bm.title, bm.url, editing = bm)
-            })
-            DropdownMenuItem(text = { Text("Delete", color = Ios.Red) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Ios.Red) }, onClick = { b.deleteBookmark(bm); menu = false })
+            PullRow("Open in Tab Group", icon = Icons.Outlined.FilterNone) { groups = !groups }
+            if (groups) (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                PullRow("    " + b.spaceName(s)) { b.newTab(s, bm.url); menu = false; ui.library = false }
+            }
+            if (!reading) PullRow("Edit", icon = Icons.Outlined.Edit) { menu = false; ui.addBookmark = BookmarkDraft(bm.title, bm.url, editing = bm) }
+            PullRow("Delete", icon = Icons.Outlined.Delete, color = Ios.Red) { b.deleteBookmark(bm); menu = false }
         }
     }
 }
