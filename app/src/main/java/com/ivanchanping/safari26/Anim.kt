@@ -83,9 +83,14 @@ fun AnimatedPopup(visible: Boolean, popup: @Composable (content: @Composable () 
  *  Grows from its header row (top of the panel) with the same overshoot curve and timing as pop(). */
 @Composable
 fun SubMenu(visible: Boolean, origin: TransformOrigin = TransformOrigin(0.5f, 0f), content: @Composable () -> Unit) =
+    // Reference (user video 2026-12-09, 20 fps frames): the submenu's header sits on the tapped row and the panel
+    // unfolds DOWNWARD from it (and folds back up into the row on close, ~200 ms) while the menu behind un-dims —
+    // a vertical reveal from the top edge, not a scale from the centre. [origin] is kept for callers; unused now.
     AnimatedVisibility(visible,
-        enter = scaleIn(tween(Dur.MENU, easing = IosPop), initialScale = 0.6f, transformOrigin = origin) + fadeIn(tween(Dur.MENU / 2, easing = IosEase)),
-        exit = scaleOut(tween(Dur.MENU_OUT, easing = IosEase), targetScale = 0.6f, transformOrigin = origin) + fadeOut(tween(Dur.MENU_OUT, easing = IosEase))) { content() }
+        enter = androidx.compose.animation.expandVertically(tween(Dur.FADE + 60, easing = IosEase), expandFrom = androidx.compose.ui.Alignment.Top) +
+            fadeIn(tween(Dur.FADE, easing = IosEase)),
+        exit = androidx.compose.animation.shrinkVertically(tween(Dur.FADE, easing = IosEase), shrinkTowards = androidx.compose.ui.Alignment.Top) +
+            fadeOut(tween(Dur.FADE, easing = IosEase))) { content() }
 
 /** menuDim — the main menu greys back to half opacity behind an open submenu, faded instead of jumping. */
 @Composable
