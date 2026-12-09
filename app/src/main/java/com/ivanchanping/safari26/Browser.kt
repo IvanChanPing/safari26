@@ -130,13 +130,19 @@ data class HistEntry(val title: String, val url: String, val index: Int)
 data class Bookmark(val id: Long, val title: String, val url: String, val folder: String, val added: Long = System.currentTimeMillis())
 data class Visit(val title: String, val url: String, val time: Long)
 
+/** Known tracking query parameters (PrivacyTests.org "Tracking query parameter tests", the list Apple's Link Tracking
+ *  Protection was taken from; read 2026-12-09). Stripped by Gecko per Browser.applyEngineSettings. */
+val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
+    "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
+    "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid")
+
 /** A pending website permission question (Website Settings "Ask"). */
 class PermissionAsk(val host: String, val what: String, val answer: (Boolean) -> Unit)
 
 fun hostOf(url: String?): String = try { Uri.parse(url ?: "").host?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
 
 class Browser(val ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
+    internal val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
     /** Saved passwords, addresses and cards (Logins.kt); Settings > AutoFill lists and deletes them. */
     val logins = Logins(ctx)
     /** downloadList — finished downloads shown in Settings > Downloads; trimmed by "Remove Download List Items"
@@ -203,6 +209,21 @@ class Browser(val ctx: Context) {
         s.setFingerprintingProtectionPrivateBrowsing(fp != "Off")
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
+        // Safari anti-tracking (user 2026-12-09 "safari anti tracking"), mapped to Gecko's own protections:
+        //  - Link Tracking Protection (iOS 17+): strips known click-ID query parameters in Private Browsing, or in all
+        //    browsing when Advanced Tracking and Fingerprinting Protection = All Browsing (MacRumors / mjtsai 2023).
+        //    Apple's list (QUERY_PARAM.wplist, 25 names) came from PrivacyTests.org; TRACKING_PARAMS = that site's list.
+        //  - Prevent Cross-Site Tracking (ITP): bounce-tracking protection, purge tracker cookies, strict social
+        //    tracker blocking, email-tracker blocking in Private Browsing.
+        cb.setQueryParameterStrippingEnabled(fp == "All Browsing")
+        cb.setQueryParameterStrippingPrivateBrowsingEnabled(fp != "Off")
+        cb.setQueryParameterStrippingStripList(*TRACKING_PARAMS)
+        cb.setBounceTrackingProtectionMode(if (track) ContentBlocking.BounceTrackingProtectionMode.BOUNCE_TRACKING_PROTECTION_MODE_ENABLED
+            else ContentBlocking.BounceTrackingProtectionMode.BOUNCE_TRACKING_PROTECTION_MODE_DISABLED)
+        cb.setCookiePurging(track)
+        cb.setStrictSocialTrackingProtection(track)
+        cb.setEmailTrackerBlockingPrivateBrowsing(track)
+        Diag.log("engineSettings track=$track fp=$fp cookies=$cookie popups=${prefs.getBoolean("set:blockPopups", true)}")
     }
 
     val tabs = mutableStateListOf<Tab>()
@@ -364,18 +385,31 @@ class Browser(val ctx: Context) {
 
     // ---------------------------------------------------------------- loading
     fun load(t: Tab, input: String) {
-        val url = toUrl(input)
+        val url = toUrl(input, t.private)
         t.url = url; t.reader = false
         val s = ensureSession(t)
         s.loadUri(url)
         if (!t.private) save()
     }
 
-    fun toUrl(input: String): String {
+    fun toUrl(input: String, private: Boolean = space == SPACE_PRIVATE): String {
         val s = input.trim()
         if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(s) || s.startsWith("about:")) return s
         if (!s.contains(' ') && Regex("^[^\\s/]+\\.[a-zA-Z]{2,}(:\\d+)?(/.*)?$").matches(s)) return "https://$s"
-        return engineUrl(prefs.getString("searchEngine", "Google"), URLEncoder.encode(s, "UTF-8"))   // Settings > Search Engine
+        // a search: remember it for Settings > Show Recent Searches (never in Private Browsing)
+        if (!private) { recentSearches.remove(s); recentSearches.add(0, s); while (recentSearches.size > 20) recentSearches.removeAt(recentSearches.lastIndex)
+            prefs.edit().putString("recentSearches", JSONArray(recentSearches.toList()).toString()).apply() }
+        // Settings > Search Engine; "Also Use in Private Browsing" off -> Private Browsing uses Private Search Engine
+        val engine = if (private && !prefs.getBoolean("set:privateEngine", true)) prefs.getString("privateSearchEngine", "DuckDuckGo")
+            else prefs.getString("searchEngine", "Google")
+        return engineUrl(engine, URLEncoder.encode(s, "UTF-8"))
+    }
+
+    /** Searches typed into the address field (newest first, max 20), shown by Search.kt when Show Recent Searches is on. */
+    val recentSearches by lazy {   // lazy: toUrl can run from the init block, before this line's initializer would
+        mutableStateListOf<String>().apply {
+            runCatching { JSONArray(prefs.getString("recentSearches", "[]")).let { a -> for (i in 0 until a.length()) add(a.getString(i)) } }
+        }
     }
 
     fun ensureSession(t: Tab, open: Boolean = true): GeckoSession {

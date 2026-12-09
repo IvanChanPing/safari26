@@ -114,6 +114,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
             Column(Modifier.fillMaxSize().background(Ios.PageBg).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
                 when (p) {
                     "engine" -> EnginePage(prefs)
+                    "privengine" -> EnginePage(prefs, "privateSearchEngine", "DuckDuckGo")
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
                     "extensions" -> ExtensionsPage(b, ui)
@@ -136,13 +137,13 @@ fun SettingsScreen(b: Browser, ui: Ui) {
 }
 
 @Composable
-private fun EnginePage(prefs: SharedPreferences) {
-    var sel by remember { mutableStateOf(prefs.getString("searchEngine", "Google") ?: "Google") }
+private fun EnginePage(prefs: SharedPreferences, key: String = "searchEngine", def: String = "Google") {
+    var sel by remember { mutableStateOf(prefs.getString(key, def) ?: def) }
     Group {
         SEARCH_ENGINES.forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < SEARCH_ENGINES.lastIndex,
                 trailing = { if (sel == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
-                sel = name; prefs.edit().putString("searchEngine", name).apply()
+                sel = name; prefs.edit().putString(key, name).apply()
             }
         }
     }
@@ -162,7 +163,11 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     }
     Group("Search", footer = "Private Browsing uses on-device information to provide search suggestions. No data is shared with the service provider. About Search & Privacy…") {
         SRow("Search Engine", value = prefs.getString("searchEngine", "Google")) { open("engine") }
-        Flag(prefs, "Also Use in Private Browsing", "privateEngine", true)
+        // privateEngineRow — "Also Use in Private Browsing" off -> a "Private Search Engine" row appears under it
+        // (default DuckDuckGo); Browser.toUrl uses it for searches typed in Private Browsing.
+        var privSame by remember { mutableStateOf(prefs.getBoolean("set:privateEngine", true)) }
+        Flag(prefs, "Also Use in Private Browsing", "privateEngine", true) { privSame = it }
+        if (!privSame) SRow("Private Search Engine", value = prefs.getString("privateSearchEngine", "DuckDuckGo")) { open("privengine") }
         Flag(prefs, "Search Engine Suggestions", "engineSuggest", true)
         Flag(prefs, "Safari Suggestions", "safariSuggest", true)
         Flag(prefs, "Show Recent Searches", "recentSearches", true)
@@ -172,7 +177,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     Group("General") {
         SRow("AutoFill") { open("autofill") }
         SRow("Start Page Favorites", value = "Favorites")
-        Flag(prefs, "Block Pop-ups", "blockPopups", true)
+        Flag(prefs, "Block Pop-ups", "blockPopups", true)   // read by WebPrompts.onPopupPrompt (Gecko asks for unrequested pop-ups)
         // forceZoomRow — Android-only (user 2026-12-09): pinch-zoom every page even if it sets user-scalable=no, like iOS
         // Safari always does (Firefox "Zoom on all websites"). Gecko: GeckoRuntimeSettings.forceUserScalableEnabled.
         Flag(prefs, "Force Enable Zoom", "forceZoom", true) { b.applyEngineSettings() }

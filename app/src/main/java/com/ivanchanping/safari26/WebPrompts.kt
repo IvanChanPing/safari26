@@ -450,8 +450,16 @@ class WebPrompts(private val activity: Activity) : GeckoSession.PromptDelegate {
         if (!present(spec)) done(SlowScriptResponse.CONTINUE)
     }
 
-    override fun onPopupPrompt(session: GeckoSession, prompt: PopupPrompt): GeckoResult<PromptResponse> =
-        GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
+    /** Set by MainActivity: small toast at the top (e.g. "Pop-up blocked"). */
+    var toast: ((String) -> Unit)? = null
+
+    /** Gecko asks only for pop-ups a page opens without a tap. Settings > Block Pop-ups (default on) -> deny + toast. */
+    override fun onPopupPrompt(session: GeckoSession, prompt: PopupPrompt): GeckoResult<PromptResponse> {
+        val block = prefs().getBoolean("set:blockPopups", true)
+        Diag.log("webPrompt popup ${prompt.targetUri?.take(80)} blocked=$block")
+        if (block) toast?.invoke("Pop-up blocked")
+        return GeckoResult.fromValue(prompt.confirm(if (block) AllowOrDeny.DENY else AllowOrDeny.ALLOW))
+    }
 }
 
 /**

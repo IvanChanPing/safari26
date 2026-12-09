@@ -9,6 +9,8 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Safari anti-tracking: tracking codes (fbclid, gclid, msclkid and others) are now removed from links in Private Browsing, or everywhere with Advanced Tracking and Fingerprinting Protection set to All Browsing; Prevent Cross-Site Tracking now also stops bounce trackers, clears tracker cookies and blocks social and email trackers.
+- Settings that now work: Block Pop-ups, Search Engine Suggestions, Safari Suggestions (bookmark, history and on-page matches while typing), Show Recent Searches, and Also Use in Private Browsing (turn it off to pick a separate Private Search Engine).
 - Website pop-ups (alerts, confirmations, text boxes, site logins, drop-down lists, saved password/card/address choices, "leave page?") now appear as Safari-style glass alerts instead of Android dialogs.
 - New Clear History sheet like Safari: pick Last hour / Today / Today and yesterday / All history, optionally close all tabs; it also clears cookies and site data of the sites visited in that time.
 - The Reader font picker, Move to Tab Group and the bookmark long-press menu now use the same glass pop-up menu as Safari.

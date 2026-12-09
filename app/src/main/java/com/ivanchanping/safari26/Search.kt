@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.SouthWest
@@ -78,7 +80,8 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
         // As Firefox (feature-awesomebar SearchSuggestionProvider.fetch + GeckoViewFetchClient): fetched through Gecko's
         // own network stack with a 2 s read timeout, non-OK replies give no suggestions, and private tabs get none
         // (Fenix Settings.shouldShowSearchSuggestionsInPrivate defaults to false).
-        suggestions = if (private) emptyList() else withContext(Dispatchers.IO) {
+        // Settings > Search Engine Suggestions off -> nothing is sent to the suggestion service
+        suggestions = if (private || !b.prefs.getBoolean("set:engineSuggest", true)) emptyList() else withContext(Dispatchers.IO) {
             try {
                 val url = "https://suggestqueries.google.com/complete/search?client=firefox&hl=${Locale.getDefault().language}&q=" + URLEncoder.encode(q, "UTF-8")
                 val r = org.mozilla.geckoview.GeckoWebExecutor(b.runtime).fetch(org.mozilla.geckoview.WebRequest.Builder(url).build()).poll(2000)
@@ -89,7 +92,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
             } catch (_: Throwable) { emptyList() }
         }
         tab?.session?.let { s ->
-            if (tab.url != null) s.finder.find(q, 0).accept({ r -> onPage = r?.total ?: 0; s.finder.clear() }, { onPage = 0 })
+            if (tab.url != null && b.prefs.getBoolean("set:safariSuggest", true)) s.finder.find(q, 0).accept({ r -> onPage = r?.total ?: 0; s.finder.clear() }, { onPage = 0 })
         }
     }
 
@@ -127,6 +130,24 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                         }
                     }
                 }
+                // recentSearchesSection — Settings > Show Recent Searches: earlier searches that contain the typed text
+                // (clock icon rows, tap = search again). Never shown or saved in Private Browsing.
+                val qt = v.text.trim()
+                val recent = if (private || !b.prefs.getBoolean("set:recentSearches", true)) emptyList()
+                    else b.recentSearches.filter { it.contains(qt, ignoreCase = true) && !it.equals(qt, ignoreCase = true) }.take(3)
+                if (recent.isNotEmpty()) {
+                    item { Text("Recent Searches", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 4.dp)) }
+                    recent.forEach { r -> item { SearchLinkRow(Icons.Filled.History, r, null, private) { go(r) } } }
+                }
+                // bookmarksHistorySection — Settings > Safari Suggestions: bookmarks then history whose title or address
+                // contains the typed text (globe-style rows: title + grey address), tap opens the page
+                val hits = if (!b.prefs.getBoolean("set:safariSuggest", true) || qt.length < 2) emptyList() else
+                    (b.bookmarks.map { it.title to it.url } + b.history.map { it.title to it.url })
+                        .filter { (t, u) -> t.contains(qt, true) || u.contains(qt, true) }.distinctBy { it.second }.take(4)
+                if (hits.isNotEmpty()) {
+                    item { Text("Bookmarks and History", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 4.dp)) }
+                    hits.forEach { (t, u) -> item { SearchLinkRow(Icons.Filled.Public, t.ifBlank { u }, u, private) { go(u) } } }
+                }
                 if (onPage > 0) {
                     item { Text("On This Page ($onPage matches)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 4.dp)) }
                     item {
@@ -148,6 +169,21 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                 fontSize = 15.sp, color = if (private) Color.White else Color.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             BluePill("Continue") { b.searchIntroSeen = true; b.save() }
+        }
+    }
+}
+
+/** searchLinkRow — 52 dp row: small icon at x36, black title, optional grey address under it. */
+@Composable
+private fun SearchLinkRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String?, private: Boolean, onClick: () -> Unit) {
+    val ink = if (private) Color.White else Color.Black
+    Row(Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onClick).padding(start = 36.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(17.dp), tint = ink)
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp, color = ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (sub != null) Text(sub.removePrefix("https://").removePrefix("www."), fontSize = 13.sp, color = Ios.Secondary, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
