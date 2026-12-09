@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Each release page now lists only what changed in that build, not every change since the app began.
 - The Tabs setting now really changes the bar: Bottom puts the address and the Back, Forward, Share, Bookmarks and Tabs buttons in one big panel at the bottom, and Top moves the address to the top with the buttons in a separate bar at the bottom.
 - Pages inside a tab group now show the thin grey line under the band that holds the group name, like on iPhone.
 - Opening a tab from the all-tabs page (and opening the all-tabs page) now zooms the page picture to exactly where the real page sits on screen, so it no longer ends up the wrong size or shifted and jumps when the live page takes over.

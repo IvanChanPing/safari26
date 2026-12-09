@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: release notes diff CHANGELOG.md against the previous release's commit
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -45,8 +47,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # release notes = the newest version section of CHANGELOG.md (from the first "## " heading up to the next one)
-          awk '/^## /{n++} n==1' CHANGELOG.md > notes.md
+          # release notes = ONLY the CHANGELOG.md lines added since the previous release (user 2026-12-09: not every change
+          # since the app was made). Previous release tag is build-<run>-<sha7>; diff CHANGELOG.md from that commit.
+          PREV=$(gh release list -L 1 --json tagName -q '.[0].tagName' || true)
+          PREV_SHA=${PREV##*-}
+          : > notes.md
+          if [ -n "$PREV_SHA" ] && git cat-file -e "${PREV_SHA}^{commit}" 2>/dev/null; then
+            { echo "Changes since ${PREV}:"; echo; git diff "$PREV_SHA" HEAD -- CHANGELOG.md | grep -E '^\+- ' | sed 's/^+//'; } > notes.md
+            grep -q '^- ' notes.md || printf 'No app changes since %s (build or tooling only).\n' "$PREV" > notes.md
+          else
+            awk '/^## /{n++} n==1' CHANGELOG.md > notes.md   # first release: newest version section
+          fi
           printf '\nDebug build %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER" >> notes.md
           gh release create "build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" safari26-debug.apk safari26-x86_64-debug.apk \
             --title "Safari26 build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" --notes-file notes.md --latest
