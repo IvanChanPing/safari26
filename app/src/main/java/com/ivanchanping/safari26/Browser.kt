@@ -29,6 +29,13 @@ import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.WebResponse
+import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.SlowScriptResponse
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.OrientationController
+import com.ivanchanping.safari26.errorpages.ErrorPages
+import com.ivanchanping.safari26.errorpages.GeckoErrors
+
 import java.io.File
 import java.net.URLEncoder
 import java.time.LocalDate
@@ -45,6 +52,9 @@ import java.util.concurrent.Executors
  * - Bookmarks (folders: Favorites + user folders), Reading List, History, Recently Closed, per-site settings and the
  *   7-day tracker count are saved as JSON in SharedPreferences. Private tabs/history are never saved.
  */
+/** Address of Firefox's error page (errorpages/ErrorPages.kt -> assets/error_page_js.html). */
+private const val ERROR_PAGE = "resource://android/assets/error_page_js.html"
+
 object Gecko {
     @Volatile private var rt: GeckoRuntime? = null
     fun runtime(ctx: Context, fontFactor: Float): GeckoRuntime = rt ?: synchronized(this) {
@@ -159,6 +169,11 @@ class Browser(private val ctx: Context) {
         load()
         runtime.setAutocompleteStorageDelegate(Logins(ctx))   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
+        // Full-screen video asking for landscape (screen.orientation.lock): geckoview_example ExampleOrientationDelegate.
+        runtime.orientationController.delegate = object : OrientationController.OrientationDelegate {
+            override fun onOrientationLock(aOrientation: Int): GeckoResult<AllowOrDeny> { activity.requestedOrientation = aOrientation; return GeckoResult.allow() }
+            override fun onOrientationUnlock() { activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
         if (tabsIn(SPACE_DEFAULT).isEmpty()) newTab(SPACE_DEFAULT, null)
     }
 
@@ -262,6 +277,7 @@ class Browser(private val ctx: Context) {
         s.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null || url.startsWith("data:")) return
+                if (url.startsWith(ERROR_PAGE)) return                // Firefox error page: keep the failed address in the bar
                 val reader = ReaderExt.isReaderUrl(url)
                 t.reader = reader
                 val page = ReaderExt.articleUrl(url) ?: url       // Reader pages keep the article's address
@@ -282,6 +298,13 @@ class Browser(private val ctx: Context) {
                 select(nt)
                 return GeckoResult.fromValue(ns)
             }
+            // Failed page loads show FIREFOX'S OWN error page (android-components browser-errorpages, copied into
+            // errorpages/ with its strings in every language, images and script), as Firefox's GeckoEngineSession does.
+            override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String> {
+                Diag.log("load error ${error.category}/${error.code} on ${hostOf(uri)}")
+                val type = GeckoErrors.geckoErrorToErrorType(error.code)
+                return GeckoResult.fromValue(ErrorPages.createUrlEncodedErrorPage(ctx, type, uri, isPrivate = t.private))
+            }
         })
         s.setProgressDelegate(object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) { t.loading = true; t.progress = 5 }
@@ -300,6 +323,24 @@ class Browser(private val ctx: Context) {
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { onFullScreen?.invoke(t, fullScreen) }
             override fun onCrash(session: GeckoSession) { recover(t, "crash") }
             override fun onKill(session: GeckoSession) { recover(t, "kill") }
+            // From Mozilla's geckoview_example (GeckoViewActivity.ExampleContentDelegate): "page is slow" Wait / Stop
+            // dialog, and pages that ask to draw under the camera cutout (viewport-fit=cover).
+            private var slowAlert = false
+            override fun onSlowScript(session: GeckoSession, scriptFileName: String): GeckoResult<SlowScriptResponse>? {
+                val r = GeckoResult<SlowScriptResponse>()
+                if (!slowAlert) { slowAlert = true; prompt.onSlowScriptPrompt(session, ctx.getString(R.string.slow_script), r) }
+                return r.then { v -> slowAlert = false; GeckoResult.fromValue(v) }
+            }
+            override fun onMetaViewportFitChange(session: GeckoSession, viewportFit: String) {
+                if (Build.VERSION.SDK_INT < 28) return
+                val lp = activity.window.attributes
+                lp.layoutInDisplayCutoutMode = when (viewportFit) {
+                    "cover" -> android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    "contain" -> android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
+                    else -> android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+                activity.window.attributes = lp
+            }
         })
         s.setContentBlockingDelegate(object : ContentBlocking.Delegate {
             override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {
@@ -311,7 +352,7 @@ class Browser(private val ctx: Context) {
         })
         s.setHistoryDelegate(object : GeckoSession.HistoryDelegate {
             override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean>? {
-                if (t.private || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("moz-extension:")) return GeckoResult.fromValue(false)
+                if (t.private || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("moz-extension:") || url.startsWith("resource:")) return GeckoResult.fromValue(false)
                 main.post {
                     history.removeAll { it.url == url }
                     history.add(0, Visit(t.title.ifBlank { hostOf(url) }, url, System.currentTimeMillis()))
@@ -319,6 +360,12 @@ class Browser(private val ctx: Context) {
                     save()
                 }
                 return GeckoResult.fromValue(true)
+            }
+            // Visited-link colouring (geckoview_example ExampleHistoryDelegate.getVisited), backed by our History list.
+            override fun getVisited(session: GeckoSession, urls: Array<out String>): GeckoResult<BooleanArray>? {
+                if (t.private) return GeckoResult.fromValue(BooleanArray(urls.size))
+                val seen = history.map { it.url }.toHashSet()
+                return GeckoResult.fromValue(BooleanArray(urls.size) { seen.contains(urls[it]) })
             }
         })
         s.setPromptDelegate(prompt)
@@ -345,9 +392,24 @@ class Browser(private val ctx: Context) {
                     }
                     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> GeckoResult.fromValue(allow)
                     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> GeckoResult.fromValue(deny)
-                    GeckoSession.PermissionDelegate.PERMISSION_TRACKING,
-                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> GeckoResult.fromValue(deny)
-                    else -> null
+                    // The remaining types as geckoview_example's ExamplePermissionDelegate: ask the user for storage,
+                    // cross-site cookie access, protected-video (DRM) and VR; anything else is denied.
+                    // Site notifications stay off: iOS Safari only allows them for Home Screen web apps.
+                    GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE,
+                    GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS,
+                    GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS,
+                    GeckoSession.PermissionDelegate.PERMISSION_XR -> {
+                        val (key, label) = when (perm.permission) {
+                            GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> "storage" to "Device Storage"
+                            GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS -> "cookies" to "Cookies and Website Data"
+                            GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> "drm" to "Protected Media Playback"
+                            else -> "xr" to "Virtual Reality"
+                        }
+                        val r = GeckoResult<Int>()
+                        decide(hostOf(perm.uri), key, label) { ok -> r.complete(if (ok) allow else deny) }
+                        r
+                    }
+                    else -> GeckoResult.fromValue(deny)
                 }
             }
             override fun onMediaPermissionRequest(
@@ -355,6 +417,11 @@ class Browser(private val ctx: Context) {
                 video: Array<out GeckoSession.PermissionDelegate.MediaSource>?, audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
                 callback: GeckoSession.PermissionDelegate.MediaCallback
             ) {
+                // geckoview_example: if Android's camera/mic permission was refused, the site gets a refusal straight away.
+                if ((audio != null && ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) ||
+                    (video != null && ctx.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
+                    callback.reject(); return
+                }
                 val host = hostOf(uri)
                 val v = video?.firstOrNull(); val a = audio?.firstOrNull()
                 val key = if (v != null) "camera" else "microphone"
@@ -485,7 +552,7 @@ class Browser(private val ctx: Context) {
     fun downloadLink(url: String, private: Boolean = currentTab?.private == true, referrer: String? = currentTab?.url) {
         val req = org.mozilla.geckoview.WebRequest.Builder(url).apply { referrer?.let { referrer(it) } }.build()
         org.mozilla.geckoview.GeckoWebExecutor(runtime)
-            .fetch(req, if (private) org.mozilla.geckoview.WebRequest.FETCH_FLAGS_PRIVATE else org.mozilla.geckoview.WebRequest.FETCH_FLAGS_NONE)
+            .fetch(req, if (private) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE else org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE)
             .accept({ r -> main.post { if (r != null) saveDownload(r) else onToast?.invoke("Download failed") } },
                 { e -> Diag.log("downloadLink: $e"); main.post { onToast?.invoke("Download failed") } })
     }

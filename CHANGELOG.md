@@ -2,6 +2,8 @@
 
 - Adds real browsing on GeckoView 162 with strict privacy, plus Safari-style bar, search, page menus, reader view, link previews, tab groups, private browsing, bookmarks, reading list and history, built as per-ABI APKs signed with the 0.1 key.
 
+- Restores each tab's history and scroll position after a restart; adds foreground-service downloads, Firefox's reader view, website prompts with saved passwords, and a real Privacy Report.
+
 ## 0.5 — 2026-12-09
 - Tabs keep their history like Firefox: each tab's Back/Forward list and scroll position (GeckoView session state) is
   saved on the phone and restored when the tab is opened again after the app restarts, and after a page crash.
@@ -9,6 +11,13 @@
   bar (keeps going if you leave the app), then "Download complete". Files go to the phone's Downloads folder.
 - "Download Image" / "Download Linked File" now download through the browser engine itself, so files that need you to be
   logged in download correctly; private tabs download privately.
+- Pages that fail to load now show FIREFOX'S OWN error pages (copied from Mozilla's android-components error-pages
+  component, with its pictures and its text in every language Firefox ships): no internet, site can't be found, timed out,
+  bad certificate, HTTPS-only and the rest, each with Try Again.
+- Copied from Mozilla's GeckoView example browser: "a script on this page is slowing things down" Wait / Stop prompt,
+  pages that draw under the camera cut-out, full-screen videos that turn to landscape, visited links shown in their
+  visited colour, camera/mic requests refused straight away if Android's permission was refused, and site requests for
+  device storage, cookie access, protected video and VR now ask you instead of being silently ignored.
 - Website Settings > Location now really changes what the site gets (the engine remembers its own answer, so the setting
   is passed to it, as Firefox does).
 

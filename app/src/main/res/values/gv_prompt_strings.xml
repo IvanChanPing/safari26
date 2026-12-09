@@ -19,6 +19,7 @@
     <string name="stop">Stop</string>
     <string name="username">Username</string>
     <string name="wait">Wait</string>
+    <string name="slow_script">A script on this page is causing your web browser to run slowly</string>
     <string name="save_login_title">Save password for %1$s?</string>
     <string name="save_login_save">Save Password</string>
     <string name="save_login_never">Not Now</string>
