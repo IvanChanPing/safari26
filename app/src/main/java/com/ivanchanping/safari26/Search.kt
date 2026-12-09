@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
@@ -23,18 +22,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,21 +47,24 @@ import java.util.Locale
  *    "On This Page (N matches)" → Find "q". Suggestions: suggestqueries.google.com client=firefox, JSON ["q",[...]] (read 2026-12-09).
  *  - FindBar: blue round ✓ (done) · pill field (magnifier, text, "1 of 67", clear) · up/down chevron pill; Gecko SessionFinder.
  */
+/** goSearch — open [text] (URL or search words) in the current tab (or a new one) and close the search field. */
+fun goSearch(b: Browser, ui: Ui, text: String) {
+    if (text.isBlank()) return
+    val t = b.currentTab ?: b.newTab(b.space, null)
+    b.load(t, text); ui.search = false
+}
+
 @Composable
 fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
     val start = tab?.url ?: ""
-    var v by remember { mutableStateOf(TextFieldValue(start, TextRange(0, start.length))) }
-    var touched by remember { mutableStateOf(false) }
+    // the text lives on Ui: the bar's own address pill is the field (BrowserScreen.BottomBar)
+    var v by ui::query
+    var touched by ui::queryTouched
+    LaunchedEffect(Unit) { ui.query = TextFieldValue(start, TextRange(0, start.length)); ui.queryTouched = false }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var onPage by remember { mutableIntStateOf(0) }
-    val fr = remember { FocusRequester() }
     val private = b.space == SPACE_PRIVATE
-
-    fun go(text: String) {
-        if (text.isBlank()) return
-        val t = b.currentTab ?: b.newTab(b.space, null)
-        b.load(t, text); ui.search = false
-    }
+    fun go(text: String) = goSearch(b, ui, text)
     LaunchedEffect(v.text, touched) {
         val q = v.text.trim()
         if (!touched || q.isEmpty()) { suggestions = emptyList(); onPage = 0; return@LaunchedEffect }
@@ -135,31 +132,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
             Spacer(Modifier.height(12.dp))
             BluePill("Continue") { b.searchIntroSeen = true; b.save() }
         }
-        // fieldMorph — iOS capture (run 48164766585 clip 470, frames 43-50 @15fps ≈ 0.45 s): the URL pill (≈222 of 402pt)
-        // widens into the full-width field showing the whole URL; the field rides up on top of the keyboard (imePadding,
-        // no slide of its own); the round X fades in at the right as it widens.
-        val morph = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { morph.animateTo(1f, tween(450, easing = IosEase)) }
-        // starts exactly on the address pill (bar bottom padding 26dp, pill ≈ 79% of the field width) and rides up with the keyboard
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = androidx.compose.ui.unit.lerp(26.dp, 10.dp, morph.value)),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.weight(1f).graphicsLayer { scaleX = 0.79f + 0.21f * morph.value }.height(48.dp).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Color.White).padding(start = 16.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(v, { v = it; touched = true }, singleLine = true,
-                    textStyle = TextStyle(fontSize = 17.sp, color = if (private) Color.White else Color.Black), cursorBrush = SolidColor(Ios.Blue),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { go(v.text) }),
-                    modifier = Modifier.weight(1f).focusRequester(fr))
-                if (v.text.isNotEmpty()) Box(Modifier.size(36.dp).clickable { v = TextFieldValue(""); touched = true }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Cancel, "Clear", Modifier.size(20.dp), tint = Color(0xFF8E8E93))
-                }
-            }
-            CircleButton(Icons.Filled.Close, "Cancel", Modifier.graphicsLayer { alpha = morph.value; scaleX = morph.value; scaleY = morph.value },
-                fill = if (private) Color(0xFF3A3A3C) else Ios.Glass, tint = if (private) Color.White else Color.Black) { ui.search = false }
-        }
     }
-    LaunchedEffect(Unit) { fr.requestFocus() }
 }
 
 @Composable

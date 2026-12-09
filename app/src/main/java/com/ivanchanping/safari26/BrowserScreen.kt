@@ -19,6 +19,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -69,6 +71,9 @@ class Ui {
     var pageSheet by mutableStateOf(false)
     var moreMenu by mutableStateOf(false)
     var search by mutableStateOf(false)
+    // the address pill's text while it is the search field (the pill itself becomes the field — user 2026-12-09)
+    var query by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
+    var queryTouched by mutableStateOf(false)
     var find by mutableStateOf<String?>(null)          // non-null = find bar open (initial text)
     var overview by mutableStateOf(false)
     var manageGroups by mutableStateOf(false)
@@ -208,6 +213,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Ios.Secondary)
             }
         }
+        // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
+        Overlay(ui.search) { SearchOverlay(b, ui, tab) }
         // 4. bottomBar (or the hidden-toolbar domain chip)
         if (!ui.overview && ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
             if (ui.hideToolbar && tab?.url != null) {
@@ -228,7 +235,6 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.textPill) { TextSizePill(b, ui) }
         Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
         Overlay(ui.link) { LinkMenu(b, ui, it) }
-        Overlay(ui.search) { SearchOverlay(b, ui, tab) }
         Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
         Overlay(tab?.takeIf { ui.pageSheet }) { PageMenuSheet(b, ui, it) }
         Overlay(tab?.takeIf { ui.security }) { SecuritySheet(it) { ui.security = false } }
@@ -269,20 +275,24 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     // sh: address bar tapped -> Back / ••• fade away and the capsule hands over to the search field drawn on top of it
     val sh by animateFloatAsState(if (ui.search) 1f else 0f, tween(Dur.FADE, easing = IosEase), label = "barSearch")
     val side = maxOf(m, sh)
+    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(ui.search) { if (ui.search) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } } }
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier.fillMaxWidth().navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, bottom = androidx.compose.ui.unit.lerp(26.dp, 10.dp, m))
+            .then(if (ui.search) Modifier.imePadding() else Modifier)   // the pill rides up on the keyboard
+            .padding(start = 20.dp, end = 20.dp, bottom = androidx.compose.ui.unit.lerp(26.dp, 10.dp, maxOf(m, sh)))
     ) {
         val W = maxWidth
         val leftW = if (onPage && tab!!.canForward) 96.dp else 48.dp
         val gap = 8.dp
         val miniW = with(density) { measurer.measure(tab?.host ?: "", miniStyle).size.width.toDp() } + 36.dp
-        val capW = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), m)
+        val capW0 = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), m)
+        val capW = androidx.compose.ui.unit.lerp(capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
         val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, m)
-        val capX = androidx.compose.ui.unit.lerp(leftW + gap, (W - capW) / 2, m)
+        val capX = androidx.compose.ui.unit.lerp(androidx.compose.ui.unit.lerp(leftW + gap, (W - capW0) / 2, m), 0.dp, sh)
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
@@ -301,7 +311,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             }
             // addressCapsule
             Box(
-                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).graphicsLayer { alpha = 1f - sh }.shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+                Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH).shadow(14.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
                     .clip(CircleShape).background(fill)
                     .pointerInput(tab?.id) {
                         var dx = 0f; var dy = 0f
@@ -310,9 +320,21 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                             else if (-dy > px * 0.7f) onOverview()
                         }) { change, d -> change.consume(); dx += d.x; dy += d.y }
                     }
-                    .clickable { if (m > 0.5f) ui.barsMin = false else ui.search = true }
+                    .clickable(enabled = !ui.search) { if (m > 0.5f) ui.barsMin = false else ui.search = true }
             ) {
-                if (!onPage) {
+                if (ui.search) {
+                    // the pill IS the search field now: whole URL selected, ⊗ clear inside
+                    Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.foundation.text.BasicTextField(ui.query, { ui.query = it; ui.queryTouched = true }, singleLine = true,
+                            textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { goSearch(b, ui, ui.query.text) }),
+                            modifier = Modifier.weight(1f).focusRequester(fr))
+                        if (ui.query.text.isNotEmpty()) Box(Modifier.size(36.dp).clickable { ui.query = androidx.compose.ui.text.input.TextFieldValue(""); ui.queryTouched = true },
+                            contentAlignment = Alignment.Center) { Icon(Icons.Filled.Cancel, "Clear", Modifier.size(20.dp), tint = Color(0xFF8E8E93)) }
+                    }
+                } else if (!onPage) {
                     Row(Modifier.fillMaxSize().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Search, null, Modifier.size(21.dp), tint = ink)
                         Spacer(Modifier.width(10.dp))
@@ -341,8 +363,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                         .height(2.dp).background(Ios.Blue))
                 }
             }
-            CircleButton(Icons.Filled.MoreHoriz, "More", Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
-                fill = fill, tint = ink, enabled = m < 0.5f) { ui.moreMenu = true }
+            // ••• turns into the round X (Cancel) while the pill is the search field
+            CircleButton(if (ui.search) Icons.Filled.Close else Icons.Filled.MoreHoriz, if (ui.search) "Cancel" else "More",
+                Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = 1f - m; scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+                fill = fill, tint = ink, enabled = m < 0.5f) { if (ui.search) ui.search = false else ui.moreMenu = true }
         }
     }
 }
