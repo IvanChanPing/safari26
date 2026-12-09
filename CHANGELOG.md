@@ -9,6 +9,8 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Settings: AutoFill page (Use Contact Info, My Info, Credit Cards, Saved Credit Cards) — websites can now offer to save and fill your addresses and cards, kept encrypted on the phone.
+- Settings: Downloads page (where files are saved, Remove Download List Items, and a list of your downloads you can tap to open).
 - Settings: Open Links (In New Tab / In Background) and Close Tabs (Manually / After One Day / Week / Month) now open their own pages and work.
 - Close All Tabs now takes you straight to the new Start Page, like Safari.
 - Smoother page scrolling: on Android 14 and newer the web page now draws straight to the screen instead of being copied through the app on every frame.

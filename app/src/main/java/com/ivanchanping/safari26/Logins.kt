@@ -25,6 +25,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class Logins(ctx: Context) : Autocomplete.StorageDelegate {
     private val prefs = ctx.getSharedPreferences("safari26_logins", Context.MODE_PRIVATE)
+    private val app = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)   // Settings > AutoFill switches
     private val alias = "safari26-logins"
 
     private fun key(): SecretKey {
@@ -59,6 +60,68 @@ class Logins(ctx: Context) : Autocomplete.StorageDelegate {
         c.init(Cipher.ENCRYPT_MODE, key())
         val out = c.iv + c.doFinal(arr.toString().toByteArray(Charsets.UTF_8))
         prefs.edit().putString("blob", Base64.encodeToString(out, Base64.NO_WRAP)).apply()
+    }
+
+    // ---------------------------------------------------------------- addresses + credit cards
+    // savedAutofill — Firefox GeckoAutocompleteStorageDelegate / GeckoCreditCardsAddressesStorageDelegate: Gecko asks
+    // onAddressFetch / onCreditCardFetch when a form appears and gets NOTHING while the matching switch is off
+    // (Settings > AutoFill: "Use Contact Info" = addresses, default off as iOS 0981; "Credit Cards", default on).
+    // Stored like logins: one AES-256-GCM JSON list per kind ("addr", "cards"), key in the Android Keystore.
+    private fun load(k: String): JSONArray {
+        val blob = prefs.getString(k, null) ?: return JSONArray()
+        return try {
+            val raw = Base64.decode(blob, Base64.NO_WRAP)
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12))
+            JSONArray(String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8))
+        } catch (e: Exception) { Diag.log("autofill read $k failed: $e"); JSONArray() }
+    }
+    private fun store(k: String, arr: JSONArray) {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, key())
+        prefs.edit().putString(k, Base64.encodeToString(c.iv + c.doFinal(arr.toString().toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)).apply()
+    }
+    private fun objs(k: String) = load(k).let { a -> List(a.length()) { a.getJSONObject(it) } }
+    private fun upsert(k: String, o: JSONObject) {
+        val list = objs(k).toMutableList(); val i = list.indexOfFirst { it.optString("guid") == o.optString("guid") }
+        if (i >= 0) list[i] = o else list.add(o)
+        store(k, JSONArray().apply { list.forEach { put(it) } })
+    }
+    fun delete(k: String, guid: String) = store(k, JSONArray().apply { objs(k).filter { it.optString("guid") != guid }.forEach { put(it) } })
+
+    private val addrFields = listOf("name", "givenName", "additionalName", "familyName", "organization", "streetAddress",
+        "addressLevel1", "addressLevel2", "addressLevel3", "postalCode", "country", "tel", "email")
+    private fun addrOf(o: JSONObject) = Autocomplete.Address.Builder().guid(o.optString("guid")).name(o.optString("name"))
+        .givenName(o.optString("givenName")).additionalName(o.optString("additionalName")).familyName(o.optString("familyName"))
+        .organization(o.optString("organization")).streetAddress(o.optString("streetAddress")).addressLevel1(o.optString("addressLevel1"))
+        .addressLevel2(o.optString("addressLevel2")).addressLevel3(o.optString("addressLevel3")).postalCode(o.optString("postalCode"))
+        .country(o.optString("country")).tel(o.optString("tel")).email(o.optString("email")).build()
+    private fun cardOf(o: JSONObject) = Autocomplete.CreditCard.Builder().guid(o.optString("guid")).name(o.optString("name"))
+        .number(o.optString("number")).expirationMonth(o.optString("month")).expirationYear(o.optString("year")).build()
+
+    val contactOn get() = app.getBoolean("set:autofillContact", false)
+    val cardsOn get() = app.getBoolean("set:autofillCards", true)
+    /** For Settings lists: guid to (title, subtitle). */
+    fun savedAddresses() = objs("addr").map { o -> o.optString("guid") to (listOf(o.optString("name"), listOf(o.optString("givenName"), o.optString("familyName")).filter { it.isNotBlank() }.joinToString(" "))
+        .firstOrNull { it.isNotBlank() } ?: o.optString("streetAddress").ifBlank { "Address" }) to listOf(o.optString("streetAddress"), o.optString("addressLevel2")).filter { it.isNotBlank() }.joinToString(", ")) }
+    fun savedCards() = objs("cards").map { o -> o.optString("guid") to ("•••• " + o.optString("number").takeLast(4)) to
+        (listOf(o.optString("name"), o.optString("month").padStart(2, '0') + "/" + o.optString("year").takeLast(2)).filter { it.isNotBlank() }.joinToString("  ")) }
+
+    override fun onAddressFetch(): GeckoResult<Array<Autocomplete.Address>> =
+        GeckoResult.fromValue(if (contactOn) objs("addr").map { addrOf(it) }.toTypedArray() else emptyArray())
+    override fun onCreditCardFetch(): GeckoResult<Array<Autocomplete.CreditCard>> =
+        GeckoResult.fromValue(if (cardsOn) objs("cards").map { cardOf(it) }.toTypedArray() else emptyArray())
+    override fun onAddressSave(address: Autocomplete.Address) {
+        val o = JSONObject().put("guid", address.guid?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString())
+        val vals = listOf(address.name, address.givenName, address.additionalName, address.familyName, address.organization, address.streetAddress,
+            address.addressLevel1, address.addressLevel2, address.addressLevel3, address.postalCode, address.country, address.tel, address.email)
+        addrFields.forEachIndexed { i, f -> o.put(f, vals[i] ?: "") }
+        upsert("addr", o)
+    }
+    override fun onCreditCardSave(creditCard: Autocomplete.CreditCard) {
+        upsert("cards", JSONObject().put("guid", creditCard.guid?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString())
+            .put("name", creditCard.name ?: "").put("number", creditCard.number ?: "")
+            .put("month", creditCard.expirationMonth ?: "").put("year", creditCard.expirationYear ?: ""))
     }
 
     private fun host(origin: String?) = try { Uri.parse(origin ?: "").host ?: origin ?: "" } catch (_: Exception) { origin ?: "" }

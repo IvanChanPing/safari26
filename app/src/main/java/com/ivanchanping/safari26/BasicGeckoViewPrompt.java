@@ -165,8 +165,94 @@ public final class BasicGeckoViewPrompt implements GeckoSession.PromptDelegate {
   public GeckoResult<PromptResponse> onCreditCardSave(
       @NonNull GeckoSession session,
       @NonNull AutocompleteRequest<Autocomplete.CreditCardSaveOption> request) {
-    Log.i(LOGTAG, "onCreditCardSave " + request.options[0].value);
-    return null;
+    // Safari26: ask before saving a card (Firefox CreditCardSaveDialog); off when Settings > AutoFill > Credit Cards is off.
+    final Activity activity = mActivity;
+    if (activity == null || request.options.length == 0
+        || !activity.getSharedPreferences("safari26", 0).getBoolean("set:autofillCards", true)) {
+      return GeckoResult.fromValue(request.dismiss());
+    }
+    final Autocomplete.CreditCardSaveOption option = request.options[0];
+    final String num = option.value.number == null ? "" : option.value.number;
+    final GeckoResult<PromptResponse> res = new GeckoResult<>();
+    new AlertDialog.Builder(activity)
+        .setTitle("Save this card?")
+        .setMessage("•••• " + (num.length() > 4 ? num.substring(num.length() - 4) : num))
+        .setPositiveButton("Save", (d, w) -> res.complete(request.confirm(option)))
+        .setNegativeButton("Not Now", (d, w) -> res.complete(request.dismiss()))
+        .setOnCancelListener(d -> res.complete(request.dismiss()))
+        .show();
+    return res;
+  }
+
+  /** Safari26: ask before saving an address (only when "Use Contact Info" is on). */
+  @Nullable
+  @Override
+  public GeckoResult<PromptResponse> onAddressSave(
+      @NonNull GeckoSession session,
+      @NonNull AutocompleteRequest<Autocomplete.AddressSaveOption> request) {
+    final Activity activity = mActivity;
+    if (activity == null || request.options.length == 0
+        || !activity.getSharedPreferences("safari26", 0).getBoolean("set:autofillContact", false)) {
+      return GeckoResult.fromValue(request.dismiss());
+    }
+    final Autocomplete.AddressSaveOption option = request.options[0];
+    final String who = option.value.name == null ? "" : option.value.name;
+    final String street = option.value.streetAddress == null ? "" : option.value.streetAddress;
+    final GeckoResult<PromptResponse> res = new GeckoResult<>();
+    new AlertDialog.Builder(activity)
+        .setTitle("Save this address?")
+        .setMessage((who + "\n" + street).trim())
+        .setPositiveButton("Save", (d, w) -> res.complete(request.confirm(option)))
+        .setNegativeButton("Not Now", (d, w) -> res.complete(request.dismiss()))
+        .setOnCancelListener(d -> res.complete(request.dismiss()))
+        .show();
+    return res;
+  }
+
+  /** Safari26: pick which saved card fills the form. */
+  @Nullable
+  @Override
+  public GeckoResult<PromptResponse> onCreditCardSelect(
+      @NonNull GeckoSession session,
+      @NonNull AutocompleteRequest<Autocomplete.CreditCardSelectOption> request) {
+    final Activity activity = mActivity;
+    if (activity == null || request.options.length == 0) {
+      return GeckoResult.fromValue(request.dismiss());
+    }
+    final String[] names = new String[request.options.length];
+    for (int i = 0; i < names.length; i++) {
+      final String n = request.options[i].value.number == null ? "" : request.options[i].value.number;
+      names[i] = "•••• " + (n.length() > 4 ? n.substring(n.length() - 4) : n);
+    }
+    final GeckoResult<PromptResponse> res = new GeckoResult<>();
+    new AlertDialog.Builder(activity)
+        .setItems(names, (d, which) -> res.complete(request.confirm(request.options[which])))
+        .setOnCancelListener(d -> res.complete(request.dismiss()))
+        .show();
+    return res;
+  }
+
+  /** Safari26: pick which saved address fills the form. */
+  @Nullable
+  @Override
+  public GeckoResult<PromptResponse> onAddressSelect(
+      @NonNull GeckoSession session,
+      @NonNull AutocompleteRequest<Autocomplete.AddressSelectOption> request) {
+    final Activity activity = mActivity;
+    if (activity == null || request.options.length == 0) {
+      return GeckoResult.fromValue(request.dismiss());
+    }
+    final String[] names = new String[request.options.length];
+    for (int i = 0; i < names.length; i++) {
+      final Autocomplete.Address a = request.options[i].value;
+      names[i] = ((a.name == null ? "" : a.name) + "  " + (a.streetAddress == null ? "" : a.streetAddress)).trim();
+    }
+    final GeckoResult<PromptResponse> res = new GeckoResult<>();
+    new AlertDialog.Builder(activity)
+        .setItems(names, (d, which) -> res.complete(request.confirm(request.options[which])))
+        .setOnCancelListener(d -> res.complete(request.dismiss()))
+        .show();
+    return res;
   }
 
   @Nullable

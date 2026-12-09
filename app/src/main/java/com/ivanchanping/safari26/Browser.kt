@@ -135,6 +135,12 @@ fun hostOf(url: String?): String = try { Uri.parse(url ?: "").host?.removePrefix
 
 class Browser(val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
+    /** Saved passwords, addresses and cards (Logins.kt); Settings > AutoFill lists and deletes them. */
+    val logins = Logins(ctx)
+    /** downloadList — finished downloads shown in Settings > Downloads; trimmed by "Remove Download List Items"
+     *  (iOS: After one day [default] / Upon successful download / Manually). Removing an entry never deletes the file. */
+    class DownloadRec(val name: String, val uri: String?, val mime: String, val time: Long)
+    val downloads = mutableStateListOf<DownloadRec>()
     /** Settings > Open Links (iOS safrc-1009): "In Background" = link "Open in New Tab" keeps the current tab showing. */
     val openLinksInBackground get() = prefs.getString("set:openLinks", "In New Tab") == "In Background"
     private val main = Handler(Looper.getMainLooper())
@@ -236,7 +242,7 @@ class Browser(val ctx: Context) {
     var searchIntroSeen by mutableStateOf(prefs.getBoolean("searchIntroSeen", false))
     init {
         load()
-        runtime.setAutocompleteStorageDelegate(Logins(ctx))   // saved passwords (encrypted on the phone)
+        runtime.setAutocompleteStorageDelegate(logins)   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
         runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
@@ -705,8 +711,13 @@ class Browser(val ctx: Context) {
             onAndroidPermissions?.invoke(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS)) {}
         }
         onToast?.invoke("Downloading $name")
-        DownloadService.enqueue(ctx, DownloadService.Job(name, mime, length, body) { ok, n ->
-            main.post { onToast?.invoke(if (ok) "Downloaded $n" else "Download failed") }
+        DownloadService.enqueue(ctx, DownloadService.Job(name, mime, length, body) { ok, n, uri ->
+            main.post {
+                if (ok && prefs.getString("set:dlExpire", "After one day") != "Upon successful download") {
+                    downloads.add(0, DownloadRec(n, uri, mime, System.currentTimeMillis())); save()
+                }
+                onToast?.invoke(if (ok) "Downloaded $n" else "Download failed")
+            }
         })
     }
 
@@ -765,6 +776,7 @@ class Browser(val ctx: Context) {
         o.put("bookmarks", list(bookmarks)); o.put("reading", list(readingList)); o.put("closed", list(recentlyClosed))
         o.put("folders", JSONArray(folders.toList()))
         o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time)) } })
+        o.put("downloads", JSONArray().apply { downloads.forEach { put(JSONObject().put("n", it.name).put("u", it.uri ?: "").put("m", it.mime).put("t", it.time)) } })
         // Tab session states go to their own file, written atomically off the main thread (Firefox SessionStorage uses
         // AtomicFile too). Same order as the saved "tabs" list; private tabs are never written.
         val states = JSONArray().apply { tabs.filter { !it.private }.forEach { put(it.state?.toString() ?: "") } }.toString()
@@ -825,6 +837,11 @@ class Browser(val ctx: Context) {
             loadThumbs()
             o.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) folders.add(a.getString(i)) }
             o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"))) } }
+            val dayAgo = System.currentTimeMillis() - 86_400_000L
+            val keepDay = prefs.getString("set:dlExpire", "After one day") == "After one day"
+            o.optJSONArray("downloads")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let {
+                val d = DownloadRec(it.optString("n"), it.optString("u").ifBlank { null }, it.optString("m"), it.optLong("t"))
+                if (!keepDay || d.time > dayAgo) downloads.add(d) } }
         } catch (e: Exception) { Diag.log("state load failed: $e") }
     }
 

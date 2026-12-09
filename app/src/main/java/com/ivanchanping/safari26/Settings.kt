@@ -85,7 +85,9 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     val prefs = remember { ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE) }
     var page by remember { mutableStateOf("main") }
     var editing by remember(page) { mutableStateOf(false) }   // Settings for Websites "Edit" (per-site list delete mode)
-    val back: () -> Unit = { if (page != "main") { page = "main" } else { ui.settings = false } }
+    // subPageParent — AutoFill / Downloads have their own sub-pages; Back goes up one level (iOS navigation stack)
+    fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "main" -> null; else -> "main" }
+    val back: () -> Unit = { if (page != "main") { page = parentOf(page) ?: "main" } else { ui.settings = false } }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
@@ -96,6 +98,8 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
                 "hideip" -> "Hide IP Address"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
+                "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
+                "dlexpire" -> "Remove Download List Items"
                 else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
                 Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
@@ -103,7 +107,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
         // settingsPagePush — sub-page slides in from the right over the main page (which drifts left a third), and back
         // out to the right, like an iPhone navigation push (user 2026-12-09: every menu must animate)
         androidx.compose.animation.AnimatedContent(page, transitionSpec = {
-            val fwd = targetState != "main"
+            val fwd = parentOf(targetState) == initialState || (initialState == "main" && targetState != "main")
             androidx.compose.animation.slideInHorizontally(tween(350, easing = IosEase)) { if (fwd) it else -it / 3 } togetherWith
                 androidx.compose.animation.slideOutHorizontally(tween(350, easing = IosEase)) { if (fwd) -it / 3 else it }
         }, label = "settingsPush") { p ->
@@ -117,6 +121,12 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
                     "openlinks" -> ChoicePage(prefs, "set:openLinks", listOf("In New Tab", "In Background"), "In New Tab")
                     "closetabs" -> ChoicePage(prefs, "set:closeTabs", listOf("Manually", "After One Day", "After One Week", "After One Month"), "Manually")
+                    "autofill" -> AutoFillPage(b, prefs) { page = it }
+                    "myinfo" -> SavedAutofillPage(b, ui, cards = false)
+                    "cards" -> SavedAutofillPage(b, ui, cards = true)
+                    "downloads" -> DownloadsPage(b, prefs) { page = it }
+                    // iOS options (MacRumors "customize when Safari download list clears"); default After one day (dump safrc-1004)
+                    "dlexpire" -> ChoicePage(prefs, "set:dlExpire", listOf("After one day", "Upon successful download", "Manually"), "After one day")
                     in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"), editing)
                     else -> MainPage(b, ui, prefs) { page = it }
                 }
@@ -160,7 +170,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Preload Top Hit", "preloadTopHit", true, divider = false)
     }
     Group("General") {
-        SRow("AutoFill")
+        SRow("AutoFill") { open("autofill") }
         SRow("Start Page Favorites", value = "Favorites")
         Flag(prefs, "Block Pop-ups", "blockPopups", true)
         // iosSelectionBarToggle — Android-only row (user 2026-12-09): off = Android's own Copy / Select all menu
@@ -168,7 +178,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
             IosToggle(b.iosSelectionBar) { b.iosSelectionBar = it }
         })
         SRow("Extensions", value = b.extensions.size.takeIf { it > 0 }?.toString()) { open("extensions") }
-        SRow("Downloads", value = "On My iPhone", divider = false)
+        SRow("Downloads", value = "On My Phone", divider = false) { open("downloads") }
     }
     Group("Tabs", footer = "Allow Safari to automatically close tabs that haven't recently been viewed.") {
         TabLayoutPicker(prefs) { b.tabLayout = it }
@@ -371,6 +381,72 @@ private fun ChoicePage(prefs: SharedPreferences, pref: String, opts: List<String
             SRow(name, chevron = false, divider = i < opts.lastIndex,
                 trailing = { if (sel == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
                 sel = name; prefs.edit().putString(pref, name).commit(); onPick()
+            }
+        }
+    }
+}
+
+/** autoFillPage — iOS shot 0981: intro text; card 1 "Use Contact Info" switch + "My Info" (greyed while off); card 2
+ *  "Credit Cards" switch + "Saved Credit Cards". Firefox model behind it: Gecko's address / card autofill reads the
+ *  encrypted lists in Logins.kt and gets nothing while a switch is off. iOS "My Info" picks a Contacts card; here it
+ *  lists the addresses saved from forms (Firefox "Manage addresses"). Footer replaces iOS's Wallet line. */
+@Composable
+private fun AutoFillPage(b: Browser, prefs: SharedPreferences, open: (String) -> Unit) {
+    var contact by remember { mutableStateOf(prefs.getBoolean("set:autofillContact", false)) }
+    val me = remember { b.logins.savedAddresses().firstOrNull()?.first?.second }
+    Group("Automatically fill out web forms using your contact or credit card info.") {
+        SRow("Use Contact Info", chevron = false, trailing = {
+            IosToggle(contact) { contact = it; prefs.edit().putBoolean("set:autofillContact", it).commit() }
+        })
+        SRow("My Info", value = me ?: "None", color = if (contact) Color.Black else Ios.Secondary, divider = false) { if (contact) open("myinfo") }
+    }
+    Group(footer = "Cards you choose to save when you pay on a website are kept encrypted on this phone.") {
+        Flag(prefs, "Credit Cards", "autofillCards", true)
+        SRow("Saved Credit Cards", divider = false) { open("cards") }
+    }
+}
+
+/** savedAutofillPage — the saved addresses (My Info) or cards; tap one to delete it after a confirm. */
+@Composable
+private fun SavedAutofillPage(b: Browser, ui: Ui, cards: Boolean) {
+    var tick by remember { mutableStateOf(0) }
+    val items = remember(tick) { if (cards) b.logins.savedCards() else b.logins.savedAddresses() }
+    val kind = if (cards) "cards" else "addr"
+    Group(if (items.isEmpty()) (if (cards) "No Saved Cards" else "No Saved Addresses") else null,
+        footer = if (cards) "Safari asks to save a card when you submit a payment form." else "Safari asks to save an address when you submit a form with “Use Contact Info” on.") {
+        items.forEachIndexed { i, (head, sub) ->
+            val (guid, title) = head
+            Column(Modifier.fillMaxWidth().clickable {
+                ui.confirm = ConfirmSpec("Delete “$title”?", "It will no longer be filled into forms.", "Delete", destructive = true) {
+                    b.logins.delete(kind, guid); tick++ }
+            }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(title, style = TextStyle(fontSize = 17.sp))
+                if (sub.isNotBlank()) Text(sub, style = TextStyle(fontSize = 15.sp, color = Ios.Secondary))
+            }
+            if (i < items.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = Ios.Separator)
+        }
+    }
+}
+
+/** downloadsPage — iOS dump safrc-1004: "Store Downloaded Files On:" with the checked local Downloads folder (Android
+ *  saves to the phone's Downloads via MediaStore; no iCloud / "Other…" folder picker here), its footer, then
+ *  "Remove Download List Items". Below: the download list itself (Firefox Downloads screen) — tap to open a file. */
+@Composable
+private fun DownloadsPage(b: Browser, prefs: SharedPreferences, open: (String) -> Unit) {
+    val ctx = LocalContext.current
+    Group("Store Downloaded Files On:", footer = "Store downloads only on this device, and do not make them available on other devices.") {
+        SRow("On My Phone", value = "Downloads", chevron = false, divider = false,
+            trailing = { Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) })
+    }
+    Group { SRow("Remove Download List Items", value = prefs.getString("set:dlExpire", "After one day"), divider = false) { open("dlexpire") } }
+    if (b.downloads.isNotEmpty()) Group("Downloads") {
+        b.downloads.forEachIndexed { i, d ->
+            SRow(d.name, chevron = false, divider = i < b.downloads.lastIndex) {
+                val u = d.uri ?: return@SRow
+                runCatching {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(u), d.mime.ifBlank { "*/*" })
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure { Diag.log("open download failed: $it") }
             }
         }
     }

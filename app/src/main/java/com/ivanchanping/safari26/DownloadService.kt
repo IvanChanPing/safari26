@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class DownloadService : Service() {
 
-    class Job(val name: String, val mime: String, val length: Long?, val body: InputStream, val onDone: (Boolean, String) -> Unit) {
+    class Job(val name: String, val mime: String, val length: Long?, val body: InputStream, val onDone: (Boolean, String, String?) -> Unit) {
         val id = ids.incrementAndGet()
     }
 
@@ -70,12 +70,13 @@ class DownloadService : Service() {
     private fun drain() {
         while (true) {
             val job = queue.poll() ?: break
-            val ok = try { save(job); true } catch (e: Exception) { Diag.log("download failed ${job.name}: $e"); false }
+            var saved: String? = null   // content:// Uri of the finished file (Settings > Downloads list opens it)
+            val ok = try { saved = save(job); true } catch (e: Exception) { Diag.log("download failed ${job.name}: $e"); false }
             nm.notify(job.id, NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(if (ok) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
                 .setContentTitle(if (ok) "Download complete" else "Download failed").setContentText(job.name)
                 .setAutoCancel(true).build())
-            job.onDone(ok, job.name)
+            job.onDone(ok, job.name, saved)
         }
         worker = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -85,7 +86,7 @@ class DownloadService : Service() {
             catch (e: Exception) { Diag.log("download restart failed: $e") }
     }
 
-    private fun save(job: Job) {
+    private fun save(job: Job): String? {
         var last = 0L
         val copy: (java.io.OutputStream) -> Unit = { out ->
             job.body.use { input ->
@@ -112,9 +113,11 @@ class DownloadService : Service() {
                 contentResolver.openOutputStream(uri)!!.use(copy)
                 contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
             } catch (e: Exception) { contentResolver.delete(uri, null, null); throw e }
+            return uri.toString()
         } else {
             val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
             File(dir, job.name).outputStream().use(copy)
+            return null
         }
     }
 
