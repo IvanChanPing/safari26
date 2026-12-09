@@ -652,7 +652,7 @@ private fun BarLongPressMenu(b: Browser, ui: Ui, tab: Tab) {
     // Top = just below the top bar (rows start ~18 pt under it); same rows in all three
     val top = b.tabLayout == "Top"
     Box(Modifier.fillMaxSize().then(if (top) Modifier.statusBarsPadding().padding(top = 88.dp) else Modifier.navigationBarsPadding()
-            .padding(bottom = if (b.tabLayout == "Bottom") 112.dp else 92.dp)),
+            .padding(bottom = if (b.tabLayout == "Bottom") 149.dp else 92.dp)),   // Bottom: bar block 13+10+48+5+48+15 = 139 dp + 10 gap (Layouts.kt)
         contentAlignment = if (top) Alignment.TopCenter else Alignment.BottomCenter) {
         // barMenuPanel — white glass rounded rectangle centred on the bar side, grows out of the bar (pop from its edge)
         GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.5f, if (top) 0f else 1f)), radius = 34.dp) {
