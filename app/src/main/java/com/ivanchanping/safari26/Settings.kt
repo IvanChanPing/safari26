@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -83,8 +84,16 @@ fun SettingsScreen(b: Browser, ui: Ui) {
             Text(if (page == "engine") "Search Engine" else "Safari", Modifier.align(Alignment.Center),
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
-            if (page == "engine") EnginePage(prefs) else MainPage(b, ui, prefs) { page = it }
+        // settingsPagePush — sub-page slides in from the right over the main page (which drifts left a third), and back
+        // out to the right, like an iPhone navigation push (user 2026-12-09: every menu must animate)
+        androidx.compose.animation.AnimatedContent(page, transitionSpec = {
+            val fwd = targetState != "main"
+            androidx.compose.animation.slideInHorizontally(tween(350, easing = IosEase)) { if (fwd) it else -it / 3 } togetherWith
+                androidx.compose.animation.slideOutHorizontally(tween(350, easing = IosEase)) { if (fwd) -it / 3 else it }
+        }, label = "settingsPush") { p ->
+            Column(Modifier.fillMaxSize().background(Ios.PageBg).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
+                if (p == "engine") EnginePage(prefs) else MainPage(b, ui, prefs) { page = it }
+            }
         }
     }
 }

@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Menus that used to appear instantly now animate: the long-press Back history list grows out of the Back button, and Safari Settings pages slide in and out like on iPhone.
 - Selected text on web pages is now highlighted in the same light blue as on iPhone.
 - Selecting text on a page now shows an iPhone-style bar above it (Copy, Find Selection, Look Up, and a › button for Select All, Share and Search Web) that pops out of the selection. You can switch back to the Android menu in Safari Settings > iOS Text Selection Bar.
 - Top layout: no more flat white band behind the address bar. The page now slides up under the floating address pill when you scroll down, like on iPhone.

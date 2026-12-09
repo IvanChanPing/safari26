@@ -298,7 +298,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
         Overlay(tab?.takeIf { ui.pageMenu }) { PageMenu(b, ui, it) }
         // no fade/scale: Mac screen recording (60 fps, run 48229520437) shows it appear and vanish in a single frame
-        tab?.takeIf { ui.backHistory && it.backList.isNotEmpty() }?.let { BackHistoryPopover(ui, it) }
+        // every menu animates (user 2026-12-09): pops out of the Back button like the ••• menu
+        Overlay(tab?.takeIf { ui.backHistory && it.backList.isNotEmpty() }) { BackHistoryPopover(ui, it) }
         Overlay(ui.textPill) { TextSizePill(b, ui) }
         Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
         Overlay(ui.find?.let { f -> tab?.session?.let { s -> f to s } }) { (f, s) -> FindBar(ui, s, f) }
@@ -495,8 +496,9 @@ private fun TextSizePill(b: Browser, ui: Ui) {
 private fun BackHistoryPopover(ui: Ui, tab: Tab) {
     Scrim(Color.Transparent) { ui.backHistory = false }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 27.dp, bottom = 26.dp), contentAlignment = Alignment.BottomStart) {
-        // backHistoryPanel — white glass rounded rectangle over the Back circle + pill (bottom-left), appears/disappears at once
-        GlassPanel(Modifier.width(250.dp).heightIn(max = 440.dp), radius = 34.dp) {
+        // backHistoryPanel — white glass rounded rectangle over the Back circle + pill (bottom-left); grows out of the
+        // Back button (bottom-left origin) and shrinks back into it (Modifier.pop, same as the ••• menu)
+        GlassPanel(Modifier.width(250.dp).heightIn(max = 440.dp).pop(TransformOrigin(0.1f, 1f)), radius = 34.dp) {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState(Int.MAX_VALUE))) {
                 for (e in tab.backList) {
                     // backHistoryRow — title over grey url, full-width tap target
