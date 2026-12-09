@@ -244,7 +244,7 @@ class Browser(private val ctx: Context) {
 
     private fun wire(t: Tab, s: GeckoSession) {
         s.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
-            override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean?) {
+            override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url != null && !url.startsWith("data:")) { t.url = url; if (!t.private) save() }
                 t.blocked = 0
             }
