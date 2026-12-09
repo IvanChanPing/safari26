@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.*
@@ -87,6 +88,7 @@ fun enterSpace(b: Browser, ui: Ui, s: String, unlockPrivate: (() -> Unit) -> Uni
 
 @Composable
 fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
+    var tipSeen by remember { mutableStateOf(b.prefs.getBoolean("overviewTipSeen", false)) }
     var menu by remember { mutableStateOf(false) }
     var arrange by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -236,6 +238,27 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier),
                 state = gridState,
                 contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = 16.dp, bottom = 110.dp) else PaddingValues(bottom = 110.dp)) {
+                // quickAccessTipCard — iOS 26 sim 1420: first-run tip above the cards: white rounded card, grey hand-swipe glyph on
+                // the left, bold "Quickly Access All Tabs", grey explanation, small round grey ✕ top-right. Shown until closed
+                // (pref overviewTipSeen); swiping up on our bar really opens this overview (Layouts.barGestures onOverview).
+                if (b.space != SPACE_PRIVATE && !tipSeen) item(key = "quickAccessTip", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.padding(horizontal = 6.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White)
+                        .padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 18.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(Icons.Filled.TouchApp, null, Modifier.padding(top = 2.dp).size(44.dp), tint = Color(0xFF8E8E93))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f).padding(end = 26.dp)) {
+                                Text("Quickly Access All Tabs", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold))
+                                Spacer(Modifier.height(4.dp))
+                                Text("While viewing a web page, you can swipe up from the search field to quickly view all open tabs.",
+                                    style = TextStyle(fontSize = 17.sp, color = Color(0xFF8E8E93), lineHeight = 22.sp))
+                            }
+                        }
+                        Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).background(Color(0x1F787880))
+                            .clickable { tipSeen = true; b.prefs.edit().putBoolean("overviewTipSeen", true).apply() },
+                            contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, "Close", Modifier.size(15.dp), tint = Color(0xFF8E8E93)) }
+                    }
+                }
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
                         onThumbBounds = if (t === b.currentTab) ({ r -> curRect = r }) else null,
