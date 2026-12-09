@@ -144,7 +144,10 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val ctx = LocalContext.current
     val tab = b.currentTab
     // TextureView backend so the page can slide (tab swipe) and cross-fade (Reader) inside Compose.
-    val pageView = remember { GeckoView(ctx).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } }
+    val pageView = remember { InsetGeckoView(ctx).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } }
+    // pageHost — parent that owns the Top layout's top gap (TopGapHost.kt); topGapPx = how much of it shows right now
+    var topGapPx by remember { mutableIntStateOf(0) }
+    val pageHost = remember { TopGapHost(ctx, pageView).apply { onGap = { topGapPx = it } } }
     val slide = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val widthPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
@@ -153,14 +156,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (d != 0) { slide.snapTo(d * widthPx); slide.animateTo(0f, tween(Dur.TAB, easing = IosEase)) }
     }
     LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
-    // topScroll — current tab's scroll Y (GeckoView ScrollDelegate = visual viewport offset, CSS px); drives the Top
-    // layout's page inset (topPageSlide below)
-    var topScroll by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     DisposableEffect(b) {
         var lastY = 0
         b.onScroll = { t, y ->
             if (t === b.currentTab) {
-                topScroll = y
+                pageHost.rootAtTop = y <= 0   // Top layout: a down-drag may re-open the top gap only at the page top
                 val dy = y - lastY
                 if (dy > 14 && y > 80) ui.barsMin = true else if (dy < -14 || y < 24) ui.barsMin = false
                 lastY = y
@@ -170,7 +170,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         b.onSelection = { s, sel -> if (s === b.currentTab?.session) ui.selection = sel }
         onDispose { b.onScroll = null; b.onSelection = null }
     }
-    LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false; ui.selection = null; topScroll = 0 }
+    LaunchedEffect(tab?.id, tab?.url) { ui.barsMin = false; ui.selection = null }
     val private = b.space == SPACE_PRIVATE
 
     // The GeckoView always shows the tab's own session (Firefox's Reader view loads inside the same tab).
@@ -233,18 +233,19 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val statusPx = if (topLayout) androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toFloat() else 0f
     val topOffPx = with(dens) { topOff.toPx() }
     val topH = statusPx + topOffPx
-    val topT = if (topLayout && tab?.url != null) (topH - topScroll * dens.density).coerceIn(0f, topH) else topH
-    val topShown = if (topH > 0f) topT / topH else 1f
-    val topOffNow = topOff * topShown
-    LaunchedEffect(topH) { pageView.setDynamicToolbarMaxHeight(topH.toInt()) }
+    // the gap is handed to TopGapHost (drag closes it at 1x, see TopGapHost.kt); full again on a new page / tab
+    val gapH = if (topLayout && tab?.url != null) topH.toInt() else 0
+    val gapKey = remember { arrayOfNulls<Any>(1) }   // plain holder: written in SideEffect, must not recompose
     androidx.compose.runtime.SideEffect {
-        pageView.translationY = topT
-        pageView.setVerticalClipping((topT - topH).toInt())
+        val key = Triple(tab?.id, tab?.url, gapH)
+        pageHost.bind(gapH, reset = key != gapKey[0]); gapKey[0] = key
     }
+    val topShown = if (gapH > 0) (topGapPx.toFloat() / gapH).coerceIn(0f, 1f) else 1f
+    val topOffNow = topOff * topShown
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         // 1. pageView
         AndroidView(
-            factory = { pageView },
+            factory = { pageHost },
             modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding())
                 .padding(top = if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // Top layout offset = topPageSlide translationY; TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
                 .graphicsLayer { translationX = slide.value; alpha = fade.value }
