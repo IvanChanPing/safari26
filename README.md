@@ -30,7 +30,7 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
   looks alike (like Firefox's resistFingerprinting and LibreWolf). Video calls then only use relay servers.
 - Video-call code (WebRTC) never sees your local IP address, and stays inside a proxy when you use one.
 - Fonts installed on the phone are hidden from websites where fingerprinting protection applies.
-- Extra Hardening (LibreWolf), off by default: no link prefetching, and other sites only get the site name of the page you came from.
+- Extra Hardening (LibreWolf), off by default: no link prefetching or early connections, other sites only get the site name of the page you came from, no TLS early data, stricter certificate checks, lookalike web addresses shown in their real letters (punycode), no scripts in PDFs, no WebGPU, and pages can't move or resize the window (settings from LibreWolf's librewolf.cfg).
 - Link tracking protection: removes click-tracking codes from web addresses (fbclid, gclid, msclkid, ttclid, twclid,
   igshid, mc_eid, HubSpot, Marketo and more). It applies in Private Browsing, or everywhere with All Browsing.
 

@@ -87,7 +87,20 @@ object Gecko {
                 "  media.peerconnection.ice.no_host: true\n  media.peerconnection.ice.default_address_only: true\n" +
                 "  media.peerconnection.ice.proxy_only_if_behind_proxy: true\n  media.peerconnection.ice.relay_only: $relayOnly\n" +
                 (if (libreWolf) "  network.prefetch-next: false\n  network.dns.disablePrefetch: true\n  network.dns.disablePrefetchFromHTTPS: true\n" +
-                "  network.http.referer.XOriginTrimmingPolicy: 2\n" else "") + startupNetPrefs(ctx)) }
+                "  network.http.referer.XOriginTrimmingPolicy: 2\n" +
+                // more of librewolf.cfg v8.6 (codeberg librewolf/settings, read 2026-12-10), engine prefs only: no speculative /
+                // early-hint connections, no TLS or HTTP/3 0-RTT, safe renegotiation + strict pinning, punycode for lookalike
+                // domains, no PDF scripts / WebGPU / CSP report pings, CHIPS opt-in partitioning, no cross-site auth prompts
+                // for page parts, HTTPS-Only also for local addresses, pages can't move/resize windows. NOT taken: their
+                // ice.default_address_only=false (ours true closed the WebRTC IP leak), OCSP off/CRLite, disk cache off,
+                // autoplay block-all, privacy.antitracking.isolateContentScriptResources (would hit our own content scripts).
+                "  network.http.speculative-parallel-limit: 0\n  network.early-hints.preconnect.max_connections: 0\n" +
+                "  security.tls.enable_0rtt_data: false\n  network.http.http3.enable_0rtt: false\n" +
+                "  security.ssl.require_safe_negotiation: true\n  security.cert_pinning.enforcement_level: 2\n" +
+                "  network.IDN_show_punycode: true\n  pdfjs.enableScripting: false\n  dom.webgpu.enabled: false\n" +
+                "  security.csp.reporting.enabled: false\n  network.cookie.cookieBehavior.optInPartitioning: true\n" +
+                "  network.auth.subresource-http-auth-allow: 1\n  dom.security.https_only_mode.upgrade_local: true\n" +
+                "  dom.disable_window_move_resize: true\n" else "") + startupNetPrefs(ctx)) }
             val settings = GeckoRuntimeSettings.Builder()
                 .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)

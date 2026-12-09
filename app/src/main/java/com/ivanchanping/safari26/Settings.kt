@@ -252,7 +252,8 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         // userScriptsRow — Android-only (user 2026-12-09): opens the User Scripts page (UserScriptsPage)
         SRow("User Scripts", value = if (UserScripts.master.value) "On" else "Off") { open("userscripts") }
         // libreWolfRow — Android-only, off by default (user 2026-12-09 "LibreWolf is a little too aggressive"): no link
-        // prefetching + other sites only get the site name of the page you came from; read at engine start
+        // prefetching + other sites only get the site name of the page you came from + more librewolf.cfg engine prefs
+        // (Browser.kt runtime config: 0-RTT off, safe renegotiation, punycode, no WebGPU…); read at engine start
         Flag(prefs, "Extra Hardening (LibreWolf)", "libreWolf", false) { ui.toast = "Reopen Safari26 to apply" }
         SRow("Hide IP Address", value = prefs.getString("set:hideIp", "Off")) { open("hideip") }
         SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
