@@ -43,6 +43,9 @@ class InsetGeckoView(context: Context) : NestedGeckoView(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); sizeChanges++ }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // keep the page surface while attached (API 34+), so hiding the page under the tab overview doesn't destroy it
+        if (android.os.Build.VERSION.SDK_INT >= 34) for (i in 0 until childCount)
+            (getChildAt(i) as? android.view.SurfaceView)?.setSurfaceLifecycle(android.view.SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT)
         for (i in 0 until childCount) (getChildAt(i) as? android.view.SurfaceView)?.holder?.addCallback(object : android.view.SurfaceHolder.Callback {
             override fun surfaceCreated(holder: android.view.SurfaceHolder) {}
             override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) { surfaceChanges++; lastSurface = "${width}x$height" }

@@ -146,8 +146,11 @@ private val iosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)   // CAMediaTimi
 fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val ctx = LocalContext.current
     val tab = b.currentTab
-    // TextureView backend so the page can slide (tab swipe) and cross-fade (Reader) inside Compose.
-    val pageView = remember { InsetGeckoView(ctx).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } }
+    // pageBackend — SurfaceView (GeckoView's default) on Android 14+: its position follows view translation in step (API 24+)
+    // and it takes partial alpha (API 34+), so the tab-swipe slide and the Reader cross-fade still work. TextureView only on
+    // older phones: phone trace 2026-12-09 13:20 showed TextureView#draw() on the UI thread for every Gecko frame
+    // (1174 draws, 6.9 s of 38 s, up to 35 ms each) — the scroll jank.
+    val pageView = remember { InsetGeckoView(ctx).apply { if (android.os.Build.VERSION.SDK_INT < 34) setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } }
     // pageHost — parent that owns the Top layout's top gap (TopGapHost.kt); topGapPx = how much of it shows right now
     var topGapPx by remember { mutableIntStateOf(0) }
     val pageHost = remember { TopGapHost(ctx, pageView).apply { onGap = { topGapPx = it } } }
