@@ -1,20 +1,71 @@
-/* background.js — gets the fingerprinting mode from the app (FpNoiseExt.kt, native app "safari26Fp") and registers
- * noise.js only when Web Audio noise should apply: mode "all" (All Browsing / Strongest) -> every tab; "private" ->
- * registered too, but noise.js only acts in Private Browsing (browser.extension.inIncognitoContext); "off" -> nothing. */
-let reg = null;
+/* background.js — Safari noise preview registration (FpNoiseExt.kt, native port "safari26Fp"; peer design §4).
+ * ONE serialized reconciler: the newest "configure" wins; registrations are swapped one at a time and every result is
+ * acknowledged with its generation ("ready" or "error"), so an old answer can never mark a newer policy ready.
+ * Modes: off | private-audio | all-audio | private-preview | all-preview ("all" = every tab; "private" = noise.js only
+ * acts in Private Browsing; "preview" = canvas + audio, "audio" = audio only because Gecko owns canvas (Strongest)).
+ * Registration affects NEW documents only; open pages keep the policy they started with. */
 const SECRET = Array.from(crypto.getRandomValues(new Uint32Array(4)));
-async function apply(mode) {
-  if (reg) { try { await reg.unregister(); } catch (e) {} reg = null; }
-  if (mode !== "all" && mode !== "private" && mode !== "strongest") return;
-  reg = await browser.contentScripts.register({
+const VERSION = browser.runtime.getManifest().version;
+let desired = null, applied = null, failed = null, blocked = null, reg = null, running = false, port = null, retry = 0;
+function send(m) { try { if (port) port.postMessage(m); } catch (e) { console.error("fpnoise send", e); } }
+function caps(mode) { return mode.endsWith("preview") ? ["page-canvas-preview", "page-audio-preview"] : mode.endsWith("audio") ? ["page-audio-preview"] : []; }
+function options(mode) {
+  return {
     matches: ["<all_urls>"], allFrames: true, matchAboutBlank: true, runAt: "document_start",
-    // S26_FP_SECRET: random 128 bits made once per browser session, so noise.js can derive the canvas salt for a site
-    // synchronously at document_start (no gap before the first canvas read). S26_FP_CANVAS false in Strongest mode,
-    // where Gecko's own canvas randomization (+AllTargets) already runs.
-    js: [{ code: "var S26_FP_ALL = " + (mode !== "private") + "; var S26_FP_CANVAS = " + (mode !== "strongest") +
+    // S26_FP_SECRET: random 128 bits per browser session so noise.js derives a site's canvas salt synchronously
+    js: [{ code: "var S26_FP_ALL = " + mode.startsWith("all") + "; var S26_FP_CANVAS = " + mode.endsWith("preview") +
                  "; var S26_FP_SECRET = [" + SECRET.join(",") + "];" }, { file: "canvasnoise.js" }, { file: "noise.js" }]
+  };
+}
+function ack(want) { send({ type: "ready", generation: want.generation, schema: 1, capabilities: caps(want.mode), extensionVersion: VERSION }); }
+function nack(want, stage, code, e) { send({ type: "error", generation: want.generation, schema: 1, stage, code, detail: String(e) }); }
+/* Rules (peer review 2026-12-09): an unregister failure is NOT swallowed — the old registration may still be live, so we
+ * report UNREGISTER_FAILED and stop (no new registration on top, no "ready"); Firefox marks the handle unregistered before
+ * the parent call finishes, so retrying the same handle is pointless. A failed registration is NOT marked applied, so
+ * re-sending the same generation retries it. */
+async function reconcile() {
+  if (running) return;
+  running = true;
+  try {
+    while (desired && !blocked && (!applied || applied.generation !== desired.generation)) {
+      const want = desired;
+      if (failed && failed.generation === want.generation && failed.mode === want.mode && !want.retry) break;
+      want.retry = false;
+      if (reg) {
+        try { await reg.unregister(); reg = null; }
+        catch (e) { blocked = { generation: want.generation, detail: String(e) }; nack(want, "unregister", "UNREGISTER_FAILED", e); break; }
+      }
+      if (want !== desired) continue;
+      let r = null;
+      if (want.mode !== "off") {
+        try { r = await browser.contentScripts.register(options(want.mode)); }
+        catch (e) { failed = want; nack(want, "register", "REGISTRATION_FAILED", e); continue; }
+      }
+      if (want !== desired) {
+        if (r) { try { await r.unregister(); } catch (e) { reg = r; blocked = { generation: want.generation, detail: String(e) }; nack(desired, "unregister", "UNREGISTER_FAILED", e); break; } }
+        continue;
+      }
+      reg = r; applied = want; failed = null;
+      ack(want);
+    }
+  } finally { running = false; }
+}
+function onConfigure(m) {
+  if (!m || m.type !== "configure" || typeof m.generation !== "number") return;
+  const mode = String(m.mode || "off");
+  if (blocked) { nack({ generation: m.generation }, "unregister", "UNREGISTER_FAILED", blocked.detail); return; }
+  if (applied && applied.generation === m.generation && applied.mode === mode) { ack(applied); return; }   // re-send after reconnect
+  desired = { generation: m.generation, mode, retry: true };
+  reconcile();
+}
+function connect() {
+  port = browser.runtime.connectNative("safari26Fp");
+  port.onMessage.addListener(onConfigure);
+  port.onDisconnect.addListener(() => {
+    port = null;
+    const wait = Math.min(30000, 500 * Math.pow(2, retry++));   // the app re-sends its policy on the new port
+    console.warn("fpnoise port disconnected; reconnecting in " + wait + " ms");
+    setTimeout(() => { connect(); retry = 0; }, wait);
   });
 }
-const port = browser.runtime.connectNative("safari26Fp");
-port.onMessage.addListener(m => { if (m && m.mode) apply(m.mode).catch(e => port.postMessage({ error: String(e) })); });
-
+connect();

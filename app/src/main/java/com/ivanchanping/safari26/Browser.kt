@@ -200,9 +200,7 @@ const val HIDE_IP_TOR = "Through Tor"
  *  Web Audio noise + fixed outputLatency (Gecko has none) = FpNoiseExt.kt; navigator.languages = primary
  *  language only = runtime locales (init). Not built (no Gecko hook): AudioWorklet input noise, form-control value
  *  hiding and localStorage blocking for tracker scripts, Apple Pay card hiding (no Apple Pay on Android). */
-const val SAFARI_FP_TARGETS = "+ScreenRect,+ScreenAvailRect,+WindowOuterSize,+WindowScreenXY,+WindowInnerScreenXY," +
-    "+NavigatorHWConcurrency,+SpeechSynthesis,+AudioContext,+AudioSampleRate," +
-    "-CanvasRandomization,-EfficientCanvasRandomization,+WebGLRendererConstant,+WebGLVendorConstant,+FontVisibilityBaseSystem,+FontVisibilityLangPack"
+// SAFARI_FP_TARGETS moved to FingerprintPolicy.COMMON / GECKO_CANVAS (single policy owner, package A).
 val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
     "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
     "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid",
@@ -268,12 +266,12 @@ class Browser(val ctx: Context) {
      *    never receives a connection and never sees the IP address. (iOS does it by relaying tracker traffic through
      *    Apple's servers; blocking the request is what Firefox can do without a relay.)
      *  Constants verified in GeckoView ContentBlocking.java / GeckoRuntimeSettings.java (tmp/gv). */
-    /** Where Safari-style Web Audio noise applies: "all" / "private" / "off" (FpNoiseExt). */
-    fun fpNoiseMode(): String = when {
-        prefs.getString("set:noiseEngine", "Safari") == "Firefox" -> "off"
-        prefs.getBoolean("set:strongestFp", false) -> "strongest"   // audio noise only; Gecko does canvas (+AllTargets)
-        else -> when (prefs.getString("set:fpProtect", "Private Browsing")) { "All Browsing" -> "all"; "Off" -> "off"; else -> "private" }
-    }
+    /** Resolved fingerprinting policy (FingerprintPolicy.kt): the single source for engine targets, extension mode and
+     *  Settings status. A new generation number each time the settings are applied. */
+    private var fpGeneration = 0
+    var fpPolicy: FingerprintPolicy.Resolved = resolveFpPolicy(); private set
+    private fun resolveFpPolicy() = FingerprintPolicy.resolve(FingerprintPolicy.scopeOf(prefs.getString("set:fpProtect", "Private Browsing")),
+        FingerprintPolicy.engineOf(prefs.getString("set:noiseEngine", "Safari")), prefs.getBoolean("set:strongestFp", false), ++fpGeneration)
 
     fun applyEngineSettings() {
         val hideIp = prefs.getString("set:hideIp", "Off") != "Off"
@@ -292,8 +290,9 @@ class Browser(val ctx: Context) {
         val s = runtime.settings
         s.setAllowInsecureConnections(if (prefs.getBoolean("set:insecureWarning", false)) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
         val fp = prefs.getString("set:fpProtect", "Private Browsing")
-        s.setFingerprintingProtection(fp == "All Browsing")
-        s.setFingerprintingProtectionPrivateBrowsing(fp != "Off")
+        val pol = resolveFpPolicy().also { fpPolicy = it }
+        s.setFingerprintingProtection(pol.fullNormal)
+        s.setFingerprintingProtectionPrivateBrowsing(pol.fullPrivate)
         // safariFpTargets — where ATFP applies, protect the same APIs WebKit lists for Safari 26 (webkit.org blog 16993:
         // screen dimensions, hardware concurrency, SpeechSynthesis voices, web audio readback, 2D canvas) plus the noise
         // Safari adds to WebGL readback, as Gecko RFPTargets (RFPTargets.inc) added on top of Firefox's defaults.
@@ -301,18 +300,12 @@ class Browser(val ctx: Context) {
         // strongestFp — Settings > Advanced > Strongest Fingerprinting Protection: every Gecko target everywhere (same result as
         // Firefox resistFingerprinting / LibreWolf: box test 2026-12-09, CreepJS ID identical across sessions = everyone looks
         // alike); WebRTC relay-only is in the startup YAML below (needs an app restart)
-        val strongest = prefs.getBoolean("set:strongestFp", false)
-        if (strongest) { s.setFingerprintingProtection(true); s.setFingerprintingProtectionPrivateBrowsing(true) }
-        // noiseEngine (Settings > Advanced Tracking and Fingerprinting Protection > Noise Engine, user 2026-12-09 "a switch
-        // to compare"): Safari = WebKit's noise via FpNoiseExt (Gecko canvas noise off); Firefox = Gecko's own canvas and
-        // WebGL randomization and no extension noise. Comparison: docs/NOISE_COMPARISON.md.
-        val geckoNoise = prefs.getString("set:noiseEngine", "Safari") == "Firefox"
-        s.setFingerprintingProtectionOverrides(when {
-            strongest -> "+AllTargets"
-            geckoNoise -> SAFARI_FP_TARGETS.replace("-CanvasRandomization,-EfficientCanvasRandomization", "+CanvasRandomization,+EfficientCanvasRandomization,+WebGLRandomization")
-            else -> SAFARI_FP_TARGETS
-        })
-        FpNoiseExt.update(fpNoiseMode())   // Safari's Web Audio noise (Gecko has none): FpNoiseExt.kt
+        // noiseEngine (Settings > ... > Noise Engine, user 2026-12-09 "a switch to compare"): FingerprintPolicy decides the
+        // full and baseline target lists and the single canvas / audio noise owner; FpNoiseExt follows the same policy.
+        s.setFingerprintingProtectionOverrides(pol.fullOverrides)
+        s.setBaselineFingerprintingProtectionOverrides(pol.baselineOverrides)
+        FpNoiseExt.configure(pol)
+        Diag.log("fpPolicy gen=${pol.generation} scope=${pol.scope} engine=${pol.engine} strongest=${pol.strongest} canvas=${pol.canvasOwner} ext=${pol.extensionMode.wire}")
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
         // Safari anti-tracking (user 2026-12-09 "safari anti tracking"), mapped to Gecko's own protections:
@@ -424,7 +417,7 @@ class Browser(val ctx: Context) {
             main.post { onToast?.invoke(when (s) { "ON" -> "Connected to Tor"; "STARTING" -> "Connecting to Tor…"; else -> "Tor: $s" }) }
         }
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
-        FpNoiseExt.install(runtime, fpNoiseMode())            // Safari's Web Audio fingerprinting noise
+        FpNoiseExt.install(runtime, fpPolicy)                 // Safari noise preview (canvas + Web Audio), FpNoiseExt.kt
         UserScripts.install(runtime, ctx)                     // Settings > User Scripts engine (UserScripts.kt)
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
         runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
