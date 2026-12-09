@@ -366,7 +366,8 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             }
             Spacer(Modifier.height(12.dp))
         }
-        GlassPanel(Modifier.width(280.dp).pop(TransformOrigin(0.2f, 0f)), radius = 26.dp) {
+        // 250 pt wide like iOS (sim dump 1602: every link-menu row x16, w250, 42 pt; "Download Linked File" wraps, 62 pt)
+        GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.2f, 0f)), radius = 26.dp) {
             if (spec.isImage) {
                 MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
                 MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
