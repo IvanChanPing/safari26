@@ -159,10 +159,15 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (d != 0) { slide.snapTo(d * widthPx); slide.animateTo(0f, tween(Dur.TAB, easing = IosEase)) }
     }
     LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
+    // DBG/jank — scrolling-jank probe (user 2026-12-09 "Scrolin jank"): counts late UI frames while the page scrolls and
+    // auto-uploads one line per scroll burst via Diag, so the cause is measured, not guessed. Remove once fixed.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    val jank = remember { JankProbe({ hostView.display?.refreshRate ?: 60f }) { "layout=${b.tabLayout} gap=$topGapPx barsMin=${ui.barsMin}" } }
     DisposableEffect(b) {
         var lastY = 0
         b.onScroll = { t, y ->
             if (t === b.currentTab) {
+                jank.poke()
                 pageHost.rootAtTop = y <= 0   // Top layout: a down-drag may re-open the top gap only at the page top
                 val dy = y - lastY
                 if (dy > 14 && y > 80) ui.barsMin = true else if (dy < -14 || y < 24) ui.barsMin = false
@@ -538,5 +543,26 @@ private fun BackHistoryPopover(ui: Ui, tab: Tab) {
                 }
             }
         }
+    }
+}
+
+/** DBG/jank — Choreographer probe: after each scroll event it watches frames for 0.8 s and logs frames / late frames
+ *  (> 1.5 refresh intervals) / worst gap. Measures OUR UI thread only (Gecko's compositor runs elsewhere). */
+private class JankProbe(private val hz: () -> Float, private val what: () -> String) : android.view.Choreographer.FrameCallback {
+    private var last = 0L; private var until = 0L; private var running = false
+    private var frames = 0; private var slow = 0; private var worst = 0L
+    fun poke() {
+        until = System.nanoTime() + 800_000_000L
+        if (!running) { running = true; last = 0L; frames = 0; slow = 0; worst = 0L; android.view.Choreographer.getInstance().postFrameCallback(this) }
+    }
+    override fun doFrame(t: Long) {
+        if (last != 0L) {
+            val d = t - last; frames++
+            if (d > (1.5e9 / hz()).toLong()) slow++
+            if (d > worst) worst = d
+        }
+        last = t
+        if (System.nanoTime() < until) android.view.Choreographer.getInstance().postFrameCallback(this)
+        else { running = false; if (frames > 5) Diag.log("DBG/jank ${what()} hz=${hz().toInt()} frames=$frames late=$slow worst=${worst / 1_000_000}ms") }
     }
 }
