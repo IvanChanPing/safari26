@@ -9,6 +9,8 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Advanced Tracking and Fingerprinting Protection is now set to All Browsing by default with the Safari noise engine and Strongest Protection on. Settings you already changed are kept.
+- Quick Website Search now learns sites the way Safari does: visiting a site that offers its own search (like Wikipedia) adds it so typing "wiki einstein" searches Wikipedia. A search you start on a site is also learned even when the site jumps straight to a result.
 - Tab overview looks closer to Safari: the background has the same blue to aqua colours and the cards scroll under the round buttons instead of being cut off. The round buttons and the Private and Tabs switch are see-through glass now and the search button has a bigger magnifier.
 - Strongest Protection is now on by default. If you turned it off before your choice is kept.
 - Fingerprinting settings now come from one policy so Safari and Firefox noise never run on the same thing at once. The Noise Engine page shows whether the Safari preview is ready.

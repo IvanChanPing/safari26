@@ -270,7 +270,7 @@ class Browser(val ctx: Context) {
      *  Settings status. A new generation number each time the settings are applied. */
     private var fpGeneration = 0
     var fpPolicy: FingerprintPolicy.Resolved = resolveFpPolicy(); private set
-    private fun resolveFpPolicy() = FingerprintPolicy.resolve(FingerprintPolicy.scopeOf(prefs.getString("set:fpProtect", "Private Browsing")),
+    private fun resolveFpPolicy() = FingerprintPolicy.resolve(FingerprintPolicy.scopeOf(prefs.getString("set:fpProtect", "All Browsing")),
         FingerprintPolicy.engineOf(prefs.getString("set:noiseEngine", "Safari")), prefs.getBoolean("set:strongestFp", true), ++fpGeneration)
 
     fun applyEngineSettings() {
@@ -289,7 +289,7 @@ class Browser(val ctx: Context) {
         cb.setSafeBrowsing(if (prefs.getBoolean("set:fraudWarning", true)) ContentBlocking.SafeBrowsing.DEFAULT else ContentBlocking.SafeBrowsing.NONE)
         val s = runtime.settings
         s.setAllowInsecureConnections(if (prefs.getBoolean("set:insecureWarning", false)) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
-        val fp = prefs.getString("set:fpProtect", "Private Browsing")
+        val fp = prefs.getString("set:fpProtect", "All Browsing")
         val pol = resolveFpPolicy().also { fpPolicy = it }
         s.setFingerprintingProtection(pol.fullNormal)
         s.setFingerprintingProtectionPrivateBrowsing(pol.fullPrivate)
@@ -419,6 +419,7 @@ class Browser(val ctx: Context) {
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
         FpNoiseExt.install(runtime, fpPolicy)                 // Safari noise preview (canvas + Web Audio), FpNoiseExt.kt
         UserScripts.install(runtime, ctx)                     // Settings > User Scripts engine (UserScripts.kt)
+        SiteSearchExt.install(runtime) { host, tmpl -> main.post { learnSiteTemplate(host, tmpl) } }   // Quick Website Search (OpenSearch)
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
         runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
             override fun onInstallPromptRequest(ext: org.mozilla.geckoview.WebExtension, permissions: Array<String>, origins: Array<String>,
@@ -602,6 +603,10 @@ class Browser(val ctx: Context) {
                     main.post { UserScripts.fetchAndOffer(request.uri, { s -> onUserScriptOffer?.invoke(s) }, { m -> onToast?.invoke(m) }) }
                     return GeckoResult.deny()
                 }
+                // quickWebsiteSearchFallback — a site search the user started (form submit) is learned here, before the site
+                // redirects (Wikipedia answers /w/index.php?search=einstein with a 302 to /wiki/Einstein, so onLocationChange
+                // never sees the search address). Safari Mobile learns a site after one search on it (ctrl.blog 2014).
+                if (request.hasUserGesture && !request.isRedirect && !t.private) main.post { learnSiteSearch(request.uri) }
                 val real = if (prefs.getBoolean("set:preventTracking", true) && prefs.getBoolean("set:deAmp", true)) deAmp(request.uri) else null
                 if (real == null) return GeckoResult.allow()
                 Diag.log("deAmp ${hostOf(request.uri)} -> ${hostOf(real)}")
@@ -1145,6 +1150,17 @@ class Browser(val ctx: Context) {
         siteSearches[host] = tmpl
         saveSiteSearches()
         Diag.log("qws learned $host -> $tmpl")
+    }
+    /** OpenSearch route (SiteSearchExt): store the site's own text/html search template, {searchTerms} -> {q}. */
+    fun learnSiteTemplate(host0: String, template: String) {
+        if (!prefs.getBoolean("set:qws", true)) return
+        val host = host0.removePrefix("www.")
+        if (host.isBlank() || engineHosts.any { host.contains(it) }) return
+        if (!template.startsWith("https://") && !template.startsWith("http://")) return
+        val tmpl = template.replace("{searchTerms}", "{q}").replace(Regex("\\{[a-zA-Z:]+\\?\\}"), "")
+        if (siteSearches[host] == tmpl) return
+        siteSearches[host] = tmpl; saveSiteSearches()
+        Diag.log("qws learned (opensearch) $host -> $tmpl")
     }
     fun saveSiteSearches() = prefs.edit().putString("siteSearches", JSONObject(siteSearches.toMap()).toString()).apply()
     /** "wiki einstein" -> (en.wikipedia.org, URL) when a learned site's name contains the first word. */

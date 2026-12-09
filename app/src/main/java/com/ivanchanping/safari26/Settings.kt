@@ -314,7 +314,7 @@ private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (St
     // and GeckoView has no Apple Pay, so the footer says plainly that neither switch changes anything here.
     Group("Privacy", footer = "Allow websites to check if Apple Pay is enabled and if you have an Apple Card account.\n\nPrivacy Preserving Ad Measurement and Apple Pay are Apple services. This browser has neither, so no ad measurement or Apple Pay information is ever shared, whichever way these switches are set.",
         link = "About Safari & Privacy…", onLink = { open("about") }) {
-        val fp = prefs.getString("set:fpProtect", "Private Browsing") ?: "Private Browsing"
+        val fp = prefs.getString("set:fpProtect", "All Browsing") ?: "All Browsing"
         Column(Modifier.fillMaxWidth().clickable { open("fp") }) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -718,7 +718,7 @@ private fun UserScriptAddPage(ui: Ui, done: () -> Unit) {
 @Composable
 private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     val opts = listOf("Off", "Private Browsing", "All Browsing")
-    var sel by remember { mutableStateOf(prefs.getString("set:fpProtect", "Private Browsing") ?: "Private Browsing") }
+    var sel by remember { mutableStateOf(prefs.getString("set:fpProtect", "All Browsing") ?: "All Browsing") }
     Group {
         opts.forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < opts.lastIndex,

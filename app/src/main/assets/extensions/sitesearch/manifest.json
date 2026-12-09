@@ -1,0 +1,9 @@
+{
+  "manifest_version": 2,
+  "browser_specific_settings": { "gecko": { "id": "sitesearch@safari26" } },
+  "name": "Safari26 Quick Website Search",
+  "version": "1.0",
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["osd.js"], "run_at": "document_idle" }],
+  "permissions": ["geckoViewAddons", "nativeMessaging", "<all_urls>"]
+}

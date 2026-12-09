@@ -23,7 +23,7 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 **Fingerprinting protection**
 - Always on: hides some details about your device from websites, and the known fingerprinting scripts are blocked
   (Safari 26 also blocks known fingerprinting scripts everywhere).
-- Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing (default) / All Browsing.
+- Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing / All Browsing (default).
   Where it applies it covers what Safari 26 protects: websites get fixed screen and window sizes and processor
   count, no list of speech voices, and slightly randomised web audio, canvas and WebGL readings. The graphics chip name is hidden too, as in Safari. Canvas pictures get exactly Safari's tiny colour changes (the same formula as Safari). A Noise Engine switch (Safari or Firefox) on the same page lets you compare it with Firefox's own noise (docs/NOISE_COMPARISON.md). Web audio readings get the same small random changes Safari makes (sound processing and frequency analysis), and websites only see your main language.
 - Strongest Protection (same page, on by default): every fingerprinting protection the engine has, in all browsing, so every user
