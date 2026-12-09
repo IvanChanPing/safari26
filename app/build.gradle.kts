@@ -15,8 +15,8 @@ android {
         applicationId = "com.ivanchanping.safari26"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
         // Error/crash reporter host (Diag.kt), injected from CI secret SAFARI26_DIAG_HOST; blank = reporter off.
         val diagHost = providers.environmentVariable("SAFARI26_DIAG_HOST").orElse("").get().trimEnd('/')
         require(diagHost.isEmpty() || diagHost.matches(Regex("https://[A-Za-z0-9._:-]+")))

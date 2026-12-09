@@ -8,6 +8,14 @@
 
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
+## 0.7 — 2026-12-09 (copied from new iPhone captures)
+- Deleting a Tab Group that still has open pages now asks first ("Are you sure you want to permanently delete …?"),
+  with a red Delete button. An empty group is deleted straight away, like on iPhone.
+- Long-press the blue ✓ in the tab overview: "Close All N Tabs", then a confirm, then you get a fresh Start Page.
+- Long-press the + in the tab overview: a "Recently Closed Tabs" list; tap one to reopen it.
+- Swipe a tab card to the left to close it.
+- Long-press a tab card: Copy Link, Pin Tab, Duplicate Tab, Select Tabs, Move Tab (to another group or a new one), Close Tab.
+
 ## 0.6 — 2026-12-09
 - Long-press a picture: new "Copy" and "Share…" copy or share the picture itself, done the way Firefox does it (the picture
   is fetched by the browser engine, kept in a private cache folder that is emptied each start, and handed out safely).

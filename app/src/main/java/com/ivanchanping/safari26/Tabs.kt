@@ -1,8 +1,16 @@
 package com.ivanchanping.safari26
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -113,7 +121,8 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.weight(1f)) { PrivateEmptyBody() }
             else LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f).padding(horizontal = 10.dp), contentPadding = PaddingValues(bottom = 110.dp)) {
                 items(list, key = { it.id }) { t ->
-                    TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null) {
+                    TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
+                        onSelectTabs = { selecting = true; selected.add(t.id) }) {
                         if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else { b.select(t); ui.overview = false }
                     }
                 }
@@ -130,7 +139,23 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // overviewBottomBar — [+] [segmented space pill] [blue ✓]
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircleButton(Icons.Filled.Add, "New Tab") { b.newTab(b.space, null); ui.overview = false }
+            // plusButton — round glass +. Long-press (iOS capture 0578-0580): glass menu, grey header "Recently Closed Tabs",
+            // rows = favicon + title; tapping a row reopens that page in a new tab. No menu when nothing was closed / in Private.
+            var recentMenu by remember { mutableStateOf(false) }
+            Box {
+                CircleButton(Icons.Filled.Add, "New Tab",
+                    onLongClick = { if (b.space != SPACE_PRIVATE && b.recentlyClosed.isNotEmpty()) recentMenu = true }) {
+                    b.newTab(b.space, null); ui.overview = false
+                }
+                DropdownMenu(recentMenu, { recentMenu = false }) {
+                    Text("Recently Closed Tabs", style = TextStyle(fontSize = 15.sp, color = Ios.Secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    b.recentlyClosed.take(10).forEach { r ->
+                        DropdownMenuItem(text = { Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { LetterIcon(r.url, 24.dp, 5.dp) }, onClick = {
+                            recentMenu = false; b.recentlyClosed.remove(r); b.newTab(b.space, r.url); ui.overview = false
+                        })
+                    }
+                }
+            }
             Row(Modifier.weight(1f).height(48.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Ios.Glass).horizontalScroll(rememberScrollState()).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 (listOf(SPACE_PRIVATE, SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
@@ -141,9 +166,26 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     }
                 }
             }
-            CircleButton(Icons.Filled.Check, "Done", fill = Ios.Blue, tint = Color.White) {
-                if (b.currentTab == null) b.newTab(b.space, null)
-                ui.overview = false
+            // doneCheck — blue round ✓. Long-press (iOS capture 0452-0460): one-row glass menu with red ✕ "Close All N Tabs",
+            // then a confirm "Are you sure you want to close all open tabs?" -> all tabs in this group closed, fresh Start Page.
+            // iOS shows the confirm as a popover with only the red button (tap outside = cancel); ours uses the Cancel|action alert.
+            var closeAllMenu by remember { mutableStateOf(false) }
+            val count = b.tabsIn(b.space).size
+            Box {
+                CircleButton(Icons.Filled.Check, "Done", fill = Ios.Blue, tint = Color.White,
+                    onLongClick = { if (count > 0) closeAllMenu = true }) {
+                    if (b.currentTab == null) b.newTab(b.space, null)
+                    ui.overview = false
+                }
+                DropdownMenu(closeAllMenu, { closeAllMenu = false }) {
+                    val label = "Close All $count Tab${if (count == 1) "" else "s"}"
+                    DropdownMenuItem(text = { Text(label, color = Ios.Red) }, leadingIcon = { Icon(Icons.Filled.Close, null, tint = Ios.Red) }, onClick = {
+                        closeAllMenu = false
+                        ui.confirm = ConfirmSpec("Are you sure you want to close all open tabs?", "", label, destructive = true) {
+                            b.tabsIn(b.space).toList().forEach { b.closeTab(it) }
+                        }
+                    })
+                }
             }
         }
     }
@@ -151,10 +193,60 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
 
 /** tabCard — white rounded card: page thumbnail (or Start Page placeholder), close (x) top-right, favicon + title caption below. */
 @Composable
-private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = null, onOpen: () -> Unit) {
-    Column(Modifier.padding(6.dp)) {
+private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = null, ui: Ui? = null, onSelectTabs: () -> Unit = {}, onOpen: () -> Unit) {
+    // cardMenu — long-press a card (iOS capture 0581-0587): glass menu Copy Link / Pin Tab / Duplicate Tab / Select Tabs /
+    // Move Tab > (stacked submenu: groups with ✓ on the current one + New Tab Group) / red Close Tab.
+    // iOS also lifts + enlarges the card and dims the rest; not done here yet (needs the overview drag/lift work).
+    var menu by remember { mutableStateOf(false) }
+    var moveMenu by remember { mutableStateOf(false) }
+    // swipeToClose — drag a card left (iOS capture 0449-0451): it follows the finger and fades; let go past ~35% of its
+    // width and it slides off and the tab closes (other cards reflow), otherwise it slides back. Off in Select Tabs mode.
+    val swipeX = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val ease = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+    Column(Modifier
+        .graphicsLayer { translationX = swipeX.value; alpha = 1f - (-swipeX.value / (size.width * 1.5f)).coerceIn(0f, 0.8f) }
+        .pointerInput(t.id, selected) {
+            if (selected == null) detectHorizontalDragGestures(
+                onDragEnd = {
+                    scope.launch {
+                        if (swipeX.value < -size.width * 0.35f) { swipeX.animateTo(-size.width * 1.3f, tween(200, easing = ease)); b.closeTab(t) }
+                        else swipeX.animateTo(0f, tween(220, easing = ease))
+                    }
+                },
+                onDragCancel = { scope.launch { swipeX.animateTo(0f, tween(220, easing = ease)) } }
+            ) { change, dx -> change.consume(); scope.launch { swipeX.snapTo((swipeX.value + dx).coerceAtMost(0f)) } }
+        }
+        .padding(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.72f).shadow(if (current) 10.dp else 4.dp, RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp)).background(Color.White).clickable(onClick = onOpen)) {
+            .clip(RoundedCornerShape(22.dp)).background(Color.White)
+            .combinedClickable(onLongClick = if (selected == null && ui != null) ({ menu = true }) else null, onClick = onOpen)) {
+            if (ui != null) DropdownMenu(menu, { menu = false }) {
+                if (t.url != null) DropdownMenuItem(text = { Text("Copy Link") }, leadingIcon = { Icon(Icons.Outlined.Link, null) },
+                    onClick = { menu = false; b.copy(t.url!!); ui.toast = "Link copied" })
+                DropdownMenuItem(text = { Text(if (t.pinned) "Unpin Tab" else "Pin Tab") }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
+                    onClick = { menu = false; t.pinned = !t.pinned; b.save() })
+                DropdownMenuItem(text = { Text("Duplicate Tab") }, leadingIcon = { Icon(Icons.Outlined.LibraryAdd, null) },
+                    onClick = { menu = false; b.newTab(t.groupId, t.url); ui.overview = false })
+                DropdownMenuItem(text = { Text("Select Tabs") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
+                    onClick = { menu = false; onSelectTabs() })
+                if (!t.private) DropdownMenuItem(text = { Text("Move Tab") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowForward, null) },
+                    trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }, onClick = { menu = false; moveMenu = true })
+                DropdownMenuItem(text = { Text("Close Tab", color = Ios.Red) }, leadingIcon = { Icon(Icons.Filled.Close, null, tint = Ios.Red) },
+                    onClick = { menu = false; b.closeTab(t) })
+            }
+            if (ui != null) DropdownMenu(moveMenu, { moveMenu = false }) {
+                (listOf(SPACE_DEFAULT) + b.groups.map { it.id }).forEach { s ->
+                    DropdownMenuItem(text = { Text(b.spaceName(s)) }, leadingIcon = { if (t.groupId == s) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                        onClick = { moveMenu = false; t.groupId = s; b.save() })
+                }
+                DropdownMenuItem(text = { Text("New Tab Group") }, leadingIcon = { Icon(Icons.Outlined.LibraryAdd, null) }, onClick = {
+                    moveMenu = false
+                    ui.alert = AlertSpec("New Tab Group", "This will create a new Tab Group from “${t.host}”.", ok = "Save") { name ->
+                        t.groupId = b.createGroup(name).id; b.save()
+                    }
+                })
+            }
             val th = t.thumb
             when {
                 th != null -> Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
@@ -233,7 +325,18 @@ private fun GroupRow(name: String, icon: androidx.compose.ui.graphics.vector.Ima
                     more = false; ui.alert = AlertSpec("Rename Tab Group", null, initial = editGroup.name) { b.renameGroup(editGroup.id, it) }
                 })
                 DropdownMenuItem(text = { Text("Delete", color = Ios.Red) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Ios.Red) }, onClick = {
-                    more = false; b.deleteGroup(editGroup.id)
+                    more = false
+                    // iOS (capture 0539-0546): a group holding only an empty Start Page tab is deleted at once; a group with real
+                    // pages asks first. Wording for exactly 1 tab / 3+ tabs not captured yet — "one other tab" is the verified case.
+                    val real = b.tabsIn(editGroup.id).filter { it.url != null }
+                    if (real.isEmpty()) b.deleteGroup(editGroup.id)
+                    else {
+                        val first = "“${real.first().host}”"
+                        val others = real.size - 1
+                        val what = when (others) { 0 -> "$first will"; 1 -> "$first and one other tab will"; else -> "$first and $others other tabs will" }
+                        ui.confirm = ConfirmSpec("Are you sure you want to permanently delete “${editGroup.name}”?",
+                            "$what be closed immediately when you delete this Tab Group.", "Delete", destructive = true) { b.deleteGroup(editGroup.id) }
+                    }
                 })
             }
         } else if (checked) Icon(Icons.Filled.Check, null, tint = Ios.Blue)

@@ -79,6 +79,7 @@ class Ui {
     var library by mutableStateOf(false)
     var addBookmark by mutableStateOf<BookmarkDraft?>(null)
     var alert by mutableStateOf<AlertSpec?>(null)
+    var confirm by mutableStateOf<ConfirmSpec?>(null)
     var link by mutableStateOf<LinkSpec?>(null)
     var textPill by mutableStateOf(false)
     var hideToolbar by mutableStateOf(false)
@@ -119,6 +120,8 @@ class Ui {
 }
 
 data class AlertSpec(val title: String, val message: String?, val initial: String = "", val ok: String = "OK", val onOk: (String) -> Unit)
+/** confirmSpec — two-button glass alert (Cancel | action). destructive = red action text on grey pill (iOS capture 0543, delete tab group). */
+data class ConfirmSpec(val title: String, val message: String, val yes: String, val destructive: Boolean = false, val onYes: () -> Unit)
 data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean)
 data class BookmarkDraft(val title: String, val url: String, val editing: Bookmark? = null)
 
@@ -251,6 +254,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.customize) { CustomizeSheet(b) { ui.customize = false } }
         Overlay(ui.addBookmark) { AddBookmarkSheet(b, ui, it) }
         Overlay(ui.alert) { a -> InputAlert(a.title, a.message, a.initial, a.ok, onCancel = { ui.alert = null }) { ui.alert = null; a.onOk(it) } }
+        Overlay(ui.confirm) { c ->
+            ConfirmAlert(c.title, c.message, "Cancel", c.yes, onNo = { ui.confirm = null }, onYes = { ui.confirm = null; c.onYes() }, destructive = c.destructive)
+        }
         Overlay(ui.permission) { p ->
             ConfirmAlert("“${p.host}” Would Like to Use Your ${p.what}", "You can change this in Website Settings in the page menu.", "Don’t Allow", "Allow",
                 onNo = { ui.permission = null; p.answer(false) }, onYes = { ui.permission = null; p.answer(true) })

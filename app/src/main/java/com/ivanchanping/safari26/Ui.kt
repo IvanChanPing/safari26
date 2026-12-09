@@ -2,6 +2,7 @@ package com.ivanchanping.safari26
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -61,10 +62,10 @@ fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean 
 /** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search). */
 @Composable
 fun CircleButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, size: Dp = 48.dp, tint: Color = Color.Black,
-                 fill: Color = Ios.Glass, enabled: Boolean = true, onClick: () -> Unit) {
+                 fill: Color = Ios.Glass, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
         modifier.size(size).shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).background(fill).clickable(enabled = enabled, onClick = onClick),
+            .clip(CircleShape).background(fill).combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, desc, tint = if (enabled) tint else Ios.Disabled, modifier = Modifier.size(size * 0.46f)) }
 }
@@ -160,17 +161,20 @@ fun InputAlert(title: String, message: String?, initial: String = "", okLabel: S
 
 /** confirmAlert — two-button alert (website permission prompt, delete confirmations). */
 @Composable
-fun ConfirmAlert(title: String, message: String, no: String, yes: String, onNo: () -> Unit, onYes: () -> Unit) {
+fun ConfirmAlert(title: String, message: String, no: String, yes: String, onNo: () -> Unit, onYes: () -> Unit, destructive: Boolean = false) {
     Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.alertPop().width(300.dp), radius = 30.dp) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
-                Spacer(Modifier.height(6.dp))
-                Text(message, style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center, color = Color(0xFF3C3C43)))
+                if (message.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(message, style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center, color = Color(0xFF3C3C43)))
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BluePill(no, Modifier.weight(1f), color = Ios.Fill, textColor = Color.Black, onClick = onNo)
-                    BluePill(yes, Modifier.weight(1f), onClick = onYes)
+                    if (destructive) BluePill(yes, Modifier.weight(1f), color = Ios.Fill, textColor = Ios.Red, onClick = onYes)
+                    else BluePill(yes, Modifier.weight(1f), onClick = onYes)
                 }
             }
         }
