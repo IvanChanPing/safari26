@@ -140,6 +140,7 @@ class Browser(val ctx: Context) {
     /** Run [block] on the I/O pool / on the main thread (used by ImageShare). */
     fun background(block: () -> Unit) = io.execute(block)
     fun onMain(block: () -> Unit) { main.post(block) }
+    private val thumbDir by lazy { File(ctx.noBackupFilesDir, "thumbnails").apply { mkdirs() } }
     private val stateFile by lazy { android.util.AtomicFile(File(ctx.filesDir, "tab_session_state.json")) }
 
     var fontFactor by mutableFloatStateOf(prefs.getFloat("fontFactor", 1f))
@@ -296,6 +297,7 @@ class Browser(val ctx: Context) {
         }
         ReaderExt.detach(t)
         t.session?.close(); t.session = null
+        if (!t.private) io.execute { File(thumbDir, "${t.id}.jpg").delete() }
         val wasCurrent = currentTab === t
         tabs.remove(t)
         // closing the LAST tab of a named Tab Group deletes the whole group (user 2026-12-09: "Delete a tab group also by
@@ -413,6 +415,8 @@ class Browser(val ctx: Context) {
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) { saveDownload(response) }
             override fun onCloseRequest(session: GeckoSession) { closeTab(t) }
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { onFullScreen?.invoke(t, fullScreen) }
+            override fun onFirstComposite(session: GeckoSession) { Diag.log("DBG/black firstComposite ${t.host} cur=${t === currentTab}") }
+            override fun onPaintStatusReset(session: GeckoSession) { Diag.log("DBG/black paintReset ${t.host} cur=${t === currentTab}") }
             override fun onCrash(session: GeckoSession) { recover(t, "crash") }
             override fun onKill(session: GeckoSession) { recover(t, "kill") }
             // From Mozilla's geckoview_example (GeckoViewActivity.ExampleContentDelegate): "page is slow" Wait / Stop
@@ -707,7 +711,31 @@ class Browser(val ctx: Context) {
     fun setThumb(t: Tab, bmp: Bitmap?) {
         if (bmp == null) return
         val w = 360; val h = (bmp.height * w / bmp.width.coerceAtLeast(1)).coerceAtLeast(1)
-        t.thumb = Bitmap.createScaledBitmap(bmp, w, h, true).asImageBitmap()
+        val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+        t.thumb = small.asImageBitmap()
+        // thumbDisk — tab snapshots survive an app restart (Fenix ThumbnailDiskCache: JPEG q90 in noBackupFilesDir, one file
+        // per tab id, deleted with the tab); private tabs are never written. Written off the main thread, tmp + rename.
+        if (!t.private) io.execute {
+            try {
+                val tmp = File(thumbDir, "${t.id}.tmp")
+                tmp.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                if (!tmp.renameTo(File(thumbDir, "${t.id}.jpg"))) Diag.log("thumb rename failed ${t.id}")
+            } catch (e: Exception) { Diag.log("thumb write failed: $e") }
+        }
+    }
+    /** Restored tabs get their last snapshot back from disk; files of tabs that no longer exist are removed. */
+    private fun loadThumbs() {
+        val keep = tabs.filter { !it.private }.toList()
+        io.execute {
+            try {
+                val ids = keep.map { "${it.id}.jpg" }.toSet()
+                thumbDir.listFiles()?.forEach { f -> if (f.name !in ids) f.delete() }
+                keep.forEach { t ->
+                    val f = File(thumbDir, "${t.id}.jpg")
+                    if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.let { b -> main.post { if (t.thumb == null) t.thumb = b.asImageBitmap() } }
+                }
+            } catch (e: Exception) { Diag.log("thumb load failed: $e") }
+        }
     }
 
     // ---------------------------------------------------------------- persistence
@@ -715,7 +743,7 @@ class Browser(val ctx: Context) {
         val o = JSONObject()
         o.put("tabs", JSONArray().apply {
             tabs.filter { !it.private }.forEach { t ->
-                put(JSONObject().put("url", t.url ?: "").put("title", t.title).put("group", t.groupId).put("pinned", t.pinned))
+                put(JSONObject().put("id", t.id).put("url", t.url ?: "").put("title", t.title).put("group", t.groupId).put("pinned", t.pinned))
             }
         })
         o.put("groups", JSONArray().apply { groups.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } })
@@ -753,7 +781,7 @@ class Browser(val ctx: Context) {
             val ids = ArrayList<Long>()
             o.optJSONArray("tabs")?.let { a ->
                 for (i in 0 until a.length()) a.getJSONObject(i).let { j ->
-                    val t = Tab(System.nanoTime() + i, j.optString("group"), false, j.optString("url").ifBlank { null })
+                    val t = Tab(j.optLong("id", System.nanoTime() + i), j.optString("group"), false, j.optString("url").ifBlank { null })
                     t.title = j.optString("title"); t.pinned = j.optBoolean("pinned")
                     if (t.groupId != SPACE_DEFAULT && groups.none { it.id == t.groupId }) t.groupId = SPACE_DEFAULT
                     tabs.add(t); ids.add(t.id)
@@ -770,6 +798,7 @@ class Browser(val ctx: Context) {
                 for (i in 0 until a.length()) a.getJSONObject(i).let { into.add(Bookmark(System.nanoTime() + i, it.optString("t"), it.optString("u"), it.optString("f"), it.optLong("a"))) }
             }
             read("bookmarks", bookmarks); read("reading", readingList); read("closed", recentlyClosed)
+            loadThumbs()
             o.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) folders.add(a.getString(i)) }
             o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"))) } }
         } catch (e: Exception) { Diag.log("state load failed: $e") }

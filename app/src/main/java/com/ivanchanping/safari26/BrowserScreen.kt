@@ -178,15 +178,18 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     LaunchedEffect(tab?.id, tab?.url != null) { tab?.let { b.wake(it) } }
     LaunchedEffect(shown) {
         val s = shown
+        Diag.log("DBG/black shown=${tab?.host} same=${pageView.session === s} open=${s?.isOpen} view=${pageView.width}x${pageView.height} att=${pageView.isAttachedToWindow}")
         if (pageView.session !== s) {
             if (pageView.session != null) pageView.releaseSession()
             if (s != null) {
                 var n = 0
                 while (!s.isOpen && n++ < 40) delay(50)   // onNewSession: GeckoView opens the returned session itself
                 if (s.isOpen) pageView.setSession(s)
+                Diag.log("DBG/black setSession open=${s.isOpen} waited=${n * 50}ms")
             }
         }
     }
+    LaunchedEffect(ui.overview) { Diag.log("DBG/black overview=${ui.overview} tab=${tab?.host} view=${pageView.width}x${pageView.height} vis=${pageView.visibility} host=${pageHost.visibility} sess=${pageView.session?.isOpen}") }
     LaunchedEffect(ui.toast) { if (ui.toast != null) { delay(2200); ui.toast = null } }
 
     fun capture(t: Tab?) { if (t != null && t.url != null && pageView.session != null) pageView.capturePixels().accept({ bmp -> b.setThumb(t, bmp) }, { }) }
