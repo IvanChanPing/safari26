@@ -37,7 +37,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,8 +86,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val title = when (b.space) { SPACE_DEFAULT -> null; SPACE_PRIVATE -> null; else -> b.groupName(b.space) }
     Box(Modifier.zoom().fillMaxSize().background(if (b.space == SPACE_PRIVATE) Brush.verticalGradient(listOf(Color(0xFF2C2C30), Color(0xFF1C1C1E))) else overviewBg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
+            // topRow — hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!searching) Box {
                     CircleButton(Icons.Filled.MoreHoriz, "More", size = 44.dp) { menu = true }
                     // overviewMoreMenu
                     DropdownMenu(menu, { menu = false; arrange = false }) {
@@ -110,16 +115,12 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (searching) {
-                    BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontSize = 17.sp), cursorBrush = SolidColor(Ios.Blue),
-                        modifier = Modifier.weight(4f).height(40.dp).clip(CircleShape).background(Ios.Glass).padding(horizontal = 14.dp, vertical = 9.dp))
-                    Spacer(Modifier.width(8.dp))
-                    CircleButton(Icons.Filled.Close, "Close search", size = 44.dp) { searching = false; query = "" }
-                } else CircleButton(Icons.Filled.Search, "Search Tabs", size = 44.dp) { searching = true }
+                if (!searching) CircleButton(Icons.Filled.Search, "Search Tabs", size = 44.dp, onLongClick = { searching = true }) { searching = true }
             }
             if (title != null) Text(title, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.weight(1f)) { PrivateEmptyBody() }
-            else LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f).padding(horizontal = 10.dp), contentPadding = PaddingValues(bottom = 110.dp)) {
+            else LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f).padding(horizontal = 10.dp)
+                .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier), contentPadding = PaddingValues(bottom = 110.dp)) {
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
                         onSelectTabs = { selecting = true; selected.add(t.id) }) {
@@ -128,6 +129,29 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
             }
         }
+        // searchBar — iOS capture 0552-0577: glass pill "Search Tabs" (magnifier, ⊗ clear when typed) + round glass X, sitting
+        // just above the keyboard. Cards stay blurred until something is typed; then only matches show, sharp.
+        // X: first tap with text clears the query (keyboard stays), tap with empty field closes search.
+        if (searching) {
+            val fr = remember { FocusRequester() }
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f).height(48.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Ios.Glass).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Search, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Search Tabs", style = TextStyle(fontSize = 17.sp, color = Ios.Placeholder))
+                        BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontSize = 17.sp), cursorBrush = SolidColor(Ios.Blue),
+                            modifier = Modifier.fillMaxWidth().focusRequester(fr))
+                    }
+                    if (query.isNotEmpty()) Icon(Icons.Filled.Cancel, "Clear", tint = Ios.Disabled,
+                        modifier = Modifier.size(20.dp).clip(CircleShape).clickable { query = "" })
+                }
+                CircleButton(Icons.Filled.Close, "Close search") { if (query.isNotEmpty()) query = "" else searching = false }
+            }
+            LaunchedEffect(Unit) { fr.requestFocus() }
+        } else
         // selectBar — Select Tabs mode: "Done" + red "Close N Tabs"
         if (selecting) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
