@@ -214,12 +214,27 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val layout = b.tabLayout
     val topPill = layout == "Top" && !ui.overview && ui.find == null && !ui.fullscreen
     val topOff = if (layout == "Top" && !ui.fullscreen) TOP_BAR_SPACE else 0.dp
+    // topPageSlide — Top layout: there is NO flat bar (user 2026-12-09; iOS 1198/1202: the page scrolls up under the
+    // glass pill). Same model Firefox Android uses for its top toolbar (android-components EngineViewClippingBehavior):
+    // the GeckoView keeps its full height and is moved down by translationY = barHeight * shown; setDynamicToolbarMaxHeight
+    // = barHeight and setVerticalClipping = translationY - barHeight keep the page's own layout/fixed bars correct.
+    // shown = 1 with the full pill, 0 once scrolled down (pill shrunk to the small domain, page under it).
+    val topShown by animateFloatAsState(if (layout == "Top" && ui.barsMin && tab?.url != null) 0f else 1f,
+        tween(150, easing = IosEase), label = "topShown")
+    val topOffPx = with(LocalDensity.current) { topOff.toPx() }
+    val topOffNow = topOff * topShown
+    LaunchedEffect(topOffPx) { pageView.setDynamicToolbarMaxHeight(topOffPx.toInt()) }
+    androidx.compose.runtime.SideEffect {
+        val t = topOffPx * topShown
+        pageView.translationY = t
+        pageView.setVerticalClipping((t - topOffPx).toInt())
+    }
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         // 1. pageView
         AndroidView(
             factory = { pageView },
             modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen) Modifier else Modifier.statusBarsPadding())
-                .padding(top = topOff + if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
+                .padding(top = if (groupName != null && !ui.fullscreen) 68.dp else 0.dp)   // Top layout offset = topPageSlide translationY; TabGroupBanner strip: iOS 62..130 pt (safrc-0247)
                 .graphicsLayer { translationX = slide.value; alpha = fade.value }
         )
         // 2. Start Page for an empty tab
@@ -235,7 +250,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         //    Hidden on the Start Page (0861). Tap = this group's tab overview (iOS 0248 -> 0250).
         if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
             Row(
-                Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp + topOff).height(47.dp)
+                Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp + topOffNow).height(47.dp)
                     .shadow(8.dp, CircleShape, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
                     .clip(CircleShape).background(Color(0xFFFCFCFC)).clickable { openOverview() }
                     .padding(start = 16.dp, end = 9.dp),   // end 16 pt minus the 7 dp blank right of the 21 dp chevron glyph
@@ -249,7 +264,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // 3a. tabGroupBandHairline — thin grey line across the screen under the pill's band (iOS shots 0928/0951: line at
         //     y≈130 pt where the web page starts), shown whenever the pill shows
         if (groupName != null && tab?.url != null && !ui.overview && !ui.fullscreen) {
-            Box(Modifier.statusBarsPadding().padding(top = 68.dp + topOff).fillMaxWidth().height(0.5.dp).background(Ios.Separator))
+            Box(Modifier.statusBarsPadding().padding(top = 68.dp + topOffNow).fillMaxWidth().height(0.5.dp).background(Ios.Separator))
         }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
         Overlay(ui.search) { SearchOverlay(b, ui, tab) }

@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Top layout: no more flat white band behind the address bar. The page now slides up under the floating address pill when you scroll down, like on iPhone.
 - Bottom and Top layouts: press and hold the Tabs button to open the ••• menu (New Tab, New Private Tab, Safari Settings), and the page menu now has a Safari Settings row too. The Bottom panel now has iPhone-style smooth corners.
 - Top layout: tapping the address now types in a field at the top with a round X beside it, and the suggestions list runs down under it. Bottom layout: scrolling down now shrinks the bottom panel smoothly into the small website pill.
 - Each release page now lists only what changed in that build, not every change since the app began.
