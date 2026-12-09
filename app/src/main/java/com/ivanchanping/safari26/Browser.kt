@@ -237,8 +237,8 @@ class Browser(val ctx: Context) {
     var onCurrentChanged: (() -> Unit)? = null
     var onFullScreen: ((Tab, Boolean) -> Unit)? = null
     /** Website prompts (alert/confirm/text, <select>, file upload, date/time/color, login, auth, repost, pop-ups) —
-     *  GeckoView's own BasicGeckoViewPrompt from Mozilla's example app (MPL 2.0). */
-    val prompt = BasicGeckoViewPrompt(ctx as Activity)
+     *  WebPrompts.kt (Kotlin port of Mozilla's geckoview_example BasicGeckoViewPrompt, drawn as glass alerts). */
+    val prompt = WebPrompts(ctx as Activity)
     private val activity = ctx as Activity
     var firstComposites = 0                             // DBG/black: GeckoSession FIRST_PAINT count (reported on DBG/jank lines)
     var onScroll: ((Tab, Int) -> Unit)? = null           // page scroll Y -> bottom bar minimizes (iOS 26)

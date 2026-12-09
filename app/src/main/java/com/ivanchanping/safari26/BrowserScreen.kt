@@ -91,6 +91,7 @@ class Ui {
     var addBookmark by mutableStateOf<BookmarkDraft?>(null)
     var alert by mutableStateOf<AlertSpec?>(null)
     var confirm by mutableStateOf<ConfirmSpec?>(null)
+    var webAlert by mutableStateOf<WebAlertSpec?>(null)   // website prompt glass alert (WebPrompts.kt)
     var clearHistory by mutableStateOf(false)          // Clear History sheet (ClearHistory.kt)
     var link by mutableStateOf<LinkSpec?>(null)
     var textPill by mutableStateOf(false)
@@ -104,10 +105,11 @@ class Ui {
     var fullscreen by mutableStateOf(false)            // a page (video) asked for full screen: hide all bars
     var backHistory by mutableStateOf(false)          // long-press Back: back-history popover over the bar
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
-    fun anyOpen() = clearHistory || pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
+    fun anyOpen() = webAlert != null || clearHistory || pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
         addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize || settings
     fun closeTop(): Boolean {
         when {
+            webAlert != null -> webAlert?.onCancel?.invoke()
             alert != null -> alert = null
             permission != null -> { permission?.answer?.invoke(false); permission = null }
             addBookmark != null -> addBookmark = null
@@ -374,6 +376,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             ConfirmAlert("“${p.host}” Would Like to Use Your ${p.what}", "You can change this in Website Settings in the page menu.", "Don’t Allow", "Allow",
                 onNo = { ui.permission = null; p.answer(false) }, onYes = { ui.permission = null; p.answer(true) })
         }
+        Overlay(ui.webAlert) { WebAlert(it) }             // website alert / confirm / prompt / <select> / login (WebPrompts.kt)
         // toast — small dark capsule at the top
         AnimatedVisibility(ui.toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
             enter = fadeIn(tween(200, easing = iosEase)) + slideInVertically(tween(250, easing = iosEase)) { -it },

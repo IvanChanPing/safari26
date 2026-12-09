@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Strings used by BasicGeckoViewPrompt.java (copied from Mozilla GeckoView example, MPL 2.0). -->
+<!-- Strings used by WebPrompts.kt (from BasicGeckoViewPrompt.java (copied from Mozilla GeckoView example, MPL 2.0). -->
 <resources>
     <string name="before_unload_leave_page">Leave Page</string>
     <string name="before_unload_message">This page is asking you to confirm that you want to leave - data you have entered may not be saved</string>

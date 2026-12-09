@@ -19,7 +19,7 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Logins.kt — saved passwords for GeckoView's login autofill (Autocomplete.StorageDelegate on the runtime).
  * Gecko asks onLoginFetch(domain) when a login form appears (it then autofills / shows the login picker in
- * BasicGeckoViewPrompt.onLoginSelect) and calls onLoginSave after the user taps "Save Password".
+ * WebPrompts.onLoginSelect) and calls onLoginSave after the user taps "Save Password".
  * Storage: one JSON list encrypted with AES-256-GCM; the key lives in the Android Keystore (never leaves the phone).
  * Private tabs: Gecko does not save logins from private browsing.
  */
