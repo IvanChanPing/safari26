@@ -521,9 +521,7 @@ class Browser(val ctx: Context) {
         if (!private) { recentSearches.remove(s); recentSearches.add(0, s); while (recentSearches.size > 20) recentSearches.removeAt(recentSearches.lastIndex)
             prefs.edit().putString("recentSearches", JSONArray(recentSearches.toList()).toString()).apply() }
         // Settings > Search Engine; "Also Use in Private Browsing" off -> Private Browsing uses Private Search Engine
-        val engine = if (private && !prefs.getBoolean("set:privateEngine", true)) prefs.getString("privateSearchEngine", "DuckDuckGo")
-            else prefs.getString("searchEngine", "Google")
-        return engineUrl(engine, URLEncoder.encode(s, "UTF-8"))
+        return engineUrl(engineFor(private), URLEncoder.encode(s, "UTF-8"))
     }
 
     /** Searches typed into the address field (newest first, max 20), shown by Search.kt when Show Recent Searches is on. */
@@ -900,6 +898,10 @@ class Browser(val ctx: Context) {
         runCatching { org.mozilla.geckoview.GeckoWebExecutor(runtime).speculativeConnect(url) }
             .onSuccess { Diag.log("preconnect $h") }.onFailure { Diag.log("preconnect failed $h: $it") }
     }
+    /** Settings > Search Engine; "Also Use in Private Browsing" off -> Private Browsing uses Private Search Engine. Also picks
+     *  where search suggestions come from (Search.kt). */
+    fun engineFor(private: Boolean): String = (if (private && !prefs.getBoolean("set:privateEngine", true)) prefs.getString("privateSearchEngine", "DuckDuckGo")
+        else prefs.getString("searchEngine", "Google")) ?: "Google"
     /** True when Android reports a validated internet connection. */
     fun isOnline(): Boolean {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return true

@@ -9,6 +9,8 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Search suggestions now come from the search engine you picked (Google, Yahoo, Bing, DuckDuckGo or Ecosia), not always Google.
+- The address-bar long-press menu sits below the bar in the Top layout and above it in Compact and Bottom, like Safari.
 - Long-press the address bar for Share, Copy, Voice Search, Switch Tab Groups, Move to Tab Group and Close Tab, like Safari.
 - Hide IP Address > Through Tor (Orbot): browse through the Tor network with the free Orbot app, so no website sees your IP address.
 - Block Dangerous Sites (Quad9): encrypted DNS that blocks malware and phishing sites without Google (in addition to, or instead of, Fraudulent Website Warning).

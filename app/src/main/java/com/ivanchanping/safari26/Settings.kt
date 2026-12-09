@@ -69,6 +69,15 @@ import androidx.compose.runtime.mutableStateListOf
 
 private val SetGreen = Color(0xFF34C759)
 val SEARCH_ENGINES = listOf("Google", "Yahoo", "Bing", "DuckDuckGo", "Ecosia")
+/** Each engine's OpenSearch suggestion endpoint (query appended). All answer ["q",["s1","s2",...]] — checked with a real
+ *  request on 2026-12-09 (user: "suggestions should come from the search engine you chose"). */
+fun suggestUrl(engine: String?, q: String) = when (engine) {
+    "Yahoo" -> "https://search.yahoo.com/sugg/ff?output=fxjson&command="
+    "Bing" -> "https://www.bing.com/osjson.aspx?query="
+    "DuckDuckGo" -> "https://duckduckgo.com/ac/?type=list&q="
+    "Ecosia" -> "https://ac.ecosia.org/autocomplete?type=list&q="
+    else -> "https://suggestqueries.google.com/complete/search?client=firefox&hl=${java.util.Locale.getDefault().language}&q="
+} + q
 
 /** engineUrl — search URL for the chosen engine (iOS Safari's engine list). */
 fun engineUrl(name: String?, encodedQuery: String): String = when (name) {

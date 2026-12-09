@@ -83,7 +83,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
         // Settings > Search Engine Suggestions off -> nothing is sent to the suggestion service
         suggestions = if (private || !b.prefs.getBoolean("set:engineSuggest", true)) emptyList() else withContext(Dispatchers.IO) {
             try {
-                val url = "https://suggestqueries.google.com/complete/search?client=firefox&hl=${Locale.getDefault().language}&q=" + URLEncoder.encode(q, "UTF-8")
+                val url = suggestUrl(b.engineFor(private), URLEncoder.encode(q, "UTF-8"))
                 val r = org.mozilla.geckoview.GeckoWebExecutor(b.runtime).fetch(org.mozilla.geckoview.WebRequest.Builder(url).build()).poll(2000)
                 if (r == null || r.statusCode !in 200..299) { r?.body?.close(); emptyList() } else {
                     val arr = JSONArray(r.body!!.bufferedReader().use { it.readText() }).optJSONArray(1) ?: JSONArray()
@@ -103,7 +103,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
             // typing: plain white page behind the list (iOS clip 616 f43+), not the grey Start Page background
             LazyColumn(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Color.White).statusBarsPadding().padding(top = if (top) TOP_BAR_SPACE else 0.dp, bottom = if (top) 0.dp else 90.dp).imePadding()) {
                 if (suggestions.isNotEmpty()) {
-                    item { Text("Google Suggestions", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 8.dp, bottom = 4.dp)) }
+                    item { Text("${b.engineFor(private)} Suggestions", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 8.dp, bottom = 4.dp)) }
                     suggestions.forEachIndexed { i, s ->
                         item {
                             // suggestionRow (iOS clip 616): 52 pt rows; first row sits on a grey capsule (x16..386); black magnifier
@@ -175,7 +175,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
         if (!b.searchIntroSeen) Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 80.dp)
             .rise().fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(if (private) Color(0xFF2C2C2E) else Color.White).padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Search suggestions come from Google. Safari Suggestions also show your bookmarks, history and matches on this page. You can change this in Settings.",
+            Text("Search suggestions come from ${b.engineFor(private)}. Safari Suggestions also show your bookmarks, history and matches on this page. You can change this in Settings.",
                 fontSize = 15.sp, color = if (private) Color.White else Color.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             BluePill("Continue") { b.searchIntroSeen = true; b.save() }
