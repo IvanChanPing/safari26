@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Settings now really change the browser: Prevent Cross-Site Tracking, Fraudulent Website Warning and Not Secure Connection Warning switch the engine's tracker blocking, Safe Browsing and HTTPS-Only mode. New Advanced page (like iOS): Website Data (remove all), Advanced Tracking and Fingerprinting Protection (Off / Private Browsing / All Browsing), Block All Cookies, JavaScript on/off, Feature Flags.
 - Settings: new "Feature Flags" row (bottom of Settings) opens the engine's about:config page — every hidden engine option, editable, like chrome://flags. Smooth scrolling was already on by default.
 - Menus: the tab overview ••• menu, Bookmarks ••• menu, tab card long-press menu, tab group ••• menu, recently closed tabs and close-all menus now pop open and shrink closed like every other menu (they used to just appear).
 - Menus: rows now show the iOS grey rounded press highlight while your finger is on them (no Android ripple) — tab overview ••• menu, Bookmarks ••• menu and every other glass menu.

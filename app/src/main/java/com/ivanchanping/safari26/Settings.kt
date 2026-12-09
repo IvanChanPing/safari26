@@ -81,7 +81,8 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
-            Text(if (page == "engine") "Search Engine" else "Safari", Modifier.align(Alignment.Center),
+            Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"; else -> "Safari" },
+                Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
         }
         // settingsPagePush — sub-page slides in from the right over the main page (which drifts left a third), and back
@@ -92,7 +93,12 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 androidx.compose.animation.slideOutHorizontally(tween(350, easing = IosEase)) { if (fwd) -it / 3 else it }
         }, label = "settingsPush") { p ->
             Column(Modifier.fillMaxSize().background(Ios.PageBg).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
-                if (p == "engine") EnginePage(prefs) else MainPage(b, ui, prefs) { page = it }
+                when (p) {
+                    "engine" -> EnginePage(prefs)
+                    "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
+                    "fp" -> FingerprintPage(b, prefs)
+                    else -> MainPage(b, ui, prefs) { page = it }
+                }
             }
         }
     }
@@ -154,13 +160,13 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("New Profile", chevron = false, color = Ios.Blue, divider = false)
     }
     Group("Privacy & Security", footer = "About Safari & Privacy…") {
-        Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true)
+        Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
         SRow("Hide IP Address", value = "Off")
         SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
             IosToggle(b.lockPrivate) { b.lockPrivate = it; b.save() }
         })
-        Flag(prefs, "Fraudulent Website Warning", "fraudWarning", true)
-        Flag(prefs, "Not Secure Connection Warning", "insecureWarning", false)
+        Flag(prefs, "Fraudulent Website Warning", "fraudWarning", true) { b.applyEngineSettings() }
+        Flag(prefs, "Not Secure Connection Warning", "insecureWarning", false) { b.applyEngineSettings() }
         Flag(prefs, "Highlights", "highlights", false, divider = false)
     }
     Group("History and Website Data") {
@@ -182,9 +188,61 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Automatically Save Offline", "saveOffline", false, divider = false)
     }
     Group {
-        SRow("Advanced")
+        SRow("Advanced") { open("advanced") }
         // featureFlagsRow — iOS Advanced has "Feature Flags"; ours opens the engine's about:config (all prefs, editable)
         SRow("Feature Flags", divider = false) { b.newTab(b.space, "about:config"); ui.settings = false }
+    }
+}
+
+/** advancedPage — iOS Settings > Apps > Safari > Advanced (sim dump safrc-1061): [Website Data >] | "Privacy" header:
+ *  Advanced Tracking and Fingerprinting Protection (grey value under the title, e.g. "Private Browsing") >, Block All
+ *  Cookies (off), Privacy Preserving Ad Measurement (on), Check for Apple Pay (on) | [JavaScript (on)] | [Feature Flags >].
+ *  Wired: Block All Cookies, ATFP, JavaScript -> Browser.applyEngineSettings(); Feature Flags -> about:config.
+ *  Ad Measurement / Apple Pay have no Gecko equivalent (Apple-only features) and only remember their switch. */
+@Composable
+private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String) -> Unit) {
+    Group {
+        SRow("Website Data", divider = false) {
+            ui.confirm = ConfirmSpec("Remove All Website Data?", "This will remove cookies and other website data.",
+                "Remove Now", destructive = true) {
+                b.runtime.storageController.clearData(StorageController.ClearFlags.ALL_CACHES or StorageController.ClearFlags.COOKIES or
+                    StorageController.ClearFlags.DOM_STORAGES or StorageController.ClearFlags.SITE_DATA)
+                ui.toast = "Website data removed"
+            }
+        }
+    }
+    Group("Privacy") {
+        val fp = prefs.getString("set:fpProtect", "Private Browsing") ?: "Private Browsing"
+        Column(Modifier.fillMaxWidth().clickable { open("fp") }) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Advanced Tracking and Fingerprinting Protection", style = TextStyle(fontSize = 17.sp))
+                    Text(fp, style = TextStyle(fontSize = 17.sp, color = Ios.Secondary))
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = Color(0xFFC4C4C6))
+            }
+            HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = Ios.Separator)
+        }
+        Flag(prefs, "Block All Cookies", "blockAllCookies", false) { b.applyEngineSettings() }
+        Flag(prefs, "Privacy Preserving Ad Measurement", "adMeasurement", true)
+        Flag(prefs, "Check for Apple Pay", "applePay", true, divider = false)
+    }
+    Group { Flag(prefs, "JavaScript", "javascript", true, divider = false) { b.applyEngineSettings() } }
+    Group { SRow("Feature Flags", divider = false) { b.newTab(b.space, "about:config"); ui.settings = false } }
+}
+
+/** fingerprintPage — Off / Private Browsing / All Browsing, check mark on the chosen one (same look as EnginePage). */
+@Composable
+private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
+    val opts = listOf("Off", "Private Browsing", "All Browsing")
+    var sel by remember { mutableStateOf(prefs.getString("set:fpProtect", "Private Browsing") ?: "Private Browsing") }
+    Group {
+        opts.forEachIndexed { i, name ->
+            SRow(name, chevron = false, divider = i < opts.lastIndex,
+                trailing = { if (sel == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                sel = name; prefs.edit().putString("set:fpProtect", name).commit(); b.applyEngineSettings()
+            }
+        }
     }
 }
 
@@ -242,9 +300,10 @@ private fun SRow(title: String, value: String? = null, chevron: Boolean = true, 
 
 /** flagRow — toggle row saved as pref "set:<key>". */
 @Composable
-private fun Flag(prefs: SharedPreferences, title: String, key: String, def: Boolean, divider: Boolean = true) {
+private fun Flag(prefs: SharedPreferences, title: String, key: String, def: Boolean, divider: Boolean = true, onChange: (Boolean) -> Unit = {}) {
     var v by remember { mutableStateOf(prefs.getBoolean("set:$key", def)) }
-    SRow(title, chevron = false, divider = divider, trailing = { IosToggle(v) { v = it; prefs.edit().putBoolean("set:$key", it).apply() } })
+    // commit() (not apply()) so onChange -> Browser.applyEngineSettings() reads the new value
+    SRow(title, chevron = false, divider = divider, trailing = { IosToggle(v) { v = it; prefs.edit().putBoolean("set:$key", it).commit(); onChange(it) } })
 }
 
 /** iosToggle — iOS 26 pill switch (64x28 track, 38x24 pill knob), green when on; tween slide, no physics. */

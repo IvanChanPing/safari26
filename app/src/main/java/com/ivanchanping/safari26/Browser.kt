@@ -155,6 +155,38 @@ class Browser(val ctx: Context) {
     /** Text selection shown (Selection) or hidden (null) in [GeckoSession]; BrowserScreen shows SelectionBar for it. */
     var onSelection: ((GeckoSession, GeckoSession.SelectionActionDelegate.Selection?) -> Unit)? = null
     val runtime: GeckoRuntime = Gecko.runtime(ctx, fontFactor)
+    init { applyEngineSettings() }
+
+    /** applyEngineSettings — pushes the Safari Settings switches (prefs "set:<key>", written by Settings.kt) into the
+     *  live Gecko runtime, no restart. Called at startup and whenever one of these switches is flipped.
+     *  - Prevent Cross-Site Tracking -> anti-tracking + ETP STRICT (off: NONE) and cookies isolated per site (off: accept all)
+     *  - Block All Cookies (Advanced) -> cookie behaviour ACCEPT_NONE (wins over the above)
+     *  - Fraudulent Website Warning -> Safe Browsing DEFAULT (off: NONE)
+     *  - Not Secure Connection Warning -> HTTPS-Only mode (Gecko shows a warning page before loading plain http)
+     *  - Advanced Tracking and Fingerprinting Protection (Off / Private Browsing / All Browsing) -> Gecko fingerprinting
+     *    protection for private tabs / all tabs
+     *  - JavaScript -> javaScriptEnabled
+     *  Constants verified in GeckoView ContentBlocking.java / GeckoRuntimeSettings.java (tmp/gv). */
+    fun applyEngineSettings() {
+        val track = prefs.getBoolean("set:preventTracking", true)
+        val noCookies = prefs.getBoolean("set:blockAllCookies", false)
+        val cb = runtime.settings.contentBlocking
+        cb.setAntiTracking(if (track) ContentBlocking.AntiTracking.STRICT else ContentBlocking.AntiTracking.NONE)
+        cb.setEnhancedTrackingProtectionLevel(if (track) ContentBlocking.EtpLevel.STRICT else ContentBlocking.EtpLevel.NONE)
+        val cookie = when {
+            noCookies -> ContentBlocking.CookieBehavior.ACCEPT_NONE
+            track -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+            else -> ContentBlocking.CookieBehavior.ACCEPT_ALL
+        }
+        cb.setCookieBehavior(cookie); cb.setCookieBehaviorPrivateMode(cookie)
+        cb.setSafeBrowsing(if (prefs.getBoolean("set:fraudWarning", true)) ContentBlocking.SafeBrowsing.DEFAULT else ContentBlocking.SafeBrowsing.NONE)
+        val s = runtime.settings
+        s.setAllowInsecureConnections(if (prefs.getBoolean("set:insecureWarning", false)) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
+        val fp = prefs.getString("set:fpProtect", "Private Browsing")
+        s.setFingerprintingProtection(fp == "All Browsing")
+        s.setFingerprintingProtectionPrivateBrowsing(fp != "Off")
+        s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
+    }
 
     val tabs = mutableStateListOf<Tab>()
     val groups = mutableStateListOf<Group>()
