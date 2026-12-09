@@ -23,7 +23,12 @@
   const host = location.hostname, parts = host.split(".");
   const two = parts.length > 2 && parts[parts.length - 1].length === 2 && /^(co|com|org|net|gov|ac|edu|ne|or|go)$/.test(parts[parts.length - 2]);
   const domain = /^[0-9.:]+$/.test(host) ? host : parts.slice(two ? -3 : -2).join(".");
-  browser.runtime.sendMessage({ saltFor: domain }).then(r => { if (r && r.salt) salt = r.salt; }, () => {});
+  // salt = 64 bits from FNV-1a over (session secret + site), two different offset bases; never 0 (0 = WebKit test mode)
+  const fnv = (seed) => { let h = seed >>> 0; const feed = x => { h ^= x & 0xff; h = Math.imul(h, 16777619) >>> 0; };
+    for (const w of S26_FP_SECRET) for (let k = 0; k < 4; k++) feed(w >>> (k * 8));
+    for (let k = 0; k < domain.length; k++) { const c = domain.charCodeAt(k); feed(c); feed(c >> 8); }
+    return h >>> 0; };
+  if (typeof S26_FP_SECRET !== "undefined") { salt = [fnv(0x811c9dc5), fnv(0x01000193)]; if (!salt[0] && !salt[1]) salt[0] = 1; }
   const noiseRGBA = (data, w, h) => {      // data = page Uint8ClampedArray (Xray): copy out, noise, copy back
     const a = Uint8Array.from(data); S26CN.noise(a, w, h, salt[0], salt[1]); data.set(a);
   };
@@ -35,6 +40,8 @@
     const img = g.getImageData(0, 0, w, h); noiseRGBA(img.data, w, h); g.putImageData(img, 0, 0);
     return t;
   };
+  const canvasOn = typeof S26_FP_CANVAS === "undefined" || S26_FP_CANVAS;
+  if (canvasOn) {
   const HC = HTMLCanvasElement.prototype, toDataURL = HC.toDataURL, toBlob = HC.toBlob;
   exportFunction(function () {
     let c = null; try { c = noisedCopy(this); } catch (e) {}   // tainted (cross-origin) canvas: let the real call throw
@@ -59,6 +66,7 @@
       return convertToBlob.apply(o, arguments);
     }, W.OffscreenCanvas.prototype, { defineAs: "convertToBlob" });
   }
+  }   // canvasOn
 
   /* ---- AudioContext.outputLatency: WebKit AudioContext.cpp:222-231 returns 0 when not playing, else 512/sampleRate ---- */
   if (W.AudioContext) {
@@ -109,17 +117,22 @@
     }, OP, { defineAs: "startRendering" });
   }
   if (W.AnalyserNode) {
-    const AP = W.AnalyserNode.prototype, gf = AP.getFloatFrequencyData, gb = AP.getByteFrequencyData;
+    // WebKit RealtimeAnalyser.cpp:175-230: N(1, 0.25) noise on the smoothed LINEAR FFT magnitudes, then the dB (float) or
+    // byte conversion. Here: read the native dB values once, go back to linear, noise with one table keyed by the
+    // magnitude itself, convert again: byte = clamp(255 * (dB - minDecibels) / (maxDecibels - minDecibels)).
+    const AP = AnalyserNode.prototype, gf = AP.getFloatFrequencyData;
+    const noisedDb = node => {
+      const f = new Float32Array(node.frequencyBinCount); gf.call(node, f); const m = makeTable(0.25);
+      for (let i = 0; i < f.length; i++) { const mag = Math.pow(10, f[i] / 20); f[i] = 20 * Math.log10(mag * m(mag)); }
+      return f;
+    };
     exportFunction(function (arr) {
-      gf.call(this, arr); const a = Float32Array.from(arr), m = makeTable(0.25);
-      for (let i = 0; i < a.length; i++) if (isFinite(a[i])) { const k = Math.max(m(a[i]), 0.01); a[i] += 20 * Math.log10(k); }
-      arr.set(a);
-    }, AP, { defineAs: "getFloatFrequencyData" });
+      const f = noisedDb(this), n = Math.min(arr.length, f.length);
+      for (let i = 0; i < n; i++) arr[i] = f[i];
+    }, W.AnalyserNode.prototype, { defineAs: "getFloatFrequencyData" });
     exportFunction(function (arr) {
-      gb.call(this, arr); const range = (this.maxDecibels - this.minDecibels) || 70, a = Uint8Array.from(arr), m = makeTable(0.25);
-      for (let i = 0; i < a.length; i++) if (a[i] > 0) { const k = Math.max(m(a[i] + i * 1e-3), 0.01);
-        a[i] = Math.max(0, Math.min(255, Math.round(a[i] + 255 * 20 * Math.log10(k) / range))); }
-      arr.set(a);
-    }, AP, { defineAs: "getByteFrequencyData" });
+      const f = noisedDb(this), n = Math.min(arr.length, f.length), lo = this.minDecibels, range = this.maxDecibels - lo;
+      for (let i = 0; i < n; i++) { let v = 255 * (f[i] - lo) / range; if (!(v > 0)) v = 0; if (v > 255) v = 255; arr[i] = v | 0; }
+    }, W.AnalyserNode.prototype, { defineAs: "getByteFrequencyData" });
   }
 })();

@@ -273,7 +273,8 @@ class Browser(val ctx: Context) {
      *  Constants verified in GeckoView ContentBlocking.java / GeckoRuntimeSettings.java (tmp/gv). */
     /** Where Safari-style Web Audio noise applies: "all" / "private" / "off" (FpNoiseExt). */
     fun fpNoiseMode(): String = when {
-        prefs.getBoolean("set:strongestFp", false) -> "all"
+        prefs.getString("set:noiseEngine", "Safari") == "Firefox" -> "off"
+        prefs.getBoolean("set:strongestFp", false) -> "strongest"   // audio noise only; Gecko does canvas (+AllTargets)
         else -> when (prefs.getString("set:fpProtect", "Private Browsing")) { "All Browsing" -> "all"; "Off" -> "off"; else -> "private" }
     }
 
@@ -305,7 +306,15 @@ class Browser(val ctx: Context) {
         // alike); WebRTC relay-only is in the startup YAML below (needs an app restart)
         val strongest = prefs.getBoolean("set:strongestFp", false)
         if (strongest) { s.setFingerprintingProtection(true); s.setFingerprintingProtectionPrivateBrowsing(true) }
-        s.setFingerprintingProtectionOverrides(if (strongest) "+AllTargets" else SAFARI_FP_TARGETS)
+        // noiseEngine (Settings > Advanced Tracking and Fingerprinting Protection > Noise Engine, user 2026-12-09 "a switch
+        // to compare"): Safari = WebKit's noise via FpNoiseExt (Gecko canvas noise off); Firefox = Gecko's own canvas and
+        // WebGL randomization and no extension noise. Comparison: docs/NOISE_COMPARISON.md.
+        val geckoNoise = prefs.getString("set:noiseEngine", "Safari") == "Firefox"
+        s.setFingerprintingProtectionOverrides(when {
+            strongest -> "+AllTargets"
+            geckoNoise -> SAFARI_FP_TARGETS.replace("-CanvasRandomization,-EfficientCanvasRandomization", "+CanvasRandomization,+EfficientCanvasRandomization,+WebGLRandomization")
+            else -> SAFARI_FP_TARGETS
+        })
         FpNoiseExt.update(fpNoiseMode())   // Safari's Web Audio noise (Gecko has none): FpNoiseExt.kt
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom

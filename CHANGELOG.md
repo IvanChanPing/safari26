@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- New Noise Engine switch on the fingerprinting page. Pick Safari's noise or Firefox's noise to compare them.
 - Canvas fingerprinting protection now uses Safari's exact formula instead of Firefox's own. Audio output latency is also reported the Safari way.
 - Fingerprinting protection now adds Safari's small random changes to web audio readings. Websites also see only your main language as in Safari.
 - Fingerprinting protection now hides the phone's graphics chip name from websites like Safari does.

@@ -665,6 +665,19 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
             }
         }
     }
+    // noiseEngineGroup — Android-only (user 2026-12-09 "a comparison between Gecko's noise and Safari… maybe a switch"):
+    // two check rows; Browser.applyEngineSettings swaps the noise (docs/NOISE_COMPARISON.md)
+    var engine by remember { mutableStateOf(prefs.getString("set:noiseEngine", "Safari") ?: "Safari") }
+    Group("Noise Engine", footer = if (engine == "Safari") "Safari: every drawn pixel gets a tiny change of up to 3 steps from a secret key that is new for each tab and site. Audio readings also get Safari's small random changes."
+        else "Firefox: about 20 to 255 single bits are flipped in random pixels from a key that lasts the whole browsing session and depends on the picture. Audio is not changed.") {
+        listOf("Safari", "Firefox").forEachIndexed { i, name ->
+            SRow(name, chevron = false, divider = i == 0,
+                trailing = { if (engine == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                engine = name; prefs.edit().putString("set:noiseEngine", name).commit(); b.applyEngineSettings()
+                Diag.log("noiseEngine -> $name")
+            }
+        }
+    }
     // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection")
     Group(footer = "Strongest protection makes this browser look the same as every other browser using it, in all browsing: fixed time zone, screen size, fonts and timers, randomised drawing, and video calls only through relay servers so your IP address is never shown. Some websites may look or work differently. Video call changes apply after you restart the app.") {
         Flag(prefs, "Strongest Protection", "strongestFp", false, divider = false) { b.applyEngineSettings() }
