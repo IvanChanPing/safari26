@@ -132,9 +132,14 @@ data class Visit(val title: String, val url: String, val time: Long)
 
 /** Known tracking query parameters (PrivacyTests.org "Tracking query parameter tests", the list Apple's Link Tracking
  *  Protection was taken from; read 2026-12-09). Stripped by Gecko per Browser.applyEngineSettings. */
+const val UBO_ID = "uBlock0@raymondhill.net"
+const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
+
 val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
     "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
-    "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid")
+    "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid",
+    // also in Brave's query_filter list (brave-core read 2026-11-23): Google app/iOS, TikTok, X, Instagram click IDs
+    "wbraid", "ttclid", "twclid", "igshid")
 
 /** A pending website permission question (Website Settings "Ask"). */
 class PermissionAsk(val host: String, val what: String, val answer: (Boolean) -> Unit)
@@ -690,6 +695,21 @@ class Browser(val ctx: Context) {
         val src = org.mozilla.geckoview.WebExtensionController.EnableSource.USER
         (if (on) c.enable(e, src) else c.disable(e, src)).accept({ main.post { refreshExtensions() } }, { err -> Diag.log("ext enable: $err") })
     }
+    /** Settings > Block Ads (Android-only row, user 2026-12-09 "all Brave stuff"): Brave Shields' ad blocking = uBlock Origin
+     *  (same filter lists: EasyList / EasyPrivacy / uBO; also does CNAME uncloaking on Firefox). On: install it from
+     *  addons.mozilla.org (the usual "Add …?" confirmation appears) or re-enable it; Off: disable it. Safari itself does not
+     *  block ads (iOS sim 1355 showed the BBC ad), so this is off by default. */
+    fun setBlockAds(on: Boolean) {
+        runtime.webExtensionController.list().accept({ l -> main.post {
+            val e = l?.firstOrNull { it.id == UBO_ID }
+            when {
+                on && e == null -> installExtension(UBO_URL)
+                e != null -> setExtensionEnabled(e, on)
+            }
+            Diag.log("blockAds on=$on installed=${e != null}")
+        } }, { err -> Diag.log("blockAds list: $err") })
+    }
+
     fun removeExtension(e: org.mozilla.geckoview.WebExtension) {
         runtime.webExtensionController.uninstall(e).accept({ main.post { refreshExtensions(); onToast?.invoke("Extension removed") } }, { err -> Diag.log("ext remove: $err") })
     }

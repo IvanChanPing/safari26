@@ -222,6 +222,8 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     }
     Group("Privacy & Security", link = "About Safari & Privacy…", onLink = { open("about") }) {
         Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
+        // blockAdsRow — Android/Brave-only (user 2026-12-09): uBlock Origin on/off (Browser.setBlockAds)
+        Flag(prefs, "Block Ads", "blockAds", false) { b.setBlockAds(it) }
         SRow("Hide IP Address", value = prefs.getString("set:hideIp", "Off")) { open("hideip") }
         SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
             IosToggle(b.lockPrivate) { b.lockPrivate = it; b.save() }
