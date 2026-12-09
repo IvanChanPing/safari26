@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -332,8 +333,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (searching) {
             val fr = remember { FocusRequester() }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.weight(1f).height(48.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Ios.Glass).padding(horizontal = 14.dp),
+                // iOS 1627 dump: field x16..333 h45, X x341..386 45 pt -> 8 pt gap, 16 pt right margin
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.weight(1f).height(45.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Ios.Glass).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -344,8 +346,12 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     }
                     if (query.isNotEmpty()) Icon(Icons.Filled.Cancel, "Clear", tint = Ios.Disabled,
                         modifier = Modifier.size(20.dp).clip(CircleShape).clickable { query = "" })
+                    // searchTabsMic — small grey microphone at the right end of the EMPTY field (iOS 1627 'Dictate'); the spoken
+                    // words fill the field (Browser.voiceInto), they don't open a page. Typing swaps it for the ⊗ clear (1630).
+                    else Icon(Icons.Filled.Mic, "Dictate", tint = Ios.Placeholder,
+                        modifier = Modifier.size(20.dp).clip(CircleShape).clickable { b.voiceInto = { query = it }; b.onVoiceSearch?.invoke() })
                 }
-                CircleButton(Icons.Filled.Close, "Close search") { if (query.isNotEmpty()) query = "" else searching = false }
+                CircleButton(Icons.Filled.Close, "Close search", size = 45.dp) { if (query.isNotEmpty()) query = "" else searching = false }
             }
             LaunchedEffect(Unit) { fr.requestFocus() }
         } else {

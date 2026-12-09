@@ -30,7 +30,8 @@ class MainActivity : ComponentActivity() {
     private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val text = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         Diag.log("voiceSearch result=${text != null}")
-        if (!text.isNullOrBlank()) browser.currentTab?.let { browser.load(it, text) }
+        val into = browser.voiceInto; browser.voiceInto = null   // tab-search mic: words go into its field (cleared even on cancel)
+        if (!text.isNullOrBlank()) { if (into != null) into(text) else browser.currentTab?.let { browser.load(it, text) } }
     }
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         permDone?.invoke(r.values.all { it }); permDone = null
@@ -78,7 +79,7 @@ class MainActivity : ComponentActivity() {
             onVoiceSearch = {
                 runCatching { voiceLauncher.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)) }
-                    .onFailure { Diag.log("voiceSearch: $it"); ui.toast = "Voice search isn't available on this phone" }
+                    .onFailure { voiceInto = null; Diag.log("voiceSearch: $it"); ui.toast = "Voice search isn't available on this phone" }
             }
             onAndroidPermissions = { perms, done -> permDone = done; permLauncher.launch(perms) }
             // Full-screen video: hide our bars (BrowserScreen) and Android's status/navigation bars.
