@@ -81,6 +81,7 @@ class Ui {
     var overview by mutableStateOf(false)
     var manageGroups by mutableStateOf(false)
     var library by mutableStateOf(false)
+    var settings by mutableStateOf(false)              // Safari Settings page (Settings.kt), from the ••• menu
     var addBookmark by mutableStateOf<BookmarkDraft?>(null)
     var alert by mutableStateOf<AlertSpec?>(null)
     var confirm by mutableStateOf<ConfirmSpec?>(null)
@@ -98,7 +99,7 @@ class Ui {
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
     var switchDir = 0                                 // +1/-1 while a tab-switch swipe is animating the page in
     fun anyOpen() = pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
-        addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize
+        addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize || settings
     fun closeTop(): Boolean {
         when {
             alert != null -> alert = null
@@ -248,6 +249,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
         Overlay(ui.library) { LibrarySheet(b, ui) }
+        Overlay(ui.settings) { SettingsScreen(b, ui) }    // before the alerts: its Clear History confirm draws on top
         Overlay(ui.link) { LinkMenu(b, ui, it) }          // after the Bookmarks sheet: its rows open this menu on top
         Overlay(ui.customize) { CustomizeSheet(b) { ui.customize = false } }
         Overlay(ui.addBookmark) { AddBookmarkSheet(b, ui, it) }

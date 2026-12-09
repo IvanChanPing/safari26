@@ -1,0 +1,249 @@
+package com.ivanchanping.safari26
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.mozilla.geckoview.StorageController
+
+/**
+ * Settings.kt — the "Safari" settings screen, opened from the ••• menu row "Safari Settings" (user choice 2026-12-09;
+ * on iPhone it lives in Settings > Apps > Safari, there is no in-app entry).
+ *
+ * Layout + wording copied from the iOS 26.5 simulator shots 0346-0363 (coord/safari-sim-20261207/shots): grouped white
+ * cards (radius 26) on #F3F2F8, 52 pt rows, grey 15 sp section headers, grey 13 sp footers, iOS 26 pill toggles in green,
+ * blue action rows, chevron rows with grey values.
+ *
+ * WIRED to real behaviour:
+ *  - Search Engine -> pref "searchEngine", read by Browser.toUrl (engineUrl below).
+ *  - Default Browser App -> Android default-apps settings.
+ *  - Require Passcode to Unlock Private Browsing -> Browser.lockPrivate (saved by Browser.save()).
+ *  - Clear History and Website Data -> Browser.history + GeckoView StorageController.clearData(ClearFlags.ALL).
+ * NOT yet wired (saved as pref "set:<key>" only, the engine ignores them): the other toggles, tab layout choice,
+ * Open Links / Close Tabs / Hide IP values, chevron rows without a page (AutoFill, Extensions, Settings for Websites,
+ * Advanced, Siri, Search) — those iOS sub-pages were not captured.
+ * Clear-history confirm wording is NOT from a capture (guess).
+ */
+
+private val SetGreen = Color(0xFF34C759)
+val SEARCH_ENGINES = listOf("Google", "Yahoo", "Bing", "DuckDuckGo", "Ecosia")
+
+/** engineUrl — search URL for the chosen engine (iOS Safari's engine list). */
+fun engineUrl(name: String?, encodedQuery: String): String = when (name) {
+    "Yahoo" -> "https://search.yahoo.com/search?p="
+    "Bing" -> "https://www.bing.com/search?q="
+    "DuckDuckGo" -> "https://duckduckgo.com/?q="
+    "Ecosia" -> "https://www.ecosia.org/search?q="
+    else -> "https://www.google.com/search?q="
+} + encodedQuery
+
+/** settingsScreen — full-screen page: round glass Back circle top-left, centred title, scrolling grouped list. */
+@Composable
+fun SettingsScreen(b: Browser, ui: Ui) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE) }
+    var page by remember { mutableStateOf("main") }
+    val back: () -> Unit = { if (page != "main") { page = "main" } else { ui.settings = false } }
+    BackHandler(onBack = back)
+    Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
+            Text(if (page == "engine") "Search Engine" else "Safari", Modifier.align(Alignment.Center),
+                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
+            if (page == "engine") EnginePage(prefs) else MainPage(b, ui, prefs) { page = it }
+        }
+    }
+}
+
+@Composable
+private fun EnginePage(prefs: SharedPreferences) {
+    var sel by remember { mutableStateOf(prefs.getString("searchEngine", "Google") ?: "Google") }
+    Group {
+        SEARCH_ENGINES.forEachIndexed { i, name ->
+            SRow(name, chevron = false, divider = i < SEARCH_ENGINES.lastIndex,
+                trailing = { if (sel == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                sel = name; prefs.edit().putString("searchEngine", name).apply()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String) -> Unit) {
+    val ctx = LocalContext.current
+    Group("Allow Safari to Access") {
+        SRow("Siri", icon = { AppIcon(Brush.linearGradient(listOf(Color(0xFF1E7BFF), Color(0xFFB04BFF), Color(0xFFFF4F7A))), Icons.Filled.GraphicEq) })
+        SRow("Search", divider = false, icon = { AppIcon(Brush.linearGradient(listOf(Color(0xFF8E8E93), Color(0xFF8E8E93))), Icons.Filled.Search) })
+    }
+    Group {
+        SRow("Default Browser App", value = "Safari", divider = false) {
+            runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+    Group("Search", footer = "Private Browsing uses on-device information to provide search suggestions. No data is shared with the service provider. About Search & Privacy…") {
+        SRow("Search Engine", value = prefs.getString("searchEngine", "Google")) { open("engine") }
+        Flag(prefs, "Also Use in Private Browsing", "privateEngine", true)
+        Flag(prefs, "Search Engine Suggestions", "engineSuggest", true)
+        Flag(prefs, "Safari Suggestions", "safariSuggest", true)
+        Flag(prefs, "Show Recent Searches", "recentSearches", true)
+        SRow("Quick Website Search", value = "On")
+        Flag(prefs, "Preload Top Hit", "preloadTopHit", true, divider = false)
+    }
+    Group("General") {
+        SRow("AutoFill")
+        SRow("Start Page Favorites", value = "Favorites")
+        Flag(prefs, "Block Pop-ups", "blockPopups", true)
+        SRow("Extensions")
+        SRow("Downloads", value = "On My iPhone", divider = false)
+    }
+    Group("Tabs", footer = "Allow Safari to automatically close tabs that haven't recently been viewed.") {
+        TabLayoutPicker(prefs)
+        Flag(prefs, "Landscape Tab Bar", "landscapeTabBar", true)
+        Flag(prefs, "Allow Website Tinting", "websiteTint", true)
+        SRow("Open Links", value = "In New Tab")
+        SRow("Close Tabs", value = "Manually", divider = false)
+    }
+    Group("Profiles", footer = "Profiles allow you to keep your browsing separated. You may want to set up a profile for work or school. Your history, cookies, and website data will be distinct per profile.\n\nWhen you start using profiles, a default Personal profile will automatically be created based on your current settings. You can create additional profiles, add a name and an icon to each, and also set custom Favorites to personalize the experience.") {
+        SRow("New Profile", chevron = false, color = Ios.Blue, divider = false)
+    }
+    Group("Privacy & Security", footer = "About Safari & Privacy…") {
+        Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true)
+        SRow("Hide IP Address", value = "Off")
+        SRow("Require Passcode to Unlock Private Browsing", chevron = false, trailing = {
+            IosToggle(b.lockPrivate) { b.lockPrivate = it; b.save() }
+        })
+        Flag(prefs, "Fraudulent Website Warning", "fraudWarning", true)
+        Flag(prefs, "Not Secure Connection Warning", "insecureWarning", false)
+        Flag(prefs, "Highlights", "highlights", false, divider = false)
+    }
+    Group("History and Website Data") {
+        SRow("Import", chevron = false, color = Ios.Blue)
+        SRow("Export", chevron = false, color = Ios.Blue)
+        SRow("Clear History and Website Data", chevron = false, color = Ios.Blue, divider = false) {
+            ui.confirm = ConfirmSpec("Clear History and Website Data?", "This will remove history, cookies and other browsing data.",
+                "Clear History and Data", destructive = true) {
+                b.history.clear(); b.save()
+                b.runtime.storageController.clearData(StorageController.ClearFlags.ALL)
+                ui.toast = "History cleared"
+            }
+        }
+    }
+    Group("Settings for Websites") {
+        listOf("Page Zoom", "Request Desktop Website", "Reader", "Camera", "Microphone", "Location").forEachIndexed { i, s -> SRow(s, divider = i < 5) }
+    }
+    Group("Reading List", footer = "Automatically save all Reading List items from iCloud for offline reading.") {
+        Flag(prefs, "Automatically Save Offline", "saveOffline", false, divider = false)
+    }
+    Group { SRow("Advanced", divider = false) }
+}
+
+/** tabLayoutPicker — three phone outlines Compact / Bottom / Top with a round check under the chosen one. */
+@Composable
+private fun TabLayoutPicker(prefs: SharedPreferences) {
+    var sel by remember { mutableStateOf(prefs.getString("set:tabLayout", "Compact") ?: "Compact") }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("Compact", "Bottom", "Top").forEach { name ->
+                val on = sel == name
+                Column(Modifier.clickable { sel = name; prefs.edit().putString("set:tabLayout", name).apply() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(36.dp, 64.dp).border(2.dp, if (on) Ios.Blue else Color(0xFF8E8E93), RoundedCornerShape(9.dp))) {
+                        val barAlign = if (name == "Top") Alignment.TopCenter else Alignment.BottomCenter
+                        Box(Modifier.align(barAlign).padding(5.dp).fillMaxWidth().height(if (name == "Compact") 4.dp else 6.dp)
+                            .clip(RoundedCornerShape(2.dp)).background(if (on) Ios.Blue else Color(0xFF8E8E93)))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(name, style = TextStyle(fontSize = 13.sp))
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.size(22.dp).clip(CircleShape).then(if (on) Modifier.background(Ios.Blue) else Modifier.border(1.dp, Color(0xFFC4C4C6), CircleShape)),
+                        contentAlignment = Alignment.Center) { if (on) Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = Color.White) }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = Ios.Separator)
+    }
+}
+
+/** group — optional grey header, white rounded card, optional grey footer. */
+@Composable
+private fun Group(header: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    if (header != null) Text(header, Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp), style = TextStyle(fontSize = 15.sp, color = Ios.Secondary))
+    else Spacer(Modifier.height(24.dp))
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ios.Card), content = content)
+    if (footer != null) Text(footer, Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp), style = TextStyle(fontSize = 13.sp, color = Ios.Secondary, lineHeight = 17.sp))
+}
+
+/** settingsRow — 52 pt row: optional app icon, title, grey value, chevron or a custom trailing control, inset hairline. */
+@Composable
+private fun SRow(title: String, value: String? = null, chevron: Boolean = true, color: Color = Color.Black, divider: Boolean = true,
+                 icon: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null) {
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) { icon(); Spacer(Modifier.width(14.dp)) }
+            Text(title, Modifier.weight(1f).padding(vertical = 8.dp), style = TextStyle(fontSize = 17.sp, color = color))
+            if (value != null) Text(value, Modifier.padding(start = 8.dp), style = TextStyle(fontSize = 17.sp, color = Ios.Secondary), maxLines = 1)
+            if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
+            else if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = Color(0xFFC4C4C6))
+        }
+        if (divider) HorizontalDivider(Modifier.padding(start = if (icon != null) 60.dp else 16.dp), thickness = 0.5.dp, color = Ios.Separator)
+    }
+}
+
+/** flagRow — toggle row saved as pref "set:<key>". */
+@Composable
+private fun Flag(prefs: SharedPreferences, title: String, key: String, def: Boolean, divider: Boolean = true) {
+    var v by remember { mutableStateOf(prefs.getBoolean("set:$key", def)) }
+    SRow(title, chevron = false, divider = divider, trailing = { IosToggle(v) { v = it; prefs.edit().putBoolean("set:$key", it).apply() } })
+}
+
+/** iosToggle — iOS 26 pill switch (64x28 track, 38x24 pill knob), green when on; tween slide, no physics. */
+@Composable
+private fun IosToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+    val x by animateDpAsState(if (on) 24.dp else 2.dp, tween(200, easing = IosEase), label = "toggleX")
+    val c by animateColorAsState(if (on) SetGreen else Color(0x29787880), tween(200, easing = IosEase), label = "toggleC")
+    Box(Modifier.size(64.dp, 28.dp).clip(CircleShape).background(c).clickable { onChange(!on) }) {
+        Box(Modifier.offset(x = x, y = 2.dp).size(38.dp, 24.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+    }
+}
+
+/** appIcon — 30 pt rounded square app icon with a white glyph (Siri / Search rows). */
+@Composable
+private fun AppIcon(brush: Brush, glyph: androidx.compose.ui.graphics.vector.ImageVector) {
+    Box(Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)).background(brush), contentAlignment = Alignment.Center) {
+        Icon(glyph, null, Modifier.size(18.dp), tint = Color.White)
+    }
+}

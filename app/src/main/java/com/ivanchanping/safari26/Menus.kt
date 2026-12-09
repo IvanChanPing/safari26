@@ -317,6 +317,8 @@ fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
             }
             MenuRow("New Tab", Icons.Filled.Add, height = 42.dp) { ui.moreMenu = false; b.newTab(if (b.space == SPACE_PRIVATE) SPACE_DEFAULT else b.space, null) }
             MenuRow("New Private Tab", Icons.Outlined.FrontHand, height = 42.dp) { ui.moreMenu = false; b.newTab(SPACE_PRIVATE, null) }
+            // safariSettingsRow — gear row that opens Settings.kt (Android-only entry; user choice 2026-12-09, iOS has it in the Settings app)
+            MenuRow("Safari Settings", Icons.Outlined.Settings, height = 42.dp) { ui.moreMenu = false; ui.settings = true }
             MoreMenuGap(11.dp)
             // bookmarksTile + allTabsTile — two icon-over-label tiles side by side
             Row(Modifier.fillMaxWidth().height(77.dp)) {

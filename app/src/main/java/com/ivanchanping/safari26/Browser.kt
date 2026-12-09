@@ -264,7 +264,7 @@ class Browser(val ctx: Context) {
         val s = input.trim()
         if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(s) || s.startsWith("about:")) return s
         if (!s.contains(' ') && Regex("^[^\\s/]+\\.[a-zA-Z]{2,}(:\\d+)?(/.*)?$").matches(s)) return "https://$s"
-        return "https://www.google.com/search?q=" + URLEncoder.encode(s, "UTF-8")
+        return engineUrl(prefs.getString("searchEngine", "Google"), URLEncoder.encode(s, "UTF-8"))   // Settings > Search Engine
     }
 
     fun ensureSession(t: Tab, open: Boolean = true): GeckoSession {
