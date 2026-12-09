@@ -9,6 +9,8 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.8 — 2026-12-09
+- Tab Groups sheet: new "New Tab Group with N Tabs" button puts the tabs you have open into a new group, like on iPhone.
+- When there is only one tab, the tab screen shows it as one big card in the middle, like on iPhone.
 - "Close All Tabs" now asks in a small bubble over the ✓ with just the red button (tap anywhere else to cancel), like on iPhone.
 - Long-pressing a tab card now lifts it a little and dims the other tabs while its menu is open, like on iPhone.
 - Searching tabs now works like on iPhone: the "Search Tabs" field sits just above the keyboard, the tabs behind it go

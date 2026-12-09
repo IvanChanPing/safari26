@@ -123,8 +123,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             if (title != null) Text(title, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.weight(1f)) { PrivateEmptyBody() }
-            else LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f).padding(horizontal = 10.dp)
-                .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier), contentPadding = PaddingValues(bottom = 110.dp)) {
+            // singleCard — one tab = one big card centred (capture 0529: 268x400pt at x67 on a 402pt-wide screen)
+            else LazyVerticalGrid(GridCells.Fixed(if (list.size == 1) 1 else 2), Modifier.weight(1f).padding(horizontal = 10.dp)
+                .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier),
+                contentPadding = if (list.size == 1) PaddingValues(start = 51.dp, end = 51.dp, top = 16.dp, bottom = 110.dp) else PaddingValues(bottom = 110.dp)) {
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
                         onSelectTabs = { selecting = true; selected.add(t.id) },
@@ -353,8 +355,24 @@ fun ManageGroupsSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             Box(Modifier.padding(horizontal = 12.dp).clip(RoundedCornerShape(22.dp)).background(Color(0x0D000000))) {
+                Column {
                 MenuRow("New Empty Tab Group", Icons.Filled.Add, color = Ios.Blue) {
                     ui.alert = AlertSpec("New Tab Group", null) { name -> val g = b.createGroup(name); b.newTab(g.id, null); ui.manageGroups = false; ui.overview = false }
+                }
+                // newGroupWithTabs — capture 0505-0516: "New Tab Group with 1 Tab" -> alert "This will create a new Tab Group from
+                // “open.spotify.com”." -> the open tabs move into the new group, which becomes the current one. Message for 2+ tabs
+                // was not captured, so none is shown then.
+                val open = if (b.space == SPACE_PRIVATE) emptyList() else b.tabsIn(b.space)
+                if (open.isNotEmpty()) {
+                    MenuDivider()
+                    MenuRow("New Tab Group with ${open.size} Tab${if (open.size == 1) "" else "s"}", Icons.Outlined.LibraryAdd, color = Ios.Blue) {
+                        val msg = open.singleOrNull()?.takeIf { it.url != null }?.let { "This will create a new Tab Group from “${it.host}”." }
+                        ui.alert = AlertSpec("New Tab Group", msg, ok = "Save") { name ->
+                            val g = b.createGroup(name); open.forEach { it.groupId = g.id }; b.save()
+                            ui.manageGroups = false; enterSpace(b, ui, g.id, unlockPrivate)
+                        }
+                    }
+                }
                 }
             }
             Spacer(Modifier.height(16.dp))
