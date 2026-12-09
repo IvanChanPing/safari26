@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Settings > Advanced now explains that Ad Measurement and Apple Pay are Apple services this browser doesn’t have, so nothing is shared either way.
 - Landscape Tab Bar: turn the phone sideways to see a row of your tabs above the page; tap one to switch or + for a new tab.
 - Allow Website Tinting now works: the strip above the page takes the colour of the website’s top bar or background.
 - Profiles: keep Work, School or other browsing apart, each with its own tabs, history, cookies and website data; switch from the tab overview.

@@ -282,7 +282,10 @@ private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (St
     Group {
         SRow("Website Data", divider = false) { open("webdata") }
     }
-    Group("Privacy", footer = "Allow websites to check if Apple Pay is enabled and if you have an Apple Card account.",
+    // privacyFooter — Ad Measurement and Apple Pay are Apple-only: Firefox removed its PPA ad-measurement experiment (Mozilla
+    // support "Privacy-Preserving Attribution": "never activated and was later removed"; Android had it off, bug 1909729)
+    // and GeckoView has no Apple Pay, so the footer says plainly that neither switch changes anything here.
+    Group("Privacy", footer = "Allow websites to check if Apple Pay is enabled and if you have an Apple Card account.\n\nPrivacy Preserving Ad Measurement and Apple Pay are Apple services. This browser has neither, so no ad measurement or Apple Pay information is ever shared, whichever way these switches are set.",
         link = "About Safari & Privacy…", onLink = { open("about") }) {
         val fp = prefs.getString("set:fpProtect", "Private Browsing") ?: "Private Browsing"
         Column(Modifier.fillMaxWidth().clickable { open("fp") }) {
