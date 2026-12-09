@@ -135,6 +135,8 @@ fun hostOf(url: String?): String = try { Uri.parse(url ?: "").host?.removePrefix
 
 class Browser(val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
+    /** Settings > Open Links (iOS safrc-1009): "In Background" = link "Open in New Tab" keeps the current tab showing. */
+    val openLinksInBackground get() = prefs.getString("set:openLinks", "In New Tab") == "In Background"
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(2)
     /** Run [block] on the I/O pool / on the main thread (used by ImageShare). */
@@ -753,7 +755,7 @@ class Browser(val ctx: Context) {
         val o = JSONObject()
         o.put("tabs", JSONArray().apply {
             tabs.filter { !it.private }.forEach { t ->
-                put(JSONObject().put("id", t.id).put("url", t.url ?: "").put("title", t.title).put("group", t.groupId).put("pinned", t.pinned))
+                put(JSONObject().put("id", t.id).put("url", t.url ?: "").put("title", t.title).put("group", t.groupId).put("pinned", t.pinned).put("used", t.lastUsed))
             }
         })
         o.put("groups", JSONArray().apply { groups.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } })
@@ -792,7 +794,7 @@ class Browser(val ctx: Context) {
             o.optJSONArray("tabs")?.let { a ->
                 for (i in 0 until a.length()) a.getJSONObject(i).let { j ->
                     val t = Tab(j.optLong("id", System.nanoTime() + i), j.optString("group"), false, j.optString("url").ifBlank { null })
-                    t.title = j.optString("title"); t.pinned = j.optBoolean("pinned")
+                    t.title = j.optString("title"); t.pinned = j.optBoolean("pinned"); t.lastUsed = j.optLong("used", t.lastUsed)
                     if (t.groupId != SPACE_DEFAULT && groups.none { it.id == t.groupId }) t.groupId = SPACE_DEFAULT
                     tabs.add(t); ids.add(t.id)
                 }
@@ -808,6 +810,18 @@ class Browser(val ctx: Context) {
                 for (i in 0 until a.length()) a.getJSONObject(i).let { into.add(Bookmark(System.nanoTime() + i, it.optString("t"), it.optString("u"), it.optString("f"), it.optLong("a"))) }
             }
             read("bookmarks", bookmarks); read("reading", readingList); read("closed", recentlyClosed)
+            // closeTabsAfter — Settings > Close Tabs (iOS safrc-1012): at start, close tabs not viewed for a day / week /
+            // month (never pinned tabs or a group's current tab); they go to Recently Closed. loadThumbs() then deletes
+            // their thumbnails as orphans.
+            val maxAge = when (prefs.getString("set:closeTabs", "Manually")) {
+                "After One Day" -> 86_400_000L; "After One Week" -> 7 * 86_400_000L; "After One Month" -> 30 * 86_400_000L; else -> 0L }
+            if (maxAge > 0) {
+                val now = System.currentTimeMillis()
+                val old = tabs.filter { !it.pinned && now - it.lastUsed > maxAge && currentId[it.groupId] != it.id }
+                old.forEach { t -> t.url?.let { recentlyClosed.add(0, Bookmark(System.nanoTime(), t.title.ifBlank { t.host }, it, "")) } }
+                while (recentlyClosed.size > 10) recentlyClosed.removeAt(recentlyClosed.lastIndex)
+                if (old.isNotEmpty()) { tabs.removeAll(old.toSet()); Diag.log("closeTabs: closed ${old.size} tabs older than ${maxAge / 86_400_000L} d") }
+            }
             loadThumbs()
             o.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) folders.add(a.getString(i)) }
             o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"))) } }

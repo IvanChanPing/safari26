@@ -95,7 +95,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).clickable { editing = !editing },
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
-                "hideip" -> "Hide IP Address"; "extensions" -> "Extensions"
+                "hideip" -> "Hide IP Address"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
                 else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
                 Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
@@ -114,6 +114,9 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "fp" -> FingerprintPage(b, prefs)
                     "extensions" -> ExtensionsPage(b, ui)
                     "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
+                    // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
+                    "openlinks" -> ChoicePage(prefs, "set:openLinks", listOf("In New Tab", "In Background"), "In New Tab")
+                    "closetabs" -> ChoicePage(prefs, "set:closeTabs", listOf("Manually", "After One Day", "After One Week", "After One Month"), "Manually")
                     in WEB_SETTINGS.map { "web:${it.second}" } -> WebDefaultPage(b, prefs, p.removePrefix("web:"), editing)
                     else -> MainPage(b, ui, prefs) { page = it }
                 }
@@ -171,8 +174,8 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         TabLayoutPicker(prefs) { b.tabLayout = it }
         Flag(prefs, "Landscape Tab Bar", "landscapeTabBar", true)
         Flag(prefs, "Allow Website Tinting", "websiteTint", true)
-        SRow("Open Links", value = "In New Tab")
-        SRow("Close Tabs", value = "Manually", divider = false)
+        SRow("Open Links", value = prefs.getString("set:openLinks", "In New Tab")) { open("openlinks") }
+        SRow("Close Tabs", value = prefs.getString("set:closeTabs", "Manually"), divider = false) { open("closetabs") }
     }
     Group("Profiles", footer = "Profiles allow you to keep your browsing separated. You may want to set up a profile for work or school. Your history, cookies, and website data will be distinct per profile.\n\nWhen you start using profiles, a default Personal profile will automatically be created based on your current settings. You can create additional profiles, add a name and an icon to each, and also set custom Favorites to personalize the experience.") {
         SRow("New Profile", chevron = false, color = Ios.Blue, divider = false)

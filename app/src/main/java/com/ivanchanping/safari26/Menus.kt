@@ -385,7 +385,8 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             if (fav != null && !groupsOpen) MenuRow("Copy", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
             if (fav != null && !groupsOpen) MenuDivider()
             if (fav == null) MenuRow("Open", Icons.Outlined.Explore, enabled = !groupsOpen) { b.load(spec.tab, spec.url); done() }
-            MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url); ui.library = false; done() }
+            // Settings > Open Links: "In Background" adds the tab without switching to it
+            MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url, select = !b.openLinksInBackground); ui.library = false; done() }
             MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {
                 Icon(if (groupsOpen) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
             }) { groupsOpen = !groupsOpen }
