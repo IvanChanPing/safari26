@@ -38,6 +38,11 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+        <!-- Copy / Share image (ImageShare.kt): Firefox's FileProvider setup, cache folder only. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_file_paths" />
+        </provider>
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

@@ -356,6 +356,13 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             if (spec.isImage) {
                 MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
                 MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
+                // Copy / Share… the picture itself: Firefox's copy-image / share-image (ImageShare.kt).
+                MenuRow("Copy", Icons.Outlined.ContentCopy) {
+                    ImageShare.copy(b, spec.url, spec.tab.private, spec.tab.url) { ok -> b.onToast?.invoke(if (ok) "Image copied" else "Couldn’t copy image") }; done()
+                }
+                MenuRow("Share…", Icons.Outlined.IosShare) {
+                    ImageShare.share(b, spec.url, spec.tab.private, spec.tab.url) { ok -> if (!ok) b.onToast?.invoke("Couldn’t share image") }; done()
+                }
                 MenuRow("Copy Image Address", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
                 return@GlassPanel
             }

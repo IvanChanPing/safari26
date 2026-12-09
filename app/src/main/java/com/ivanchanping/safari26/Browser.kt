@@ -119,10 +119,13 @@ class PermissionAsk(val host: String, val what: String, val answer: (Boolean) ->
 
 fun hostOf(url: String?): String = try { Uri.parse(url ?: "").host?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
 
-class Browser(private val ctx: Context) {
+class Browser(val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(2)
+    /** Run [block] on the I/O pool / on the main thread (used by ImageShare). */
+    fun background(block: () -> Unit) = io.execute(block)
+    fun onMain(block: () -> Unit) { main.post(block) }
     private val stateFile by lazy { android.util.AtomicFile(File(ctx.filesDir, "tab_session_state.json")) }
 
     var fontFactor by mutableFloatStateOf(prefs.getFloat("fontFactor", 1f))
@@ -169,6 +172,7 @@ class Browser(private val ctx: Context) {
         load()
         runtime.setAutocompleteStorageDelegate(Logins(ctx))   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
+        io.execute { ImageShare.cleanup(ctx) }                // Firefox clears its share cache on start
         // Full-screen video asking for landscape (screen.orientation.lock): geckoview_example ExampleOrientationDelegate.
         runtime.orientationController.delegate = object : OrientationController.OrientationDelegate {
             override fun onOrientationLock(aOrientation: Int): GeckoResult<AllowOrDeny> { activity.requestedOrientation = aOrientation; return GeckoResult.allow() }

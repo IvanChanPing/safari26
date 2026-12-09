@@ -4,6 +4,14 @@
 
 - Restores each tab's history and scroll position after a restart; adds foreground-service downloads, Firefox's reader view, website prompts with saved passwords, and a real Privacy Report.
 
+- Failed page loads now show Firefox's own error pages with Try Again, and the browser adds a slow-script Wait/Stop prompt, display-cutout fit, landscape full-screen video, visited-link colours, and ask-first prompts for storage, cookie access, protected media and VR.
+
+## 0.6 — 2026-12-09
+- Long-press a picture: new "Copy" and "Share…" copy or share the picture itself, done the way Firefox does it (the picture
+  is fetched by the browser engine, kept in a private cache folder that is emptied each start, and handed out safely).
+- Search suggestions are now fetched by the browser engine, as in Firefox, and are not fetched at all in Private Browsing
+  (Firefox's default).
+
 ## 0.5 — 2026-12-09
 - Tabs keep their history like Firefox: each tab's Back/Forward list and scroll position (GeckoView session state) is
   saved on the phone and restored when the tab is opened again after the app restarts, and after a page crash.

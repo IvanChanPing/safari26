@@ -40,8 +40,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.mozilla.geckoview.GeckoSession
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -71,14 +69,18 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
         val q = v.text.trim()
         if (!touched || q.isEmpty()) { suggestions = emptyList(); onPage = 0; return@LaunchedEffect }
         delay(150)
-        suggestions = withContext(Dispatchers.IO) {
+        // As Firefox (feature-awesomebar SearchSuggestionProvider.fetch + GeckoViewFetchClient): fetched through Gecko's
+        // own network stack with a 2 s read timeout, non-OK replies give no suggestions, and private tabs get none
+        // (Fenix Settings.shouldShowSearchSuggestionsInPrivate defaults to false).
+        suggestions = if (private) emptyList() else withContext(Dispatchers.IO) {
             try {
-                val c = URL("https://suggestqueries.google.com/complete/search?client=firefox&hl=${Locale.getDefault().language}&q=" + URLEncoder.encode(q, "UTF-8"))
-                    .openConnection() as HttpURLConnection
-                c.connectTimeout = 4000; c.readTimeout = 4000
-                val arr = JSONArray(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray(1) ?: JSONArray()
-                List(minOf(arr.length(), 6)) { arr.optString(it) }.filter { it.isNotBlank() }
-            } catch (_: Exception) { emptyList() }
+                val url = "https://suggestqueries.google.com/complete/search?client=firefox&hl=${Locale.getDefault().language}&q=" + URLEncoder.encode(q, "UTF-8")
+                val r = org.mozilla.geckoview.GeckoWebExecutor(b.runtime).fetch(org.mozilla.geckoview.WebRequest.Builder(url).build()).poll(2000)
+                if (r == null || r.statusCode !in 200..299) { r?.body?.close(); emptyList() } else {
+                    val arr = JSONArray(r.body!!.bufferedReader().use { it.readText() }).optJSONArray(1) ?: JSONArray()
+                    List(minOf(arr.length(), 6)) { arr.optString(it) }.filter { it.isNotBlank() }
+                }
+            } catch (_: Throwable) { emptyList() }
         }
         tab?.session?.let { s ->
             if (tab.url != null) s.finder.find(q, 0).accept({ r -> onPage = r?.total ?: 0; s.finder.clear() }, { onPage = 0 })
