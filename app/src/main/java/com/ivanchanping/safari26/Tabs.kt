@@ -38,6 +38,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -80,6 +82,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Long>() }
+    var liftedId by remember { mutableStateOf<Long?>(null) }   // card whose long-press menu is open (others dim)
     var query by remember { mutableStateOf("") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
@@ -123,7 +126,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier), contentPadding = PaddingValues(bottom = 110.dp)) {
                 items(list, key = { it.id }) { t ->
                     TabCard(b, t, current = t === b.currentTab, selected = if (selecting) t.id in selected else null, ui = ui,
-                        onSelectTabs = { selecting = true; selected.add(t.id) }) {
+                        onSelectTabs = { selecting = true; selected.add(t.id) },
+                        dimmed = liftedId != null && liftedId != t.id,
+                        modifier = Modifier.zIndex(if (liftedId == t.id) 1f else 0f),
+                        onLift = { up -> if (up) liftedId = t.id else if (liftedId == t.id) liftedId = null }) {
                         if (selecting) { if (t.id in selected) selected.remove(t.id) else selected.add(t.id) } else { b.select(t); ui.overview = false }
                     }
                 }
@@ -217,10 +223,11 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
 
 /** tabCard — white rounded card: page thumbnail (or Start Page placeholder), close (x) top-right, favicon + title caption below. */
 @Composable
-private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = null, ui: Ui? = null, onSelectTabs: () -> Unit = {}, onOpen: () -> Unit) {
+private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = null, ui: Ui? = null, onSelectTabs: () -> Unit = {},
+                    dimmed: Boolean = false, modifier: Modifier = Modifier, onLift: (Boolean) -> Unit = {}, onOpen: () -> Unit) {
     // cardMenu — long-press a card (iOS capture 0581-0587): glass menu Copy Link / Pin Tab / Duplicate Tab / Select Tabs /
     // Move Tab > (stacked submenu: groups with ✓ on the current one + New Tab Group) / red Close Tab.
-    // iOS also lifts + enlarges the card and dims the rest; not done here yet (needs the overview drag/lift work).
+    // cardLift — while its menu is open the card grows a little and loses its X; every other card dims (capture 0581-0585).
     var menu by remember { mutableStateOf(false) }
     var moveMenu by remember { mutableStateOf(false) }
     // swipeToClose — drag a card left (iOS capture 0449-0451): it follows the finger and fades; let go past ~35% of its
@@ -228,8 +235,16 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
     val swipeX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val ease = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
-    Column(Modifier
-        .graphicsLayer { translationX = swipeX.value; alpha = 1f - (-swipeX.value / (size.width * 1.5f)).coerceIn(0f, 0.8f) }
+    val lifted = menu || moveMenu
+    LaunchedEffect(lifted) { onLift(lifted) }
+    DisposableEffect(Unit) { onDispose { onLift(false) } }   // card closed from its own menu -> un-dim the rest
+    val liftScale by animateFloatAsState(if (lifted) 1.06f else 1f, tween(220, easing = ease), label = "lift")
+    val dimAlpha by animateFloatAsState(if (dimmed) 0.35f else 1f, tween(220, easing = ease), label = "dim")
+    Column(modifier
+        .graphicsLayer {
+            translationX = swipeX.value; scaleX = liftScale; scaleY = liftScale
+            alpha = dimAlpha * (1f - (-swipeX.value / (size.width * 1.5f)).coerceIn(0f, 0.8f))
+        }
         .pointerInput(t.id, selected) {
             if (selected == null) detectHorizontalDragGestures(
                 onDragEnd = {
@@ -280,7 +295,7 @@ private fun TabCard(b: Browser, t: Tab, current: Boolean, selected: Boolean? = n
                 }
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LetterIcon(t.url ?: "", 44.dp, 10.dp) }
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color(0x33000000)).clickable { b.closeTab(t) },
+            if (!lifted) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color(0x33000000)).clickable { b.closeTab(t) },
                 contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, "Close Tab", Modifier.size(15.dp), tint = Color.White) }
             // selectCheck — Select Tabs mode: blue filled check circle (selected) or empty ring, top-left
             if (selected != null) Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(26.dp).clip(CircleShape)

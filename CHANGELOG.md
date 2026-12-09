@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.8 — 2026-12-09
+- Long-pressing a tab card now lifts it a little and dims the other tabs while its menu is open, like on iPhone.
 - Searching tabs now works like on iPhone: the "Search Tabs" field sits just above the keyboard, the tabs behind it go
   blurry until you type, then only the matching tabs show. The X clears what you typed first, and closes search on the next tap.
 
