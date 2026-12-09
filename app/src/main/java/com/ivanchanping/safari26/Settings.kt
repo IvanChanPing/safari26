@@ -215,7 +215,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     }
     Group("Tabs", footer = "Allow Safari to automatically close tabs that haven't recently been viewed.") {
         TabLayoutPicker(prefs) { b.tabLayout = it }
-        Flag(prefs, "Landscape Tab Bar", "landscapeTabBar", true)
+        Flag(prefs, "Landscape Tab Bar", "landscapeTabBar", true) { b.landscapeTabBar = it }
         Flag(prefs, "Allow Website Tinting", "websiteTint", true) { b.websiteTint = it }
         SRow("Open Links", value = prefs.getString("set:openLinks", "In New Tab")) { open("openlinks") }
         SRow("Close Tabs", value = prefs.getString("set:closeTabs", "Manually"), divider = false) { open("closetabs") }

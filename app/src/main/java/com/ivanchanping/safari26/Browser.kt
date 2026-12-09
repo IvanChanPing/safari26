@@ -183,6 +183,8 @@ class Browser(val ctx: Context) {
     var androidAutofill by mutableStateOf(prefs.getBoolean("set:androidAutofill", true))
     /** Settings > Tabs > "Allow Website Tinting" (default on, as iOS). */
     var websiteTint by mutableStateOf(prefs.getBoolean("set:websiteTint", true))
+    /** Settings > Tabs > "Landscape Tab Bar" (default on, as iOS): row of tabs above the page in landscape. */
+    var landscapeTabBar by mutableStateOf(prefs.getBoolean("set:landscapeTabBar", true))
     /** Settings > Open Links (iOS safrc-1009): "In Background" = link "Open in New Tab" keeps the current tab showing. */
     val openLinksInBackground get() = prefs.getString("set:openLinks", "In New Tab") == "In Background"
     private val main = Handler(Looper.getMainLooper())

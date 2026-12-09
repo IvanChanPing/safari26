@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -257,14 +258,21 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     }
     val topShown = if (gapH > 0) (topGapPx.toFloat() / gapH).coerceIn(0f, 1f) else 1f
     val topOffNow = topOff * topShown
+    // landscapeTabBar — iOS Settings > Tabs > Landscape Tab Bar: in landscape a row of the space's tabs sits above the
+    // page (icon + title, current tab on a light-grey capsule, tap to switch, + for a new tab); page moves down by its height
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val stripOn = landscape && b.landscapeTabBar && !ui.fullscreen && !topLayout && !ui.overview
+    val stripH = if (stripOn) 40.dp else 0.dp
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         // 1. pageView
         AndroidView(
             factory = { pageHost },
-            modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding())
+            modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding()).padding(top = stripH)
                 // no TabGroupBanner band any more (user 2026-12-09 "Tab group pill should not have a bar"): page runs under the pill
                 .graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
         )
+        // 1c. landscapeTabBar row
+        if (stripOn) LandscapeTabStrip(b, private, Modifier.statusBarsPadding().fillMaxWidth().height(stripH))
         // 1b. websiteTint — status-bar strip in the page's colour (TintExt.kt); Compact / Bottom only, not Private
         val tintC = tab?.tint
         if (b.websiteTint && tintC != null && tab.url != null && !private && !topLayout && !ui.fullscreen)
@@ -582,5 +590,38 @@ private class JankProbe(private val hz: () -> Float, private val what: () -> Str
         last = t
         if (System.nanoTime() < until) android.view.Choreographer.getInstance().postFrameCallback(this)
         else { running = false; if (frames > 5) Diag.log("DBG/jank ${what()} hz=${hz().toInt()} frames=$frames late=$slow worst=${worst / 1_000_000}ms") }
+    }
+}
+
+/** landscapeTabStrip — the iOS Landscape Tab Bar row: one chip per tab of the current space (site initial + title, max
+ *  220 dp), current tab on a light-grey capsule, tap = Browser.select, trailing + = new tab. Scrolls sideways when full. */
+@Composable
+private fun LandscapeTabStrip(b: Browser, private: Boolean, modifier: Modifier) {
+    val tabs = b.tabsIn(b.space)
+    val cur = b.currentTab
+    val fg = if (private) Color.White else Color.Black
+    val st = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(cur?.id) { tabs.indexOfFirst { it.id == cur?.id }.takeIf { it >= 0 }?.let { st.animateScrollToItem(it) } }
+    Row(modifier.background(if (private) Color(0xFF1C1C1E) else Ios.PageBg).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.lazy.LazyRow(Modifier.weight(1f), state = st, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            items(tabs.size) { i ->
+                val t = tabs[i]
+                val on = t.id == cur?.id
+                Row(Modifier.widthIn(max = 220.dp).height(32.dp).clip(CircleShape)
+                    .background(if (on) (if (private) Color(0xFF3A3A3C) else Color(0xFFE3E3E8)) else Color.Transparent)
+                    .clickable { b.select(t) }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(18.dp).clip(CircleShape).background(Color(0xFFC7C7CC)), contentAlignment = Alignment.Center) {
+                        Text((t.host.firstOrNull() ?: '•').uppercase(), fontSize = 10.sp, color = Color.White)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(t.title.ifBlank { t.host.ifBlank { "Start Page" } }, fontSize = 14.sp, color = fg, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Box(Modifier.size(32.dp).clip(CircleShape).clickable { b.newTab(b.space, null) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Add, "New Tab", Modifier.size(20.dp), tint = fg)
+        }
     }
 }
