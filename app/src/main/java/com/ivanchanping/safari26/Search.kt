@@ -23,7 +23,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -132,9 +135,14 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
             Spacer(Modifier.height(12.dp))
             BluePill("Continue") { b.searchIntroSeen = true; b.save() }
         }
-        Row(Modifier.align(Alignment.BottomCenter).rise().fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+        // fieldMorph — iOS capture (run 48164766585 clip 470, frames 43-50 @15fps ≈ 0.45 s): the URL pill (≈222 of 402pt)
+        // widens into the full-width field showing the whole URL; the field rides up on top of the keyboard (imePadding,
+        // no slide of its own); the round X fades in at the right as it widens.
+        val morph = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { morph.animateTo(1f, tween(450, easing = IosEase)) }
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Color.White).padding(start = 16.dp, end = 6.dp),
+            Row(Modifier.weight(1f).graphicsLayer { scaleX = 0.6f + 0.4f * morph.value }.height(48.dp).clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Color.White).padding(start = 16.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(v, { v = it; touched = true }, singleLine = true,
                     textStyle = TextStyle(fontSize = 17.sp, color = if (private) Color.White else Color.Black), cursorBrush = SolidColor(Ios.Blue),
@@ -145,7 +153,8 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                     Icon(Icons.Filled.Cancel, "Clear", Modifier.size(20.dp), tint = Color(0xFF8E8E93))
                 }
             }
-            CircleButton(Icons.Filled.Close, "Cancel", fill = if (private) Color(0xFF3A3A3C) else Ios.Glass, tint = if (private) Color.White else Color.Black) { ui.search = false }
+            CircleButton(Icons.Filled.Close, "Cancel", Modifier.graphicsLayer { alpha = morph.value; scaleX = morph.value; scaleY = morph.value },
+                fill = if (private) Color(0xFF3A3A3C) else Ios.Glass, tint = if (private) Color.White else Color.Black) { ui.search = false }
         }
     }
     LaunchedEffect(Unit) { fr.requestFocus() }
