@@ -350,7 +350,22 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     var showPreview by remember { mutableStateOf(!spec.isImage) }
     var groupsOpen by remember { mutableStateOf(false) }
     val previewSession = remember {
-        GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(spec.tab.private).build()).also { it.open(b.runtime); it.loadUri(spec.url) }
+        GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(spec.tab.private).build()).also { s ->
+            // DBG/preview — user screenshot 2026-12-10 7:44: the preview card stayed blank white (hollandholsteinshow.nl).
+            // Trace load + first paint of the preview session; remove once the cause is known.
+            val t0 = android.os.SystemClock.uptimeMillis()
+            fun dbg(m: String) = Diag.log("DBG/preview +${android.os.SystemClock.uptimeMillis() - t0}ms $m host=${hostOf(spec.url)}")
+            s.setProgressDelegate(object : GeckoSession.ProgressDelegate {
+                override fun onPageStart(session: GeckoSession, url: String) = dbg("pageStart")
+                override fun onPageStop(session: GeckoSession, success: Boolean) = dbg("pageStop ok=$success")
+            })
+            s.setContentDelegate(object : GeckoSession.ContentDelegate {
+                override fun onFirstComposite(session: GeckoSession) = dbg("firstComposite")
+                override fun onCrash(session: GeckoSession) = dbg("crash")
+                override fun onKill(session: GeckoSession) = dbg("kill")
+            })
+            s.open(b.runtime); s.loadUri(spec.url); dbg("open+load private=${spec.tab.private}")
+        }
     }
     DisposableEffect(Unit) { onDispose { previewSession.close() } }
     fun done() { ui.link = null }
@@ -362,7 +377,13 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                     Text(hostOf(spec.url), fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f))
                     Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.clickable { showPreview = false })
                 }
-                AndroidView({ GeckoView(it).apply { setSession(previewSession) } }, Modifier.fillMaxSize())
+                AndroidView({ GeckoView(it).apply {
+                    setSession(previewSession)
+                    // DBG/preview — size the preview view really got + which surface child GeckoView made
+                    addOnLayoutChangeListener { v, l, t, r, bt, _, _, _, _ ->
+                        Diag.log("DBG/preview layout ${r - l}x${bt - t} child=${(v as? android.view.ViewGroup)?.getChildAt(0)?.javaClass?.simpleName} host=${hostOf(spec.url)}")
+                    }
+                } }, Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(12.dp))
         }
