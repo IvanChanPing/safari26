@@ -92,6 +92,8 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     var title by mutableStateOf("")
     var canBack by mutableStateOf(false)
     var canForward by mutableStateOf(false)
+    /** Pages behind the current one (GeckoView HistoryDelegate.onHistoryStateChange), oldest first — the long-press Back list. */
+    val backList = mutableStateListOf<HistEntry>()
     var progress by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
     var secure by mutableStateOf<GeckoSession.ProgressDelegate.SecurityInformation?>(null)
@@ -111,6 +113,8 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
 }
 
 class Group(val id: String, name: String) { var name by mutableStateOf(name) }
+/** One back-history entry: [index] is its slot in Gecko's history list, passed to GeckoSession.gotoHistoryIndex. */
+data class HistEntry(val title: String, val url: String, val index: Int)
 data class Bookmark(val id: Long, val title: String, val url: String, val folder: String, val added: Long = System.currentTimeMillis())
 data class Visit(val title: String, val url: String, val time: Long)
 
@@ -367,6 +371,14 @@ class Browser(val ctx: Context) {
                     save()
                 }
                 return GeckoResult.fromValue(true)
+            }
+            // Tab back/forward list changed: keep the entries before the current one for the long-press Back popover.
+            override fun onHistoryStateChange(session: GeckoSession, historyList: GeckoSession.HistoryDelegate.HistoryList) {
+                val cur = historyList.currentIndex
+                val items = (0 until cur.coerceAtMost(historyList.size)).map { i ->
+                    val h = historyList[i]; HistEntry(h.title.ifBlank { hostOf(h.uri) }, h.uri, i)
+                }
+                main.post { t.backList.clear(); t.backList.addAll(items) }
             }
             // Visited-link colouring (geckoview_example ExampleHistoryDelegate.getVisited), backed by our History list.
             override fun getVisited(session: GeckoSession, urls: Array<out String>): GeckoResult<BooleanArray>? {

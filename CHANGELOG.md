@@ -8,6 +8,9 @@
 
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
+## 0.9 — 2026-12-09
+- Long-press Back: a list of the pages behind you pops up over the bar (page title with its address under it, like on iPhone); tap one to jump straight back to it.
+
 ## 0.8 — 2026-12-09
 - Tapping the address bar: the address pill itself becomes the search field — it widens, rides up with the keyboard, the whole address is selected, Back fades away and ••• turns into the X. No second bar any more.
 - Scrolling a page now shrinks the address pill itself into the small domain pill (Back and ••• fade away) and grows the same pill back, instead of swapping in a separate little pill. Like on iPhone.

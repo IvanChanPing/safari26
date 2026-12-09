@@ -15,6 +15,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -91,6 +93,7 @@ class Ui {
     var customize by mutableStateOf(false)
     var privacy by mutableStateOf(false)               // Privacy Report sheet
     var fullscreen by mutableStateOf(false)            // a page (video) asked for full screen: hide all bars
+    var backHistory by mutableStateOf(false)          // long-press Back: back-history popover over the bar
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
     var switchDir = 0                                 // +1/-1 while a tab-switch swipe is animating the page in
     fun anyOpen() = pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
@@ -232,6 +235,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // 5. overlays
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
         Overlay(tab?.takeIf { ui.pageMenu }) { PageMenu(b, ui, it) }
+        Overlay(tab?.takeIf { ui.backHistory && it.backList.isNotEmpty() }) { BackHistoryPopover(ui, it) }
         Overlay(ui.textPill) { TextSizePill(b, ui) }
         Overlay(ui.moreMenu) { MoreMenu(b, ui, tab, onAllTabs = { ui.moreMenu = false; openOverview() }) }
         Overlay(ui.link) { LinkMenu(b, ui, it) }
@@ -297,7 +301,8 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
                 Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp, CircleShape).clip(CircleShape).background(fill), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).clickable(enabled = tab.canBack && m < 0.5f) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).combinedClickable(enabled = tab.canBack && m < 0.5f,
+                        onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
                     }
                     Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { tab.session?.goForward() }, contentAlignment = Alignment.Center) {
@@ -307,7 +312,8 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             } else {
                 // backCircle — disabled grey chevron on the Start Page / first page
                 CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - side; scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
-                    fill = fill, tint = ink, enabled = tab?.canBack == true && m < 0.5f) { tab?.session?.goBack() }
+                    fill = fill, tint = ink, enabled = tab?.canBack == true && m < 0.5f,
+                    onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
             }
             // addressCapsule
             Box(
@@ -381,6 +387,34 @@ private fun TextSizePill(b: Browser, ui: Ui) {
                 Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor - 0.1f) }, contentAlignment = Alignment.Center) { Text("A", fontSize = 14.sp) }
                 Text("${(b.fontFactor * 100).toInt()}%", style = TextStyle(fontSize = 13.sp, color = Ios.Secondary))
                 Box(Modifier.weight(1f).fillMaxHeight().clickable { b.setTextSize(b.fontFactor + 0.1f) }, contentAlignment = Alignment.Center) { Text("A", fontSize = 21.sp) }
+            }
+        }
+    }
+}
+
+/**
+ * BackHistoryPopover — "long-press Back" list (iOS 26.5 capture 0696 / 0761): one white glass rounded panel that sits
+ * over the bar's left part (covers Back + the address pill; the right-hand ••• stays visible), its bottom edge on the
+ * bar's bottom edge, ~249 pt wide, text inset ~27 pt. Each row: page title (17 sp black, one line, …) over its grey
+ * address (15 sp). Tapping a row jumps there with GeckoSession.gotoHistoryIndex; tapping anywhere else closes it.
+ * Rows: most recent page nearest the bar (bottom) — UNVERIFIED: the captures only ever had one entry.
+ */
+@Composable
+private fun BackHistoryPopover(ui: Ui, tab: Tab) {
+    Scrim(Color.Transparent) { ui.backHistory = false }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 13.dp, bottom = 26.dp), contentAlignment = Alignment.BottomStart) {
+        // backHistoryPanel — white glass rounded rectangle growing out of the Back circle (bottom-left)
+        GlassPanel(Modifier.width(250.dp).heightIn(max = 440.dp).pop(TransformOrigin(0.12f, 1f)), radius = 34.dp) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState(Int.MAX_VALUE))) {
+                for (e in tab.backList) {
+                    // backHistoryRow — title over grey url, full-width tap target
+                    Column(Modifier.fillMaxWidth().clickable { ui.backHistory = false; tab.session?.gotoHistoryIndex(e.index) }
+                        .padding(start = 27.dp, end = 20.dp, top = 17.dp, bottom = 17.dp)) {
+                        Text(e.title, style = TextStyle(fontSize = 17.sp, color = Color.Black), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(e.url.removePrefix("https://").removePrefix("http://").removePrefix("www."), style = TextStyle(fontSize = 15.sp, color = Ios.Secondary),
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
