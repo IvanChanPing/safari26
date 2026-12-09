@@ -173,9 +173,6 @@ fun deAmp(url: String): String? {
 
 const val UBO_ID = "uBlock0@raymondhill.net"
 const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
-/** User Scripts (Settings): Violentmonkey (MIT), "Available on Firefox for Android" on AMO; id read from its manifest 2.50.0. */
-const val VM_ID = "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}"
-const val VM_URL = "https://addons.mozilla.org/firefox/downloads/latest/violentmonkey/latest.xpi"
 
 /** startupNetPrefs — prefs read once at engine start (YAML, so they need an app restart):
  *  - Hide IP Address "Through Tor": SOCKS5 127.0.0.1:9149 = the Tor built into this app (TorProxy.kt) with remote DNS so address
@@ -405,6 +402,8 @@ class Browser(val ctx: Context) {
     var onPermissionAsk: ((PermissionAsk) -> Unit)? = null
     var onAndroidPermissions: ((Array<String>, (Boolean) -> Unit) -> Unit)? = null
     var onToast: ((String) -> Unit)? = null
+    /** A .user.js link was opened: MainActivity shows "Add “name”?" (UserScripts.fetchAndOffer). */
+    var onUserScriptOffer: ((UserScript) -> Unit)? = null
     /** Address-bar long-press > Voice Search: MainActivity starts Android's speech recognizer and loads the result. */
     var onVoiceSearch: (() -> Unit)? = null
     var onCurrentChanged: (() -> Unit)? = null
@@ -426,6 +425,7 @@ class Browser(val ctx: Context) {
         }
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
         FpNoiseExt.install(runtime, fpNoiseMode())            // Safari's Web Audio fingerprinting noise
+        UserScripts.install(runtime, ctx)                     // Settings > User Scripts engine (UserScripts.kt)
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
         runtime.webExtensionController.promptDelegate = object : org.mozilla.geckoview.WebExtensionController.PromptDelegate {
             override fun onInstallPromptRequest(ext: org.mozilla.geckoview.WebExtension, permissions: Array<String>, origins: Array<String>,
@@ -603,6 +603,12 @@ class Browser(val ctx: Context) {
             // De-AMP (Brave "Auto-redirect AMP pages", user 2026-12-09 "all Brave stuff"; on with Prevent Cross-Site Tracking):
             // an AMP cache / Google AMP viewer address is turned into the publisher's own page before anything loads.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
+                // userScriptLink — Greasy Fork "Install" and other .user.js links: offer to add it (UserScripts.kt)
+                val path = runCatching { Uri.parse(request.uri).path ?: "" }.getOrDefault("")
+                if ((request.uri.startsWith("https://") || request.uri.startsWith("http://")) && path.endsWith(".user.js")) {
+                    main.post { UserScripts.fetchAndOffer(request.uri, { s -> onUserScriptOffer?.invoke(s) }, { m -> onToast?.invoke(m) }) }
+                    return GeckoResult.deny()
+                }
                 val real = if (prefs.getBoolean("set:preventTracking", true) && prefs.getBoolean("set:deAmp", true)) deAmp(request.uri) else null
                 if (real == null) return GeckoResult.allow()
                 Diag.log("deAmp ${hostOf(request.uri)} -> ${hostOf(real)}")
@@ -857,8 +863,6 @@ class Browser(val ctx: Context) {
      *  addons.mozilla.org (the usual "Add …?" confirmation appears) or re-enable it; Off: disable it. Safari itself does not
      *  block ads (iOS sim 1355 showed the BBC ad), so this is off by default. */
     fun setBlockAds(on: Boolean) = setAmoAddon(UBO_ID, UBO_URL, on, "blockAds")
-    /** Settings > User Scripts: install (asks once) / enable / disable Violentmonkey; scripts are managed from its page in Extensions. */
-    fun setUserScripts(on: Boolean) = setAmoAddon(VM_ID, VM_URL, on, "userScripts")
     private fun setAmoAddon(id: String, url: String, on: Boolean, tag: String) {
         runtime.webExtensionController.list().accept({ l -> main.post {
             val e = l?.firstOrNull { it.id == id }

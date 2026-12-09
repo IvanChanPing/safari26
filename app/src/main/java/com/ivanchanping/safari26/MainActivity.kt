@@ -69,6 +69,12 @@ class MainActivity : ComponentActivity() {
             prompt.toast = { ui.toast = it }               // website alert/confirm/prompt/<select> glass alert (WebPrompts.kt)
             onExtensionAsk = { name, what, answer -> ui.confirm = ConfirmSpec("Add “$name”?", what, "Add", onNo = { answer(false) }) { answer(true) } }
             onToast = { ui.toast = it }
+            onUserScriptOffer = { s ->
+                ui.confirm = ConfirmSpec("Add “${s.name}”?", (if (s.description.isNotEmpty()) s.description + "\n\n" else "") +
+                    "User scripts can read and change the websites they run on. Only add scripts you trust.", "Add") {
+                    ui.toast = UserScripts.add(s)
+                }
+            }
             onVoiceSearch = {
                 runCatching { voiceLauncher.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)) }

@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Search
@@ -96,7 +98,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     var page by remember { mutableStateOf("main") }
     var editing by remember(page) { mutableStateOf(false) }   // Settings for Websites "Edit" (per-site list delete mode)
     // subPageParent — AutoFill / Downloads have their own sub-pages; Back goes up one level (iOS navigation stack)
-    fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "fp", "webdata" -> "advanced"; "userscripts" -> "main"; "main" -> null; else -> "main" }
+    fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "fp", "webdata" -> "advanced"; "userscripts" -> "main"; "usadd" -> "userscripts"; "main" -> null; else -> "main" }
     val back: () -> Unit = { if (page != "main") { page = parentOf(page) ?: "main" } else { ui.settings = false } }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
@@ -109,7 +111,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
                 "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "favfolder" -> "Start Page Favorites"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
                 "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
-                "dlexpire" -> "Remove Download List Items"; "userscripts" -> "User Scripts"
+                "dlexpire" -> "Remove Download List Items"; "userscripts" -> "User Scripts"; "usadd" -> "Add userscript"
                 else -> if (page == "newprofile") "New Profile" else if (page.startsWith("profile:")) (b.profiles.firstOrNull { "profile:${it.id}" == page }?.name ?: "Profile")
                     else WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
                 Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -128,7 +130,8 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "privengine" -> EnginePage(prefs, "privateSearchEngine", "DuckDuckGo")
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
-                    "userscripts" -> UserScriptsPage(b, ui, prefs)
+                    "userscripts" -> UserScriptsPage(ui) { page = it }
+                    "usadd" -> UserScriptAddPage(ui) { page = "userscripts" }
                     "webdata" -> WebsiteDataPage(b, ui, editing)
                     "siri" -> SiriPage(b, prefs)
                     "spotlight" -> SpotlightPage(prefs)
@@ -247,7 +250,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         // blockAdsRow — Android/Brave-only (user 2026-12-09): uBlock Origin on/off (Browser.setBlockAds)
         Flag(prefs, "Block Ads", "blockAds", false) { b.setBlockAds(it) }
         // userScriptsRow — Android-only (user 2026-12-09): opens the User Scripts page (UserScriptsPage)
-        SRow("User Scripts", value = if (prefs.getBoolean("set:userScripts", false)) "On" else "Off") { open("userscripts") }
+        SRow("User Scripts", value = if (UserScripts.master.value) "On" else "Off") { open("userscripts") }
         // libreWolfRow — Android-only, off by default (user 2026-12-09 "LibreWolf is a little too aggressive"): no link
         // prefetching + other sites only get the site name of the page you came from; read at engine start
         Flag(prefs, "Extra Hardening (LibreWolf)", "libreWolf", false) { ui.toast = "Reopen Safari26 to apply" }
@@ -628,28 +631,87 @@ private fun DownloadsPage(b: Browser, prefs: SharedPreferences, open: (String) -
     }
 }
 
-/** userScriptsPage — Settings > User Scripts (Android-only, user 2026-12-09 "there will need to be a user script settings
- *  page"). Scripts run in Violentmonkey (MIT, from addons.mozilla.org, Browser.setUserScripts):
- *  - "User Scripts" switch: installs (asks once) / enables / disables Violentmonkey.
- *  - "Manage Scripts" (blue row): opens Violentmonkey's own dashboard (its manifest options page, WebExtension.MetaData
- *    .optionsPageUrl) in a new tab: list, turn on/off, edit, delete, update, write a new script.
- *  - "Find Scripts": opens greasyfork.org in a new tab; tapping a script's Install there hands it to Violentmonkey.
- *  Status: compile-checked; phone UNVERIFIED. */
+/** userScriptsPage — Settings > User Scripts, laid out like AdGuard's "Userscripts" screen (user screenshots 2026-12-09):
+ *  big blue puzzle-piece icon, title and one-line explanation centred at the top; a card with the master "User Scripts"
+ *  switch; a card with the blue "+ Add userscript" row (opens UserScriptAddPage) and one row per installed script (name,
+ *  grey description up to 3 lines, thin vertical divider, its own switch; tap the text to delete it). Engine: UserScripts.kt. */
 @Composable
-private fun UserScriptsPage(b: Browser, ui: Ui, prefs: SharedPreferences) {
-    val vm = b.extensions.firstOrNull { it.id == VM_ID }
-    val openTab: (String) -> Unit = { url -> ui.settings = false; b.newTab(b.space, url) }
-    Group(footer = "User scripts are small programs that change how websites look or work. They run in Violentmonkey, which is installed from addons.mozilla.org the first time you turn this on.") {
-        Flag(prefs, "User Scripts", "userScripts", false, divider = false) { b.setUserScripts(it) }
+private fun UserScriptsPage(ui: Ui, open: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Outlined.Extension, null, Modifier.size(64.dp), tint = Ios.Blue)
+        Text("User Scripts", style = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(top = 12.dp))
+        Text("Add user scripts to change how websites look and work. They run on the websites each script names.",
+            style = TextStyle(fontSize = 17.sp, color = Ios.Secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            modifier = Modifier.padding(top = 8.dp))
     }
-    Group(footer = if (vm == null) "Turn on User Scripts to manage your scripts." else "Only install scripts you trust: a script can read and change everything on the websites it runs on.") {
-        SRow("Manage Scripts", chevron = false, color = if (vm?.metaData?.optionsPageUrl != null) Ios.Blue else Ios.Secondary) {
-            val u = vm?.metaData?.optionsPageUrl
-            if (u == null) ui.toast = "Turn on User Scripts first" else openTab(u)
-            Diag.log("userscripts manage vm=${vm != null} options=$u")
+    Group {
+        SRow("User Scripts", chevron = false, divider = false,
+            icon = { Icon(Icons.Outlined.Extension, null, Modifier.size(26.dp), tint = Ios.Blue) },
+            trailing = { IosToggle(UserScripts.master.value) { UserScripts.setMaster(it) } })
+    }
+    Group(footer = "Only add scripts from developers you trust. A script can read and change everything on the websites it runs on.") {
+        SRow("Add userscript", chevron = false, color = Ios.Blue, divider = UserScripts.list.isNotEmpty(),
+            icon = { Icon(Icons.Filled.Add, null, Modifier.size(26.dp), tint = Ios.Blue) }) { open("usadd") }
+        UserScripts.list.forEachIndexed { i, s ->
+            // userScriptRow — name, grey description, thin vertical divider, switch (AdGuard layout)
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable {
+                    ui.confirm = ConfirmSpec("Delete “${s.name}”?", "The script is removed from Safari26.", "Delete", destructive = true) { UserScripts.remove(s.id) }
+                }) {
+                    Text(s.name, fontSize = 17.sp)
+                    if (s.description.isNotEmpty()) Text(s.description, style = TextStyle(fontSize = 15.sp, color = Ios.Secondary), maxLines = 3,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                Box(Modifier.padding(horizontal = 12.dp).width(0.5.dp).height(44.dp).background(Ios.Separator))
+                IosToggle(s.enabled) { UserScripts.setEnabled(s.id, it) }
+            }
+            if (i < UserScripts.list.lastIndex) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 20.dp), thickness = 0.5.dp, color = Ios.Separator)
         }
-        SRow("Find Scripts (Greasy Fork)", chevron = false, color = Ios.Blue, divider = false) { openTab("https://greasyfork.org/") }
     }
+}
+
+/** userScriptAddPage — "Add userscript" (AdGuard's add sheet as a Settings page): warning lines (black, then orange),
+ *  "Userscript address" field (web address or local file path), blue Add pill, outlined Browse button (system file
+ *  picker). Loads + parses the script (UserScripts.load / parse) and goes back to the list on success. */
+@Composable
+private fun UserScriptAddPage(ui: Ui, done: () -> Unit) {
+    var address by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val finish: (String?, String?, String) -> Unit = { code, err, src ->
+        busy = false
+        val s = code?.let { UserScripts.parse(it, src) }
+        when {
+            s != null -> { ui.toast = UserScripts.add(s); done() }
+            err != null -> ui.toast = "Could not load: $err"
+            else -> ui.toast = "That file is not a user script"
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { busy = true; UserScripts.load(uri.toString()) { c, e -> finish(c, e, uri.toString()) } }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("User scripts can access your data on the websites they run on", style = TextStyle(fontSize = 17.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+        Text("Use only user scripts from trusted developers", style = TextStyle(fontSize = 17.sp, color = Color(0xFFFF9500),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center), modifier = Modifier.padding(top = 16.dp))
+    }
+    Text("Userscript address", style = TextStyle(fontSize = 15.sp, color = Ios.Secondary), modifier = Modifier.padding(start = 36.dp, top = 16.dp, bottom = 8.dp))
+    androidx.compose.foundation.text.BasicTextField(address, { address = it }, singleLine = true,
+        textStyle = TextStyle(fontSize = 17.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
+        decorationBox = { inner -> Box { if (address.isEmpty()) Text("Enter URL or a local file path", fontSize = 17.sp, color = Color(0xFFC4C4C6)); inner() } },
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ios.Card).padding(horizontal = 20.dp, vertical = 16.dp))
+    Spacer(Modifier.height(24.dp))
+    BluePill(if (busy) "Adding…" else "Add", Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        val a = address.trim()
+        if (a.isEmpty()) { ui.toast = "Enter an address"; return@BluePill }
+        if (!busy) { busy = true; UserScripts.load(a) { c, e -> finish(c, e, a) } }
+    }
+    Spacer(Modifier.height(12.dp))
+    // browseButton — white pill with a thin dark outline (AdGuard "Browse")
+    Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
+        .border(1.dp, Color(0xFF1C1C1E), RoundedCornerShape(26.dp)).clickable { picker.launch(arrayOf("*/*")) },
+        contentAlignment = Alignment.Center) { Text("Browse", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 /** fingerprintPage — Off / Private Browsing / All Browsing, check mark on the chosen one (same look as EnginePage). */

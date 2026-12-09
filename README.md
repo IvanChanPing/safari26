@@ -52,6 +52,7 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Website Data (Settings > Advanced): remove one site's data, or all of it.
 - Block All Cookies, JavaScript on/off, and per-site Camera, Microphone and Location permissions (Ask / Deny / Allow).
 - Search Engine Suggestions can be turned off, so nothing you type is sent to the suggestion service.
+- User Scripts (Settings): add Greasemonkey style scripts from a web address or a file, or tap a .user.js link. Each script has its own switch. Scripts run only on the sites they name.
 - Profiles keep cookies, website data, tabs and history separate for each profile (for example Work and Personal).
 - Settings > AutoFill can turn off the phone's AutoFill service for websites.
 - The app opts out of Android cloud backup, so your browsing data isn't copied off the phone.
