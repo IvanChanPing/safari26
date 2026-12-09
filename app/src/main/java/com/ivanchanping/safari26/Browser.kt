@@ -70,7 +70,14 @@ object Gecko {
                 .queryParameterStrippingEnabled(true)
                 .queryParameterStrippingPrivateBrowsingEnabled(true)
                 .build()
+            // iOS selection highlight: Gecko reads system-colour overrides from "ui.<color>" prefs first
+            // (nsXPLookAndFeel::GetColorFromPref, parsed as CSS). iOS = systemBlue at 20% (#CCE4FC on white, sim shot 0219);
+            // Android Gecko default = accent at alpha 78. Prefs reach Gecko via the runtime config YAML (GeckoRuntime reads an
+            // explicit configFilePath on every build type; DebugConfig "prefs" map is merged into the runtime prefs).
+            val cfg = java.io.File(ctx.filesDir, "geckoview-config.yaml")
+            runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n") }
             val settings = GeckoRuntimeSettings.Builder()
+                .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)
                 .globalPrivacyControlEnabled(true)
                 .automaticFontSizeAdjustment(false)
