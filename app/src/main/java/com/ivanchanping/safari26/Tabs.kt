@@ -83,6 +83,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Long>() }
     var liftedId by remember { mutableStateOf<Long?>(null) }   // card whose long-press menu is open (others dim)
+    var closeAllConfirm by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = b.tabsIn(b.space).filter { query.isBlank() || it.title.contains(query, true) || (it.url ?: "").contains(query, true) }
@@ -198,7 +199,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             // doneCheck — blue round ✓. Long-press (iOS capture 0452-0460): one-row glass menu with red ✕ "Close All N Tabs",
             // then a confirm "Are you sure you want to close all open tabs?" -> all tabs in this group closed, fresh Start Page.
-            // iOS shows the confirm as a popover with only the red button (tap outside = cancel); ours uses the Cancel|action alert.
+            // The confirm is a glass popover over the ✓ with only the red button; tapping outside cancels (capture 0455-0457).
             var closeAllMenu by remember { mutableStateOf(false) }
             val count = b.tabsIn(b.space).size
             Box {
@@ -210,11 +211,22 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 DropdownMenu(closeAllMenu, { closeAllMenu = false }) {
                     val label = "Close All $count Tab${if (count == 1) "" else "s"}"
                     DropdownMenuItem(text = { Text(label, color = Ios.Red) }, leadingIcon = { Icon(Icons.Filled.Close, null, tint = Ios.Red) }, onClick = {
-                        closeAllMenu = false
-                        ui.confirm = ConfirmSpec("Are you sure you want to close all open tabs?", "", label, destructive = true) {
-                            b.tabsIn(b.space).toList().forEach { b.closeTab(it) }
-                        }
+                        closeAllMenu = false; closeAllConfirm = true
                     })
+                }
+            }
+        }
+        // closeAllPopover — "Are you sure you want to close all open tabs?" + red "Close All N Tabs", anchored bottom-right
+        if (closeAllConfirm) {
+            val n = b.tabsIn(b.space).size
+            Scrim(Color.Transparent) { closeAllConfirm = false }
+            GlassPanel(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 84.dp).width(270.dp).alertPop(), radius = 26.dp) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Are you sure you want to close all open tabs?", style = TextStyle(fontSize = 15.sp, textAlign = TextAlign.Center, color = Ios.Secondary))
+                    Spacer(Modifier.height(12.dp))
+                    BluePill("Close All $n Tab${if (n == 1) "" else "s"}", Modifier.fillMaxWidth(), color = Ios.Red) {
+                        closeAllConfirm = false; b.tabsIn(b.space).toList().forEach { b.closeTab(it) }
+                    }
                 }
             }
         }
