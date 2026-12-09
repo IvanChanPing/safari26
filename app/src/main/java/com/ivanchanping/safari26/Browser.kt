@@ -819,11 +819,36 @@ class Browser(val ctx: Context) {
         val i = bookmarks.indexOfFirst { it.id == old.id }
         if (i >= 0) bookmarks[i] = old.copy(title = title, url = url, folder = folder); save()
     }
-    fun deleteBookmark(b: Bookmark) { bookmarks.removeAll { it.id == b.id }; readingList.removeAll { it.id == b.id }; save() }
+    fun deleteBookmark(b: Bookmark) { bookmarks.removeAll { it.id == b.id }; readingList.removeAll { it.id == b.id }; offlineFile(b.id).delete(); save() }
     fun addToReadingList(title: String, url: String) {
+        readingList.filter { it.url == url }.forEach { offlineFile(it.id).delete() }
         readingList.removeAll { it.url == url }
-        readingList.add(0, Bookmark(System.nanoTime(), title.ifBlank { hostOf(url) }, url, "")); save()
+        val bm = Bookmark(System.nanoTime(), title.ifBlank { hostOf(url) }, url, "")
+        readingList.add(0, bm); save()
+        // Settings > Reading List > Automatically Save Offline: keep a PDF copy of the page being added (the current tab)
+        val t = currentTab
+        if (prefs.getBoolean("set:saveOffline", false) && t != null && !t.private && t.url == url) t.session?.let { saveOffline(bm, it) }
         onToast?.invoke("Added to Reading List")
+    }
+
+    /** Reading List offline copies: filesDir/offline/<bookmark id>.pdf, made with GeckoSession.saveAsPdf (GeckoView's
+     *  Save to PDF), shared to a PDF viewer through the FileProvider "offline" path when there is no connection. */
+    private val offlineDir by lazy { File(ctx.filesDir, "offline").apply { mkdirs() } }
+    fun offlineFile(id: Long) = File(offlineDir, "$id.pdf")
+    private fun saveOffline(bm: Bookmark, s: GeckoSession) {
+        s.saveAsPdf().accept({ input ->
+            if (input == null) { Diag.log("offline ${bm.id}: no pdf"); return@accept }
+            io.execute {
+                runCatching { input.use { i -> offlineFile(bm.id).outputStream().use { i.copyTo(it) } } }
+                    .onSuccess { Diag.log("offline saved ${bm.id} ${offlineFile(bm.id).length()} bytes") }
+                    .onFailure { offlineFile(bm.id).delete(); Diag.log("offline save failed ${bm.id}: $it") }
+            }
+        }, { e -> Diag.log("offline saveAsPdf failed ${bm.id}: $e") })
+    }
+    /** True when Android reports a validated internet connection. */
+    fun isOnline(): Boolean {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }
     fun addFolder(name: String) { if (name.isNotBlank() && name !in folders && name != FOLDER_FAVORITES) { folders.add(name); save() } }
 

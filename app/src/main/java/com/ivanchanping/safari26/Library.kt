@@ -174,6 +174,16 @@ fun LibrarySheet(b: Browser, ui: Ui) {
     }
 }
 
+/** openOffline — no connection and an offline copy exists: show the saved PDF in the phone's PDF viewer. */
+private fun openOffline(b: Browser, bm: Bookmark) {
+    runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(b.ctx, b.ctx.packageName + ".fileprovider", b.offlineFile(bm.id))
+        b.ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf")
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        Diag.log("offline open ${bm.id}")
+    }.onFailure { Diag.log("offline open failed ${bm.id}: $it"); b.onToast?.invoke("No app can open the saved copy") }
+}
+
 private fun open(b: Browser, ui: Ui, url: String) {
     val t = b.currentTab
     if (t != null && t.url == null) b.load(t, url) else b.newTab(if (b.space == SPACE_PRIVATE) SPACE_PRIVATE else b.space, url)
@@ -188,7 +198,7 @@ private fun BookmarkRow(b: Browser, ui: Ui, bm: Bookmark, reading: Boolean = fal
     Box {
         Row(Modifier.fillMaxWidth().heightIn(min = if (b.compactRows) 50.dp else 64.dp)
             .background(if (sel == true) Color(0x1F000000) else Color.Transparent)
-            .combinedClickable(onClick = { if (sel != null) onToggle() else open(b, ui, bm.url) }, onLongClick = if (sel != null) null else ({
+            .combinedClickable(onClick = { if (sel != null) onToggle() else if (reading && !b.isOnline() && b.offlineFile(bm.id).exists()) openOffline(b, bm) else open(b, ui, bm.url) }, onLongClick = if (sel != null) null else ({
                 // bookmark rows: the same live-preview + glass menu as iOS (clip 4107: Copy | Open in New Tab, Open in Tab Group |
                 // Edit, Delete — no Share); Reading List rows keep their own small menu
                 val t = b.currentTab

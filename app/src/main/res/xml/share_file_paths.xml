@@ -2,4 +2,6 @@
 <!-- From Firefox android-components feature_downloads_file_paths.xml (MPL 2.0): only the share cache is offered. -->
 <paths>
     <cache-path name="mediaShareCache" path="mozac_share_cache"/>
+    <!-- Safari26: Reading List offline copies (Browser.saveOffline, Settings > Automatically Save Offline) -->
+    <files-path name="offline" path="offline"/>
 </paths>

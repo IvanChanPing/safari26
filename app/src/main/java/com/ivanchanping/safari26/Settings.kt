@@ -262,7 +262,8 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
     Group("Settings for Websites") {
         WEB_SETTINGS.forEachIndexed { i, (title, key) -> SRow(title, divider = i < WEB_SETTINGS.lastIndex) { open("web:$key") } }
     }
-    Group("Reading List", footer = "Automatically save all Reading List items from iCloud for offline reading.") {
+    // saveOffline — iOS text names iCloud; here pages you add are kept on the phone as PDF (Browser.saveOffline)
+    Group("Reading List", footer = "Automatically save Reading List pages on this phone for offline reading. With no connection, a saved page opens from the phone.") {
         Flag(prefs, "Automatically Save Offline", "saveOffline", false, divider = false)
     }
     Group {
