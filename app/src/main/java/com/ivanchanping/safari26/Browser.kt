@@ -215,6 +215,13 @@ class Browser(val ctx: Context) {
         //    Apple's list (QUERY_PARAM.wplist, 25 names) came from PrivacyTests.org; TRACKING_PARAMS = that site's list.
         //  - Prevent Cross-Site Tracking (ITP): bounce-tracking protection, purge tracker cookies, strict social
         //    tracker blocking, email-tracker blocking in Private Browsing.
+        // Safari 26 (WebKit "Features in Safari 26.0"): known fingerprinting scripts are kept from screen size, CPU count,
+        // voices, audio/canvas readback, storage, query params and referrer in ALL browsing; the ATFP setting (above) adds the
+        // full noise on top. Gecko: ETP strict already blocks the fingerprinting-script list; baseline fingerprinting
+        // protection = Gecko's always-on minimal randomisation. Global Privacy Control (Brave sends it by default) rides on
+        // Prevent Cross-Site Tracking.
+        s.setBaselineFingerprintingProtection(true)
+        s.setGlobalPrivacyControl(track)
         cb.setQueryParameterStrippingEnabled(fp == "All Browsing")
         cb.setQueryParameterStrippingPrivateBrowsingEnabled(fp != "Off")
         cb.setQueryParameterStrippingStripList(*TRACKING_PARAMS)

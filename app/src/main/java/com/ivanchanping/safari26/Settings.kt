@@ -86,18 +86,18 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     var page by remember { mutableStateOf("main") }
     var editing by remember(page) { mutableStateOf(false) }   // Settings for Websites "Edit" (per-site list delete mode)
     // subPageParent — AutoFill / Downloads have their own sub-pages; Back goes up one level (iOS navigation stack)
-    fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "main" -> null; else -> "main" }
+    fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "fp", "webdata" -> "advanced"; "main" -> null; else -> "main" }
     val back: () -> Unit = { if (page != "main") { page = parentOf(page) ?: "main" } else { ui.settings = false } }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
             // editButton — top right on Settings for Websites pages (iOS dumps: "Edit" button at x328 y66)
-            if (page.startsWith("web:") && page != "web:zoom") Text(if (editing) "Done" else "Edit",
+            if ((page.startsWith("web:") && page != "web:zoom") || page == "webdata") Text(if (editing) "Done" else "Edit",
                 Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).clickable { editing = !editing },
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
-                "hideip" -> "Hide IP Address"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
+                "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
                 "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
                 "dlexpire" -> "Remove Download List Items"
                 else -> WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
@@ -117,6 +117,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "privengine" -> EnginePage(prefs, "privateSearchEngine", "DuckDuckGo")
                     "advanced" -> AdvancedPage(b, ui, prefs) { page = it }
                     "fp" -> FingerprintPage(b, prefs)
+                    "webdata" -> WebsiteDataPage(b, ui, editing)
                     "extensions" -> ExtensionsPage(b, ui)
                     "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", "Off"), "Off") { b.applyEngineSettings() }
                     // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
@@ -249,14 +250,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
 @Composable
 private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String) -> Unit) {
     Group {
-        SRow("Website Data", divider = false) {
-            ui.confirm = ConfirmSpec("Remove All Website Data?", "This will remove cookies and other website data.",
-                "Remove Now", destructive = true) {
-                b.runtime.storageController.clearData(StorageController.ClearFlags.ALL_CACHES or StorageController.ClearFlags.COOKIES or
-                    StorageController.ClearFlags.DOM_STORAGES or StorageController.ClearFlags.SITE_DATA)
-                ui.toast = "Website data removed"
-            }
-        }
+        SRow("Website Data", divider = false) { open("webdata") }
     }
     Group("Privacy") {
         val fp = prefs.getString("set:fpProtect", "Private Browsing") ?: "Private Browsing"
@@ -276,6 +270,50 @@ private fun AdvancedPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (St
     }
     Group { Flag(prefs, "JavaScript", "javascript", true, divider = false) { b.applyEngineSettings() } }
     Group { SRow("Feature Flags", divider = false) { b.newTab(b.space, "about:config"); ui.settings = false } }
+}
+
+/**
+ * websiteDataPage — Settings > Advanced > Website Data (iOS 26 sim 1338 / 1344, coord/safari-sim-20261207/NOTES.md):
+ * grey caption row "Website Data"; a white group with one row per site (domain left); a separate white row "Remove All
+ * Website Data" in red, centred. Top-right Edit -> Done (same Edit machinery as Settings for Websites): each row gets the
+ * red minus circle and removes that site's cookies / storage / cache (StorageController.clearDataFromHost).
+ * Differences from iOS, on purpose: GeckoView cannot list which sites hold data or how big it is (no such API in GV 162,
+ * checked with javap 2026-12-09), so the list is the sites in History (www. dropped, newest first) and there is no size
+ * column (iOS shows e.g. "0 bytes"); iOS also lists third-party domains (piano.io) we cannot know about.
+ * iOS: Edit is a glass pill / Done a blue pill (1344); ours is the existing blue text button. Status: compile-checked only.
+ */
+@Composable
+private fun WebsiteDataPage(b: Browser, ui: Ui, editing: Boolean) {
+    val removed = remember { mutableStateListOf<String>() }
+    val sites = b.history.mapNotNull { runCatching { android.net.Uri.parse(it.url).host }.getOrNull()?.removePrefix("www.") }
+        .filter { it.isNotBlank() }.distinct().filter { it !in removed }
+    Text("Website Data", style = TextStyle(fontSize = 15.sp, color = Ios.Secondary), modifier = Modifier.padding(start = 36.dp, top = 18.dp, bottom = 8.dp))
+    if (sites.isNotEmpty()) Group {
+        sites.forEachIndexed { i, host ->
+            SRow(host, chevron = false, divider = i < sites.lastIndex, icon = if (editing) ({
+                Box(Modifier.padding(end = 4.dp).size(22.dp).clip(CircleShape).background(Ios.Red).clickable {
+                    b.runtime.storageController.clearDataFromHost(host, StorageController.ClearFlags.ALL)
+                    b.runtime.storageController.clearDataFromHost("www.$host", StorageController.ClearFlags.ALL)
+                    removed += host
+                    Diag.log("websiteData remove $host")
+                }, contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp, 2.dp).background(Color.White)) }
+            }) else null)
+        }
+    }
+    Spacer(Modifier.height(24.dp))
+    // removeAllRow — white rounded row, red centred "Remove All Website Data" (faded while editing, iOS 1344)
+    Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(Ios.Card)
+        .clickable(enabled = !editing) {
+            ui.confirm = ConfirmSpec("Remove All Website Data?", "This will remove cookies and other website data.", "Remove Now", destructive = true) {
+                b.runtime.storageController.clearData(StorageController.ClearFlags.ALL_CACHES or StorageController.ClearFlags.COOKIES or
+                    StorageController.ClearFlags.DOM_STORAGES or StorageController.ClearFlags.SITE_DATA)
+                removed += sites
+                Diag.log("websiteData removeAll ${sites.size}")
+                ui.toast = "Website data removed"
+            }
+        }, contentAlignment = Alignment.Center) {
+        Text("Remove All Website Data", style = TextStyle(fontSize = 17.sp, color = if (editing) Ios.Red.copy(alpha = 0.45f) else Ios.Red))
+    }
 }
 
 /** Settings for Websites rows: title -> key used by Browser.site() ("zoom" is the global text/page zoom instead). */

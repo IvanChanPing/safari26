@@ -264,7 +264,10 @@ fun PrivacySheet(b: Browser, tab: Tab, onClose: () -> Unit) {
                 CircleButton(Icons.Filled.Close, "Close", size = 44.dp, onClick = onClose)
                 Text("Privacy Report", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.align(Alignment.Center))
             }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 30.dp)) {
+            // notEnoughDataRow — iOS 1359: with nothing blocked yet the report is one white full-width row of plain text
+            if (b.trackersWeek == 0 && tab.blockedHosts.isEmpty()) Text("Not enough data to generate a report", fontSize = 17.sp,
+                modifier = Modifier.padding(top = 30.dp).fillMaxWidth().background(Color.White).padding(horizontal = 20.dp, vertical = 14.dp))
+            else Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 30.dp)) {
                 WhiteGroup {
                     MenuRow("Trackers prevented in the last 7 days", Icons.Outlined.Shield, trailing = { Text("${b.trackersWeek}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }) {}
                 }

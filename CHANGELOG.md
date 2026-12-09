@@ -9,6 +9,9 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Anti-fingerprinting: Safari 26-style protection is now always on (sites see less about your device), with the full noise in Private Browsing or everywhere via Advanced Tracking and Fingerprinting Protection; sites are also told not to sell or share your data (Global Privacy Control).
+- New Website Data page (Settings > Advanced > Website Data) like Safari: your sites listed, Edit to remove one site's data, red Remove All Website Data.
+- Privacy Report shows "Not enough data to generate a report" until something has been blocked, as Safari does.
 - Safari anti-tracking: tracking codes (fbclid, gclid, msclkid and others) are now removed from links in Private Browsing, or everywhere with Advanced Tracking and Fingerprinting Protection set to All Browsing; Prevent Cross-Site Tracking now also stops bounce trackers, clears tracker cookies and blocks social and email trackers.
 - Settings that now work: Block Pop-ups, Search Engine Suggestions, Safari Suggestions (bookmark, history and on-page matches while typing), Show Recent Searches, and Also Use in Private Browsing (turn it off to pick a separate Private Search Engine).
 - Website pop-ups (alerts, confirmations, text boxes, site logins, drop-down lists, saved password/card/address choices, "leave page?") now appear as Safari-style glass alerts instead of Android dialogs.
