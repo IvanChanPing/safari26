@@ -326,8 +326,16 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             val x = mix(pr.left - rr.left, cr.left - rr.left); val y = mix(pr.top - rr.top, cr.top - rr.top)
             val w = mix(pr.width, cr.width); val h = mix(pr.height, cr.height)
             val dens = LocalDensity.current
+            // flyCorner — iOS gives the page the SCREEN's corner radius while it travels (NOTES 5055 f31-32), so the corners
+            // go from the phone's real display radius (RoundedCorner, API 31+; 0 if the screen is square) down to the card's 22dp.
+            val view = androidx.compose.ui.platform.LocalView.current
+            val screenR = remember(view) {
+                if (android.os.Build.VERSION.SDK_INT >= 31) (view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0)
+                    .let { with(dens) { it.toDp().value } } else 0f
+            }
+            val corner = screenR + (22f - screenR) * f.coerceIn(0f, 1f)
             Image(flyThumb, null, Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
-                .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).clip(RoundedCornerShape((22f * f.coerceIn(0f, 1f)).dp)),
+                .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).clip(RoundedCornerShape(corner.dp)),
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
     }
