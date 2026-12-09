@@ -229,6 +229,7 @@ class Browser(val ctx: Context) {
      *  GeckoView's own BasicGeckoViewPrompt from Mozilla's example app (MPL 2.0). */
     val prompt = BasicGeckoViewPrompt(ctx as Activity)
     private val activity = ctx as Activity
+    var firstComposites = 0                             // DBG/black: GeckoSession FIRST_PAINT count (reported on DBG/jank lines)
     var onScroll: ((Tab, Int) -> Unit)? = null           // page scroll Y -> bottom bar minimizes (iOS 26)
     var searchIntroSeen by mutableStateOf(prefs.getBoolean("searchIntroSeen", false))
     init {
@@ -415,7 +416,8 @@ class Browser(val ctx: Context) {
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) { saveDownload(response) }
             override fun onCloseRequest(session: GeckoSession) { closeTab(t) }
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { onFullScreen?.invoke(t, fullScreen) }
-            override fun onFirstComposite(session: GeckoSession) { Diag.log("DBG/black firstComposite ${t.host} cur=${t === currentTab}") }
+            // DBG/black: counted, not logged per call — phone log 17:01Z showed 30-60 calls/s while painting (flooded Diag)
+            override fun onFirstComposite(session: GeckoSession) { firstComposites++ }
             override fun onPaintStatusReset(session: GeckoSession) { Diag.log("DBG/black paintReset ${t.host} cur=${t === currentTab}") }
             override fun onCrash(session: GeckoSession) { recover(t, "crash") }
             override fun onKill(session: GeckoSession) { recover(t, "kill") }

@@ -162,7 +162,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // DBG/jank — scrolling-jank probe (user 2026-12-09 "Scrolin jank"): counts late UI frames while the page scrolls and
     // auto-uploads one line per scroll burst via Diag, so the cause is measured, not guessed. Remove once fixed.
     val hostView = androidx.compose.ui.platform.LocalView.current
-    val jank = remember { JankProbe({ hostView.display?.refreshRate ?: 60f }) { "layout=${b.tabLayout} gap=$topGapPx barsMin=${ui.barsMin}" } }
+    val jank = remember { JankProbe({ hostView.display?.refreshRate ?: 60f }) { "layout=${b.tabLayout} gap=$topGapPx barsMin=${ui.barsMin} firstComposites=${b.firstComposites}" } }
     DisposableEffect(b) {
         var lastY = 0
         b.onScroll = { t, y ->
