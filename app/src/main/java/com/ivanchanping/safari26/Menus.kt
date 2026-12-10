@@ -36,7 +36,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
@@ -346,11 +348,11 @@ private fun MoreMenuGap(h: androidx.compose.ui.unit.Dp) {
 
 /** linkMenu — long-press on a link: live preview card (domain + "Hide preview") above a glass action menu. */
 @Composable
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     val ctx = LocalContext.current
     var showPreview by remember { mutableStateOf(!spec.isImage) }
     var groupsOpen by remember { mutableStateOf(false) }
-    var menuH by remember { mutableIntStateOf(0) }   // closed link-menu height in px (linkMenuHeightHold)
     val previewSession = remember {
         GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(spec.tab.private).build()).also { s ->
             // DBG/preview — user screenshot 2026-12-10 7:44: the preview card stayed blank white (hollandholsteinshow.nl).
@@ -390,11 +392,15 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             Spacer(Modifier.height(12.dp))
         }
         // 250 pt wide like iOS (sim dump 1602: every link-menu row x16, w250, 42 pt; "Download Linked File" wraps, 62 pt)
-        // linkMenuHeightHold — the menu keeps its closed height while Open in Tab Group is open, so the preview card above
-        // keeps its size (iOS, user screenshots 2026-12-10: preview and menu stay put, the group list opens over the rows).
-        // Phone log 00:21Z: the preview grew 756 -> 1056 px when the list opened and the user saw it blank.
-        Box(Modifier.heightIn(min = with(androidx.compose.ui.platform.LocalDensity.current) { menuH.toDp() })) {
-        GlassPanel(Modifier.width(250.dp).onSizeChanged { if (!groupsOpen) menuH = it.height }.pop(TransformOrigin(0.2f, 0f)), radius = 26.dp) {
+        // linkGroupsSubmenu — Open in Tab Group opens the SAME stacked submenu as the tab page's Move Tab (Anim.kt SubMenu /
+        // SubMenuRow / menuDim): the row grows into the header of a second glass panel, every other row stays and greys
+        // behind it, so the menu and the preview card never change size. User 2026-12-10 "Sub menu like the one in the tab
+        // page"; iOS screenshot the same day: preview and menu stay put, the list opens over the rows.
+        val groupsDim = menuDim(groupsOpen)
+        var groupsRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }   // tapped row y + height
+        // the submenu panel is 8 dp wider each side, so the stack starts 8 dp left of the menu's x16 (same as the tab menu)
+        androidx.compose.animation.SharedTransitionLayout(Modifier.offset(x = (-8).dp)) { Box {
+        GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(TransformOrigin(0.2f, 0f)), radius = 26.dp, contentAlpha = { groupsDim }) {
             if (spec.isImage) {
                 MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
                 MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
@@ -409,46 +415,55 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                 return@GlassPanel
             }
             // favoriteMenu — long-press a Start Page Favorites tile (iOS capture 0700-0703): Copy | Open in New Tab,
-            // Open in Tab Group > | Edit, Share, red Delete. Same preview card + group list as a link.
+            // Open in Tab Group > | Edit, Share, red Delete. Same preview card + group submenu as a link.
             val fav = spec.bookmark
-            if (fav != null && !groupsOpen) MenuRow("Copy", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
-            if (fav != null && !groupsOpen) MenuDivider()
+            if (fav != null) MenuRow("Copy", Icons.Outlined.ContentCopy, enabled = !groupsOpen) { b.copy(spec.url); done() }
+            if (fav != null) MenuDivider()
             if (fav == null) MenuRow("Open", Icons.Outlined.Explore, enabled = !groupsOpen) { b.load(spec.tab, spec.url); done() }
             // Settings > Open Links: "In Background" adds the tab without switching to it
             MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url, select = !b.openLinksInBackground); ui.library = false; done() }
-            MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {
-                Icon(if (groupsOpen) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
-            }) { groupsOpen = !groupsOpen; Diag.log("linkMenu openInTabGroup expanded=$groupsOpen url=${hostOf(spec.url)}") }
-            if (groupsOpen) {
-                // Open in Tab Group expands inline: New Tab Group / every space
-                MenuRow("New Tab Group", Icons.Outlined.AddBox) {
-                    Diag.log("linkMenu newTabGroup url=${hostOf(spec.url)}")
-                    done()
-                    ui.alert = AlertSpec("Open in New Tab Group", "This will open “${hostOf(spec.url)}” in a new Tab Group.") { name ->
-                        b.newTab(b.createGroup(name).id, spec.url)
-                    }
+            Box(Modifier.onGloballyPositioned { c -> groupsRow = androidx.compose.ui.geometry.Offset(c.positionInParent().y, c.size.height.toFloat()) }) {
+                SubMenuRow(groupsOpen, "linkGroups", 26.dp) {
+                    MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ios.Secondary)
+                    }) { groupsOpen = true; Diag.log("linkMenu openInTabGroup expanded=true url=${hostOf(spec.url)}") }
                 }
-                // only real tab groups: iOS (user screenshot 2026-12-10, no groups yet) lists just "New Tab Group", not the
-                // ungrouped "1 Tab" space (the user read that row as a second new-group option)
-                b.groups.map { it.id }.forEach { s ->
-                    MenuRow(b.spaceName(s), Icons.Outlined.FilterNone) {
-                        val t = b.newTab(s, spec.url); ui.library = false; done()
-                        Diag.log("linkMenu openInGroup space='${b.spaceName(s)}' url=${hostOf(spec.url)} tab=${t.id} current=${b.currentTab?.id == t.id}")
-                    }
-                }
-            } else if (fav != null) {
+            }
+            if (fav != null) {
                 MenuDivider()
-                MenuRow("Edit", Icons.Outlined.Edit) { done(); ui.addBookmark = BookmarkDraft(fav.title, fav.url, editing = fav) }
-                if (spec.shareRow) MenuRow("Share", Icons.Outlined.IosShare) { b.share(ctx, spec.title, spec.url); done() }
-                MenuRow("Delete", Icons.Outlined.Delete, color = Ios.Red) { b.deleteBookmark(fav); done() }
+                MenuRow("Edit", Icons.Outlined.Edit, enabled = !groupsOpen) { done(); ui.addBookmark = BookmarkDraft(fav.title, fav.url, editing = fav) }
+                if (spec.shareRow) MenuRow("Share", Icons.Outlined.IosShare, enabled = !groupsOpen) { b.share(ctx, spec.title, spec.url); done() }
+                MenuRow("Delete", Icons.Outlined.Delete, color = Ios.Red, enabled = !groupsOpen) { b.deleteBookmark(fav); done() }
             } else {
-                MenuRow("Download Linked File", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
-                MenuRow("Add to Reading List", Icons.Outlined.Visibility) { b.addToReadingList(spec.title, spec.url); done() }
-                MenuRow("Copy Link", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
-                MenuRow("Share…", Icons.Outlined.IosShare) { b.share(ctx, spec.title, spec.url); done() }
+                MenuRow("Download Linked File", Icons.Outlined.Download, enabled = !groupsOpen) { b.downloadLink(spec.url); done() }
+                MenuRow("Add to Reading List", Icons.Outlined.Visibility, enabled = !groupsOpen) { b.addToReadingList(spec.title, spec.url); done() }
+                MenuRow("Copy Link", Icons.Outlined.ContentCopy, enabled = !groupsOpen) { b.copy(spec.url); done() }
+                MenuRow("Share…", Icons.Outlined.IosShare, enabled = !groupsOpen) { b.share(ctx, spec.title, spec.url); done() }
             }
         }
+        // groupsPanel — header "Open in Tab Group" (chevron turns down as it opens; tap closes), thin line, then New Tab Group
+        // and the user's tab groups only (iOS with no groups: just New Tab Group; the ungrouped "1 Tab" space is not listed)
+        SubMenu(groupsOpen, "linkGroups", top = with(androidx.compose.ui.platform.LocalDensity.current) { groupsRow.x.toDp() }, radius = 26.dp) { p ->
+            MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.graphicsLayer { rotationZ = 90f * p }, tint = Ios.Secondary)
+            }) { groupsOpen = false }
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 24.dp, end = 22.dp, top = 6.dp, bottom = 6.dp), thickness = 0.5.dp, color = Ios.Separator)
+            MenuRow("New Tab Group", Icons.Outlined.AddBox) {
+                Diag.log("linkMenu newTabGroup url=${hostOf(spec.url)}")
+                done()
+                ui.alert = AlertSpec("Open in New Tab Group", "This will open “${hostOf(spec.url)}” in a new Tab Group.") { name ->
+                    b.newTab(b.createGroup(name).id, spec.url)
+                }
+            }
+            b.groups.map { it.id }.forEach { s ->
+                MenuRow(b.spaceName(s), Icons.Outlined.FilterNone) {
+                    val t = b.newTab(s, spec.url); ui.library = false; done()
+                    Diag.log("linkMenu openInGroup space='${b.spaceName(s)}' url=${hostOf(spec.url)} tab=${t.id} current=${b.currentTab?.id == t.id}")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
+        } }
     }
 }
 
