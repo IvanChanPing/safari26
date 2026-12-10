@@ -401,16 +401,21 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             // spacePill — iOS 0445 + user crops: grey translucent track (no white glass, no shadow); selected segment = light-blue
             // glass capsule with a bright rim; both labels semibold 17, unselected slate grey
-            Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).then(glass).background(OvTrack).horizontalScroll(rememberScrollState()).padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+            // spacePillHug — only as wide as its names and centred between + and ✓ (user 2026-12-10 "smaller when no tab group,
+            // there's empty space"; iOS 1618: pill 163.7 pt = 4 + (12+label+12) + 8 + (12+label+12) + 4, centred in the bar).
+            // Once tab groups no longer fit it takes the whole gap and scrolls (iOS ScrollingCapsuleCollectionView).
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Row(Modifier.height(48.dp).clip(CircleShape).then(glass).background(OvTrack).horizontalScroll(rememberScrollState()).padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf(SPACE_PRIVATE, b.home) + b.groups.map { it.id }).forEach { s ->
                     val sel = s == b.space
                     Box(Modifier.fillMaxHeight().clip(CircleShape).background(if (sel) OvSelected else Color.Transparent)
                         .border(if (sel) 1.dp else 0.dp, if (sel) Color(0xCCFFFFFF) else Color.Transparent, CircleShape)
-                        .clickable { enterSpace(b, ui, s, unlockPrivate) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        .clickable { enterSpace(b, ui, s, unlockPrivate) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                         Text(b.spaceName(s), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.Black else OvLabel))
                     }
                 }
+            }
             }
             // doneCheck — blue round ✓. Long-press (iOS capture 0452-0460): one-row glass menu with red ✕ "Close All N Tabs",
             // then a confirm "Are you sure you want to close all open tabs?" -> all tabs in this group closed, fresh Start Page.
