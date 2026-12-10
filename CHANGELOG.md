@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Settings > General > Accessibility: Use Phone Text Size (text on websites follows the phone) and a Text Size slider with a preview. The page menu A buttons change the same size.
 - Settings: going Back now slides the page you are leaving off to the right on top of the page underneath. Before it slid the main page in over it.
 - Settings pages remember how far you scrolled: going Back puts you where you were instead of at the top.
 - Extra Hardening (LibreWolf) now also turns on more of LibreWolf's settings: no early connections or TLS early data / stricter certificates / real letters for lookalike web addresses / no PDF scripts or WebGPU.

@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -119,7 +122,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
             Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
                 "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "favfolder" -> "Start Page Favorites"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
-                "autofill" -> "AutoFill"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
+                "autofill" -> "AutoFill"; "accessibility" -> "Accessibility"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
                 "dlexpire" -> "Remove Download List Items"; "userscripts" -> "User Scripts"; "usadd" -> "Add userscript"
                 else -> if (page == "newprofile") "New Profile" else if (page.startsWith("profile:")) (b.profiles.firstOrNull { "profile:${it.id}" == page }?.name ?: "Profile")
                     else WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
@@ -180,6 +183,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "openlinks" -> ChoicePage(prefs, "set:openLinks", listOf("In New Tab", "In Background"), "In New Tab")
                     "closetabs" -> ChoicePage(prefs, "set:closeTabs", listOf("Manually", "After One Day", "After One Week", "After One Month"), "Manually")
                     "autofill" -> AutoFillPage(b, prefs) { page = it }
+                    "accessibility" -> AccessibilityPage(b, prefs)
                     "myinfo" -> SavedAutofillPage(b, ui, cards = false)
                     "cards" -> SavedAutofillPage(b, ui, cards = true)
                     "downloads" -> DownloadsPage(b, prefs) { page = it }
@@ -243,7 +247,9 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
             IosToggle(b.iosSelectionBar) { b.iosSelectionBar = it }
         })
         SRow("Extensions", value = b.extensions.size.takeIf { it > 0 }?.toString()) { open("extensions") }
-        SRow("Downloads", value = "On My Phone", divider = false) { open("downloads") }
+        SRow("Downloads", value = "On My Phone") { open("downloads") }
+        // accessibilityRow — Android-only (journal item 48, the user's Chrome Accessibility screenshots): text size page
+        SRow("Accessibility", divider = false) { open("accessibility") }
     }
     Group("Tabs", footer = "Allow Safari to automatically close tabs that haven't recently been viewed.") {
         TabLayoutPicker(prefs) { b.tabLayout = it }
@@ -818,6 +824,78 @@ private fun SRow(title: String, value: String? = null, chevron: Boolean = true, 
             else if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = Color(0xFFC4C4C6))
         }
         if (divider) HorizontalDivider(Modifier.padding(start = if (icon != null) 60.dp else 16.dp), thickness = 0.5.dp, color = Ios.Separator)
+    }
+}
+
+/** accessibilityPage — Settings > General > Accessibility (Android-only; journal item 48, the user's Chrome screenshots).
+ *  Each row is mapped to GeckoView 162 (api.txt + GeckoRuntimeSettings.java read 2026-12-10) and wired like Firefox 162's
+ *  AccessibilityFragment:
+ *   - "Use Phone Text Size" switch = automaticFontSizeAdjustment + fontInflation (Firefox "Automatic font sizing"). Off by
+ *     default so pages keep our own size; turning it off puts that size back (Browser.applyEngineSettings).
+ *   - Text Size: a sample sentence drawn at the chosen size + percent, then a slider between a small and a large "A"
+ *     (iOS Display & Text Size layout). Same value as the page menu's A buttons (runtime fontSizeFactor); greyed while
+ *     the phone size is used. The open page reloads when the finger lifts (GeckoView: size changes need a reload).
+ *  Not in GeckoView 162: Chrome's Text Contrast and Caret Browsing. Chrome's zoom rows live in Settings for Websites >
+ *  Page Zoom (with Force Enable Zoom); Simplified View = Reader. Logs "a11y ..." to Diag. Status: compile-checked only. */
+@Composable
+private fun AccessibilityPage(b: Browser, prefs: SharedPreferences) {
+    var phone by remember { mutableStateOf(prefs.getBoolean("set:phoneTextSize", false)) }
+    val reload: () -> Unit = { Diag.log("a11y textSize=${b.fontFactor} phone=$phone"); b.currentTab?.session?.reload() }
+    Group(footer = "Text on websites follows the text size in your phone's settings. Turn this off to choose the size below.") {
+        SRow("Use Phone Text Size", chevron = false, divider = false, trailing = {
+            IosToggle(phone) { phone = it; prefs.edit().putBoolean("set:phoneTextSize", it).commit(); b.applyEngineSettings(); reload() }
+        })
+    }
+    val ink = if (phone) Ios.Secondary else Color.Black
+    Group("Text Size", footer = "Makes text on websites larger or smaller. The A buttons in the page menu change the same size.") {
+        // textSizePreview — one black sample sentence at the chosen size, grey percent at the right (all grey when the phone size is used)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Text on websites will be this size.", Modifier.weight(1f), style = TextStyle(fontSize = (17f * b.fontFactor).sp, color = ink))
+            Text("${(b.fontFactor * 100).roundToInt()}%", Modifier.padding(start = 8.dp), style = TextStyle(fontSize = 17.sp, color = Ios.Secondary))
+        }
+        HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = Ios.Separator)
+        // textSizeSlider — small "A" at the left, iOS slider in the middle, large "A" at the right
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("A", style = TextStyle(fontSize = 14.sp, color = ink))
+            IosSlider(b.fontFactor, 0.5f..3f, 0.1f, enabled = !phone, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), onEnd = reload) { b.setTextSize(it) }
+            Text("A", style = TextStyle(fontSize = 24.sp, color = ink))
+        }
+    }
+}
+
+/** iosSlider — iOS UISlider look: thin 4 dp grey track, blue fill up to the thumb, 28 dp white round thumb with a soft
+ *  shadow. Press or drag along it; the value snaps to [step]; grey and inert when not [enabled]. [onEnd] runs once when
+ *  the finger lifts. */
+@Composable
+private fun IosSlider(value: Float, range: ClosedFloatingPointRange<Float>, step: Float, enabled: Boolean, modifier: Modifier = Modifier,
+                      onEnd: () -> Unit = {}, onChange: (Float) -> Unit) {
+    val thumb = 28.dp
+    val cur by rememberUpdatedState(value)
+    val change by rememberUpdatedState(onChange)
+    val end by rememberUpdatedState(onEnd)
+    val span = range.endInclusive - range.start
+    BoxWithConstraints(modifier.height(44.dp).then(if (!enabled) Modifier else Modifier.pointerInput(range, step) {
+        awaitEachGesture {
+            val t = thumb.toPx()
+            fun pick(x: Float) {
+                val f = ((x - t / 2) / (size.width - t)).coerceIn(0f, 1f)
+                val v = (range.start + Math.round(f * span / step) * step).coerceIn(range.start, range.endInclusive)
+                if (v != cur) change(v)
+            }
+            val down = awaitFirstDown(); down.consume(); pick(down.position.x)
+            while (true) {
+                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                if (!c.pressed) break
+                c.consume(); pick(c.position.x)
+            }
+            end()
+        }
+    }), contentAlignment = Alignment.CenterStart) {
+        val frac = ((value - range.start) / span).coerceIn(0f, 1f)
+        val travel = maxWidth - thumb
+        Box(Modifier.padding(horizontal = thumb / 2).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x29787880)))
+        Box(Modifier.padding(start = thumb / 2).width(travel * frac).height(4.dp).clip(CircleShape).background(if (enabled) Ios.Blue else Color(0xFFC4C4C6)))
+        Box(Modifier.offset(x = travel * frac).size(thumb).shadow(3.dp, CircleShape).background(Color.White, CircleShape))
     }
 }
 

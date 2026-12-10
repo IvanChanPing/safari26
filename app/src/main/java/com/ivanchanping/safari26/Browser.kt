@@ -345,6 +345,14 @@ class Browser(val ctx: Context) {
         Diag.log("fpPolicy gen=${pol.generation} scope=${pol.scope} engine=${pol.engine} strongest=${pol.strongest} canvas=${pol.canvasOwner} ext=${pol.extensionMode.wire}")
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
+        // phoneTextSize — Settings > General > Accessibility > Use Phone Text Size, wired like Firefox 162's
+        // AccessibilityFragment "Automatic font sizing": Gecko follows the phone's font scale and inflates text on pages
+        // without a mobile viewport; off = our own Text Size again. GeckoRuntimeSettings.setFontSizeFactor THROWS while
+        // automatic adjustment is on (GV 162 source), so the factor is only written when it is off.
+        val phoneText = prefs.getBoolean("set:phoneTextSize", false)
+        s.setAutomaticFontSizeAdjustment(phoneText)
+        s.setFontInflationEnabled(phoneText)
+        if (!phoneText) s.setFontSizeFactor(fontFactor)
         // Safari anti-tracking (user 2026-12-09 "safari anti tracking"), mapped to Gecko's own protections:
         //  - Link Tracking Protection (iOS 17+): strips known click-ID query parameters in Private Browsing, or in all
         //    browsing when Advanced Tracking and Fingerprinting Protection = All Browsing (MacRumors / mjtsai 2023).
@@ -917,6 +925,10 @@ class Browser(val ctx: Context) {
     }
 
     fun setTextSize(f: Float) {
+        // Use Phone Text Size on -> Gecko owns the size and setFontSizeFactor would throw IllegalStateException (GV 162)
+        if (prefs.getBoolean("set:phoneTextSize", false)) {
+            Diag.log("a11y textSize blocked: phone text size on"); onToast?.invoke("Text size follows your phone. Change it in Settings > Accessibility."); return
+        }
         fontFactor = f.coerceIn(0.5f, 3f)
         runtime.settings.setFontSizeFactor(fontFactor)
         prefs.edit().putFloat("fontFactor", fontFactor).apply()
