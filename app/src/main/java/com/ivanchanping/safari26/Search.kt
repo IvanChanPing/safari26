@@ -15,6 +15,12 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -174,14 +180,45 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
             }
         }
         // searchFieldRow — pill field + round X, floating above the keyboard
-        // searchIntroCard — first use only: personalization note + Continue (iOS shows this the first time the field opens)
-        if (!b.searchIntroSeen) Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 80.dp)
-            .rise().fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(if (private) Color(0xFF2C2C2E) else Color.White).padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Search suggestions come from ${b.engineFor(private)}. Safari Suggestions also show your bookmarks, history and matches on this page. You can change this in Settings.",
-                fontSize = 15.sp, color = if (private) Color.White else Color.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-            BluePill("Continue") { b.searchIntroSeen = true; b.save() }
+        // searchIntroPanel — first use only, the first time the address field opens (iOS 26 sim shot 1801, item 3). Covers the
+        // Start Page / results (taps don't reach them) until Continue; the field + keyboard stay usable below it. Measured on
+        // 1801 (3 px/pt): grouped-grey page #F3F2F8; a row of six 43 pt light-grey circles #E4E3E9 with mid-grey #807F85
+        // glyphs, 14.7 pt apart, centred, top 104 pt from the screen top (42 pt under the status bar); centred 17 pt text on
+        // 20 pt lines; a blank line; "You can adjust this in Settings." then a blue "Learn more…" link; then the blue glass
+        // "Continue" capsule 96 x 34 pt (#0087FD, light-cyan #86FFFF label, soft blue glow). iOS names Apple sources (iTunes
+        // Store, App Store, showtimes, nearby places) with matching icons; ours names and pictures what this app really uses:
+        // engine suggestions (compass), recent searches (clock), bookmarks (book), history (globe), on this page (page
+        // search), Quick Website Search (magnifier). Learn more opens Settings straight on "Safari & Privacy" (ui.settingsPage).
+        // Phone UNVERIFIED (compile-checked).
+        if (!b.searchIntroSeen) Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)
+            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
+            val ink = if (private) Color.White else Color.Black
+            val line = TextStyle(fontSize = 17.sp, lineHeight = 20.sp, color = ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().padding(top = if (top) TOP_BAR_SPACE else 0.dp, bottom = if (top) 0.dp else 90.dp)
+                .verticalScroll(rememberScrollState()).padding(top = 42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // searchIntroIcons — six light-grey round badges with grey glyphs
+                Row(horizontalArrangement = Arrangement.spacedBy(14.7.dp)) {
+                    listOf(Icons.Filled.Explore, Icons.Filled.History, Icons.Filled.MenuBook, Icons.Filled.Public, Icons.Filled.FindInPage, Icons.Filled.Search).forEach {
+                        Box(Modifier.size(43.dp).clip(CircleShape).background(if (private) Color(0xFF2C2C2E) else Color(0xFFE4E3E9)), contentAlignment = Alignment.Center) {
+                            Icon(it, null, Modifier.size(25.dp), tint = Color(0xFF807F85))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                Text("Safari search now shows suggestions from ${b.engineFor(private)}, your recent searches, bookmarks and history, matches on this page, and more.",
+                    Modifier.padding(horizontal = 34.dp), style = line)
+                Spacer(Modifier.height(20.dp))
+                Text("You can adjust this in Settings.", Modifier.padding(horizontal = 34.dp), style = line)
+                // searchIntroLearnMore — blue text link under the note
+                Text("Learn more…", Modifier.clickable { ui.settingsPage = "about"; ui.settings = true }, style = line.copy(color = Ios.Blue))
+                Spacer(Modifier.height(44.dp))
+                // searchIntroContinue — blue glass capsule; hides the panel for good
+                Box(Modifier.height(34.dp).shadow(12.dp, CircleShape, ambientColor = Color(0x550087FD), spotColor = Color(0x550087FD))
+                    .clip(CircleShape).background(Color(0xFF0087FD)).border(0.75.dp, Color(0x55FFFFFF), CircleShape)
+                    .clickable { b.searchIntroSeen = true; b.save() }.padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+                    Text("Continue", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF86FFFF)))
+                }
+            }
         }
     }
 }

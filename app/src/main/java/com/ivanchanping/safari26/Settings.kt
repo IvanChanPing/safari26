@@ -98,11 +98,14 @@ fun engineUrl(name: String?, encodedQuery: String): String = when (name) {
 fun SettingsScreen(b: Browser, ui: Ui) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE) }
-    var page by remember { mutableStateOf("main") }
+    // settingsDeepLink — opened on a given page (search intro "Learn more…" -> "about"); Back from that page closes Settings
+    val deepLink = remember { ui.settingsPage }
+    LaunchedEffect(Unit) { ui.settingsPage = null }
+    var page by remember { mutableStateOf(deepLink ?: "main") }
     var editing by remember(page) { mutableStateOf(false) }   // Settings for Websites "Edit" (per-site list delete mode)
     // subPageParent — AutoFill / Downloads have their own sub-pages; Back goes up one level (iOS navigation stack)
     fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "fp", "webdata" -> "advanced"; "userscripts" -> "main"; "usadd" -> "userscripts"; "main" -> null; else -> "main" }
-    val back: () -> Unit = { if (page != "main") { page = parentOf(page) ?: "main" } else { ui.settings = false } }
+    val back: () -> Unit = { if (page != "main" && page != deepLink) { page = parentOf(page) ?: "main" } else { ui.settings = false } }
     BackHandler(onBack = back)
     // settingsScrollMemory — every page keeps its scroll position while Settings is open, so Back lands where you were
     // (user video 2026-12-10 19:57: Safari page jumped to the top after AutoFill > Back, and again after Advanced > Back).

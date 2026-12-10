@@ -96,6 +96,7 @@ class Ui {
     var manageGroups by mutableStateOf(false)
     var library by mutableStateOf(false)
     var settings by mutableStateOf(false)              // Safari Settings page (Settings.kt), from the ••• menu
+    var settingsPage by mutableStateOf<String?>(null)  // open Settings straight on this page (search intro "Learn more…" -> "about")
     var addBookmark by mutableStateOf<BookmarkDraft?>(null)
     var alert by mutableStateOf<AlertSpec?>(null)
     var confirm by mutableStateOf<ConfirmSpec?>(null)
