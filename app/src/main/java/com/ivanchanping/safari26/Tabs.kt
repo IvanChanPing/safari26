@@ -168,8 +168,13 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var chromeRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }   // overviewChrome box, window px
     // the real field takes over only once the capsule sits exactly on it (user video 21:25:14: at 80 % the half-faded field and
     // the still-travelling capsule showed as two pills while the keyboard pushed the field up); the round X fades in at the end
-    val barShown = if (morph.value >= 0.999f) 1f else 0f
-    val xShown = ((morph.value - 0.7f) / 0.3f).coerceIn(0f, 1f)
+    // searching guard: on close the real bar leaves this frame while morph is still 1 -> the capsule must already be showing
+    val barShown = if (searching && morph.value >= 0.999f) 1f else 0f
+    // user 2026-12-10 "frame by frame it slowly fades away as the real search field fades in rather than becoming the search
+    // field": no fades left. The real X takes over in the same frame as the field; on the way it is its own travelling glass
+    // circle (searchMorphX below).
+    val xShown = barShown
+    var xRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }        // round X, window px
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = (list.indexOf(b.currentTab).coerceAtLeast(0) +
         (if (b.space != b.home && b.space != SPACE_PRIVATE) 1 else 0) + (if (b.space != SPACE_PRIVATE && !tipSeen) 1 else 0)))
     // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
@@ -351,33 +356,44 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // search bar or to just expand like the vid" (their video: a tab-bar search circle stretches sideways into the field in
         // ~0.2-0.3 s). Container transform (Material: "a search bar into expanded search"): one capsule, rectangle lerped from
         // the circle to the field's LIVE rectangle (it follows the field up while the keyboard rises), magnifier sliding from the
-        // centre to the field's left inset. The real field + X fade in over the last 20 %. Phone UNVERIFIED (compile-checked).
+        // centre to the field's left inset; the X splits off as its own circle. No fades (user 2026-12-10). Phone UNVERIFIED.
         run {
             val m = morph.value; val cr = circleRect; val hr = chromeRect
             if (m > 0.001f && barShown < 1f && cr != null && hr != null) {
-                val pr = pillRect ?: cr
+                val pr = pillRect ?: cr; val xr = xRect ?: cr
                 fun mix(a: Float, z: Float) = a + (z - a) * m
                 val dens = LocalDensity.current
+                // searchMorphX — the round X is a second glass circle that splits off the magnifier circle and travels to its own
+                // place (Liquid Glass morph: glassEffectID elements "morph smoothly into each other instead of simply appearing or
+                // disappearing", createwithswift 2025-07-15). Drawn under the capsule; its X grows in (scale, no fade) once it is
+                // out from under the capsule (the haze glass only blurs the cards, so a glyph under it could show through gaps).
+                val xs = with(dens) { mix(cr.width, xr.width).toDp() }
+                Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((mix(cr.left, xr.left) - hr.left).toInt(), (mix(cr.top, xr.top) - hr.top).toInt()) }
+                    .size(xs).clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    val k = IosEaseOut.transform(((m - 0.4f) / 0.6f).coerceIn(0f, 1f))
+                    Icon(Icons.Filled.Close, null, tint = Color.Black, modifier = Modifier.size(xs * 0.46f).graphicsLayer { scaleX = k; scaleY = k })
+                }
                 val w = mix(cr.width, pr.width); val h = mix(cr.height, pr.height)
                 val iconPx = with(dens) { (29f + (20f - 29f) * m).dp.toPx() }                  // 44 dp x 0.66 glyph -> 20 dp field icon
                 val iconStart = mix((cr.width - iconPx) / 2f, with(dens) { 14.dp.toPx() })
                 Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((mix(cr.left, pr.left) - hr.left).toInt(), (mix(cr.top, pr.top) - hr.top).toInt()) }
-                    .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).graphicsLayer { alpha = 1f - barShown }
+                    .size(with(dens) { w.toDp() }, with(dens) { h.toDp() })
                     .clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape),
                     contentAlignment = Alignment.CenterStart) {
-                    // capsuleBecomesField — the field's own look is drawn INSIDE the travelling capsule (MaterialContainerTransform:
-                    // "the start and end View's are drawn inside the masking container and faded"), so the swap to the real
-                    // field at the end changes nothing on screen: dark circle glyph -> grey field magnifier, then the grey
-                    // "Search Tabs" placeholder and mic fade in over the second half of the trip.
-                    val g = ((m - 0.5f) / 0.5f).coerceIn(0f, 1f)
-                    Row(Modifier.fillMaxSize().padding(start = with(dens) { iconStart.toDp() }, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(with(dens) { iconPx.toDp() })) {
-                            Icon(MagnifierGlyph, null, tint = Color(0xFF17202C), modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - g })
-                            Icon(Icons.Filled.Search, null, tint = Ios.Placeholder, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = g })
-                        }
+                    // capsuleBecomesField — the capsule IS the field the whole way, nothing fades: ONE magnifier glyph shrinks and
+                    // turns from the circle's dark to the field's grey; the field's row ("Search Tabs" / typed words + mic or ⊗) is
+                    // laid out at the field's final width from the first frame and the widening capsule uncovers it (its clip),
+                    // so at the end the capsule and the real field are pixel-identical and the swap is invisible.
+                    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(with(dens) { pr.width.toDp() }).fillMaxHeight()
+                        .padding(start = with(dens) { iconStart.toDp() }, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(MagnifierGlyph, null, tint = androidx.compose.ui.graphics.lerp(Color(0xFF17202C), Ios.Placeholder, m),
+                            modifier = Modifier.size(with(dens) { iconPx.toDp() }))
                         Spacer(Modifier.width(8.dp))
-                        Text("Search Tabs", Modifier.weight(1f).graphicsLayer { alpha = g }, style = TextStyle(fontSize = 17.sp, color = Ios.Placeholder), maxLines = 1, softWrap = false)
-                        Icon(Icons.Filled.Mic, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp).graphicsLayer { alpha = g })
+                        Text(query.ifEmpty { "Search Tabs" }, Modifier.weight(1f), maxLines = 1, softWrap = false,
+                            style = TextStyle(fontSize = 17.sp, color = if (query.isEmpty()) Ios.Placeholder else Color.Black))
+                        if (query.isEmpty()) Icon(Icons.Filled.Mic, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp))
+                        else Icon(Icons.Filled.Cancel, null, tint = Ios.Disabled, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -395,7 +411,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // of the flat 96 % white pill with a shadow.
                 Row(Modifier.weight(1f).height(45.dp).onGloballyPositioned { pillRect = it.boundsInWindow() }.graphicsLayer { alpha = barShown }.clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Search, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp))
+                    Icon(MagnifierGlyph, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp))   // same glyph the capsule carries in
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) Text("Search Tabs", style = TextStyle(fontSize = 17.sp, color = Ios.Placeholder))
@@ -409,7 +425,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     else Icon(Icons.Filled.Mic, "Dictate", tint = Ios.Placeholder,
                         modifier = Modifier.size(20.dp).clip(CircleShape).clickable { b.voiceInto = { query = it }; b.onVoiceSearch?.invoke() })
                 }
-                CircleButton(Icons.Filled.Close, "Close search", Modifier.graphicsLayer { alpha = xShown }, size = 45.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { if (query.isNotEmpty()) query = "" else searching = false }
+                CircleButton(Icons.Filled.Close, "Close search", Modifier.onGloballyPositioned { xRect = it.boundsInWindow() }.graphicsLayer { alpha = xShown }, size = 45.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { if (query.isNotEmpty()) query = "" else searching = false }
             }
             LaunchedEffect(Unit) { fr.requestFocus() }
         } else {

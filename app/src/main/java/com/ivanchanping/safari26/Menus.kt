@@ -36,6 +36,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -397,6 +401,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     // drawn by BrowserScreen under the bars) while the tab loads the link. Any failure falls back to the old plain load.
     val geo = remember { object { var view: GeckoView? = null; var card: androidx.compose.ui.geometry.Rect? = null; var webTop = 0f; var handled = false; var tapped = false } }
     var opening by remember { mutableStateOf(false) }
+    var openPo by remember { mutableStateOf<PreviewOpen?>(null) }   // held here: ui.previewOpen clears later, the dim must not flash back
     fun openFromPreview() {
         if (geo.tapped) return; geo.tapped = true
         fun finish(po: PreviewOpen?, why: String) {
@@ -404,16 +409,33 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             Diag.log("previewOpen ${if (po != null) "expand" else "plain ($why)"} host=${hostOf(spec.url)}")
             // the card hides in the SAME frame the growing picture appears (user video 21:25:56: hiding it at the tap left
             // the old page showing through for ~0.2 s while the picture was being taken)
-            if (po != null) { ui.previewOpen = po; opening = true }
+            if (po != null) { ui.previewOpen = po; openPo = po; opening = true }
             b.load(spec.tab, spec.url); done()
         }
         val gv = geo.view; val card = geo.card
         if (gv == null || card == null || spec.tab !== b.currentTab) return finish(null, "no view/rect or other tab")
-        gv.capturePixels().accept({ bmp -> finish(bmp?.let { PreviewOpen(it.asImageBitmap(), card, geo.webTop, spec.tab, spec.tab.contentPaints) }, "no pixels") },
+        gv.capturePixels().accept({ bmp -> finish(bmp?.let { PreviewOpen(it.asImageBitmap(), card, geo.webTop, spec.tab, spec.tab.contentPaints,
+            host = hostOf(spec.url)) }, "no pixels") },
             { e -> finish(null, "capture failed $e") })
         gv.postDelayed({ finish(null, "capture timeout") }, 600)
     }
-    Scrim(Color(0x55000000), ::done)
+    // linkMenuDimWithHole — once the preview is tapped the dark dim fades out with the menu but leaves the growing card's
+    // own rounded rectangle (PreviewOpen.hole, drawn under this overlay by PreviewExpand) undimmed. User 2026-12-10: "you
+    // didn't see the borders of it expanding to fill the screen": the card used to drop under this 33 % dim at the tap
+    // (darker jump, edges lost against the equally dimmed page); now it stays as bright as in the menu and its edges stand
+    // out against the dimmed page while they move out to the screen edges.
+    val heldPo = openPo
+    if (heldPo != null) {
+        var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }.drawBehind {
+            val c = heldPo.holeCorner.dp.toPx()
+            drawPath(androidx.compose.ui.graphics.Path().apply {
+                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                addRect(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size))
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(heldPo.hole.translate(-origin), c, c))
+            }, Color(0x55000000))
+        })
+    } else Scrim(Color(0x55000000), ::done)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
         if (showPreview) {
             // linkPreviewCard — white rounded card; hidden the moment it is tapped (its picture takes over in PreviewExpand)
@@ -546,7 +568,12 @@ fun CustomizeSheet(b: Browser, onClose: () -> Unit) {
 /** previewOpen — what PreviewExpand needs: the preview's picture, the card's window rectangle, where the web picture starts
  *  inside the card (below the domain / "Hide preview" row), the tab loading the link and its paint count before the load. */
 class PreviewOpen(val shot: androidx.compose.ui.graphics.ImageBitmap, val card: androidx.compose.ui.geometry.Rect, val webTop: Float,
-                  val tab: Tab, val paints0: Int, val t0: Long = android.os.SystemClock.uptimeMillis())
+                  val tab: Tab, val paints0: Int, val t0: Long = android.os.SystemClock.uptimeMillis(), val host: String = "") {
+    /** the growing card's live window rectangle + corner radius (dp), written by PreviewExpand after every layout; the link
+     *  menu's fading dim leaves this hole (linkMenuDimWithHole) */
+    var hole by mutableStateOf(card)
+    var holeCorner by mutableFloatStateOf(24f)
+}
 
 private const val PREVIEW_OPEN_MS = 420
 
@@ -584,11 +611,25 @@ fun PreviewExpand(ui: Ui, p: PreviewOpen, page: androidx.compose.ui.geometry.Rec
         val w = mix(p.card.width, tgt.width); val h = mix(p.card.height, tgt.height)
         val head = (p.webTop - p.card.top).coerceAtLeast(0f) * (1f - f)      // the domain row collapses as the card grows
         val corner = 24f * (1f - (f / 0.75f).coerceAtMost(1f))
-        // growingPreviewCard — white rounded rectangle carrying the preview's picture from the card's place to full page
+        // growingPreviewCard — the whole white rounded card (domain / "Hide preview" header + the preview's picture) moving
+        // from the card's place to the full page, with a soft shadow round its edges that thins as it lands, so the card's
+        // borders are seen travelling out to the screen edges together with the picture (user 2026-12-10). At 0 it is
+        // pixel-for-pixel the menu's card; the header is squeezed out upward (clipped), not faded.
         Box(Modifier.absoluteOffset { IntOffset(x.toInt(), y.toInt()) }.size(with(dens) { w.toDp() }, with(dens) { h.toDp() })
-            .graphicsLayer { alpha = shown.value }.clip(RoundedCornerShape(corner.dp)).background(Color.White)) {
-            Image(p.shot, null, Modifier.fillMaxWidth().padding(top = with(dens) { head.toDp() }),
-                contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter)
+            .onGloballyPositioned { p.hole = it.boundsInWindow(); p.holeCorner = corner }
+            .graphicsLayer { alpha = shown.value }
+            .shadow((14f * (1f - f)).dp, RoundedCornerShape(corner.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+            .clip(RoundedCornerShape(corner.dp)).background(Color.White)) {
+            Column(Modifier.fillMaxWidth()) {
+                // previewHeaderStrip — the card's grey domain + "Hide preview" row, collapsing to 0 height as the card grows
+                Box(Modifier.fillMaxWidth().height(with(dens) { head.toDp() }).clipToBounds()) {
+                    Row(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Text(p.host, fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary)
+                    }
+                }
+                Image(p.shot, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter)
+            }
         }
     }
 }
