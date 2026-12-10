@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Tab search: the magnifier now flies straight to where the search field rests above the keyboard and stops there, instead of dipping low and rising back up with the keyboard.
 - First page: a one-time tip above the ••• button now says Bookmarks, Share and your open tabs live in that menu, like iPhone Safari (✕ or opening the menu hides it for good).
 - First search: the one-time note about search suggestions now looks like iPhone Safari's (grey round icons, centred text, a Learn more… link to Safari & Privacy and a blue Continue button) and says where this app's suggestions come from.
 - Tab search: the round magnifier now turns into the search field itself (the words and mic are uncovered as it widens, nothing fades) and the X splits off from it as its own glass circle. Link preview: tapping it grows the whole card, header and edges included, out to the screen edges, and the card no longer goes darker under the menu's dim while it grows.
