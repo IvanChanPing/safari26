@@ -461,6 +461,7 @@ class Browser(val ctx: Context) {
     var firstComposites = 0                             // DBG/black: GeckoSession FIRST_PAINT count (reported on DBG/jank lines)
     var onScroll: ((Tab, Int) -> Unit)? = null           // page scroll Y -> bottom bar minimizes (iOS 26)
     var searchIntroSeen by mutableStateOf(prefs.getBoolean("searchIntroSeen", false))
+    var moreTipSeen by mutableStateOf(prefs.getBoolean("moreTipSeen", false))   // first-page-load "View Bookmarks, Share Menu, and Open Tabs" tip (Menus.kt MoreTip)
     init {
         load()
         runtime.setAutocompleteStorageDelegate(logins)   // saved passwords (encrypted on the phone)
@@ -1165,7 +1166,7 @@ class Browser(val ctx: Context) {
             .putBoolean("lockPrivate", lockPrivate).putBoolean("privateIntroSeen", privateIntroSeen)
             .putBoolean("showFavorites", showFavorites).putBoolean("showPrivacy", showPrivacy).putBoolean("showRecentlyClosed", showRecentlyClosed)
             .putBoolean("onboardingClosed", onboardingClosed)
-            .putBoolean("searchIntroSeen", searchIntroSeen).putBoolean("foldersOnTop", foldersOnTop).putBoolean("compactRows", compactRows)
+            .putBoolean("searchIntroSeen", searchIntroSeen).putBoolean("moreTipSeen", moreTipSeen).putBoolean("foldersOnTop", foldersOnTop).putBoolean("compactRows", compactRows)
             .apply()
     }
 

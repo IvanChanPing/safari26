@@ -1,5 +1,7 @@
 package com.ivanchanping.safari26
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -80,6 +82,7 @@ class Ui {
     var pageMenu by mutableStateOf(false)
     var pageSheet by mutableStateOf(false)
     var moreMenu by mutableStateOf(false)
+    var moreRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)   // bottom bar ••• circle, window px (MoreTip points at it)
     var search by mutableStateOf(false)
     // the address pill's text while it is the search field (the pill itself becomes the field — user 2026-12-09)
     var query by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
@@ -400,6 +403,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // Compact: the long-press menu (and its dim) goes UNDER the bar so the lifted pill stays white (iOS 1483)
         if (b.tabLayout == "Compact") Overlay(tab?.takeIf { ui.barMenu && it.url != null }) { BarLongPressMenu(b, ui, it) }
         if (!ui.overview) bars()
+        // moreTip — first finished page load, Compact layout only (iOS sim shot 0029): popover over the ••• circle saying
+        // Bookmarks / Share / Tabs live in that menu. Gone for good after ✕ or opening the menu (Browser.moreTipSeen).
+        Overlay(tab?.takeIf { b.tabLayout == "Compact" && !b.moreTipSeen && it.url != null && !it.loading && !ui.search && !ui.moreMenu && ui.moreRect != null }) { MoreTip(b, ui) }
         // 5. overlays
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
         Overlay(tab?.takeIf { ui.pageMenu }) { PageMenu(b, ui, it) }
@@ -590,8 +596,11 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             }
             // ••• turns into the round X (Cancel) while the pill is the search field
             CircleButton(if (ui.search) Icons.Filled.Close else Icons.Filled.MoreHoriz, if (ui.search) "Cancel" else "More",
-                Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = (1f - m) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
-                fill = fill, tint = ink, enabled = m < 0.5f) { if (ui.search) ui.search = false else ui.moreMenu = true }
+                Modifier.align(Alignment.BottomEnd).onGloballyPositioned { ui.moreRect = it.boundsInWindow() }
+                    .graphicsLayer { alpha = (1f - m) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+                fill = fill, tint = ink, enabled = m < 0.5f) {
+                if (ui.search) ui.search = false else { ui.moreMenu = true; if (!b.moreTipSeen) { b.moreTipSeen = true; b.save(); Diag.log("moreTip closed by menu") } }
+            }
             // while the menu is open a tap anywhere on this bar just closes the menu (it sits above the menu's dim)
             if (ui.barMenu) Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { ui.barMenu = false })
         }

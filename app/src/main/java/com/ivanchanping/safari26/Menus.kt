@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.positionInWindow
@@ -368,6 +369,76 @@ fun MoreMenu(b: Browser, ui: Ui, tab: Tab?, onAllTabs: () -> Unit) {
 @Composable
 private fun MoreMenuGap(h: androidx.compose.ui.unit.Dp) {
     Box(Modifier.fillMaxWidth().height(h), contentAlignment = Alignment.Center) { MenuDivider() }
+}
+
+/** moreTip — one-time "View Bookmarks, Share Menu, and Open Tabs" popover (iOS 26 sim shot 0029, first page load, Compact
+ *  layout; item 3 of the journal list). Measured at 3 px/pt: light rounded panel x73..392 pt (319 wide, 10 pt from the right
+ *  edge), radius ~34, soft shadow, a small pointer under it aiming at the ••• circle's top; left a cluster of three blue
+ *  circles with white rims (Tabs 38 pt at (48,40), Share 30 pt at (36,70), Bookmarks 23 pt at (48,94) from the panel's
+ *  top-left); text column from x 80 pt: bold 17 pt title on 22 pt lines (kept clear of the ✕), then grey 17 pt body on
+ *  20 pt lines with a circled ••• glyph inline; round grey ✕ (26 pt) 27 pt in from the top-right corner.
+ *  True for this app: the ••• menu holds Share, Bookmarks and All Tabs, and Settings > Tabs switches the layout.
+ *  Shown by BrowserScreen (Overlay "moreTip"); ✕ or opening the ••• menu sets Browser.moreTipSeen. The page under it stays
+ *  usable (no scrim). Diag "moreTip ..." lines. Phone UNVERIFIED (compile-checked). */
+@Composable
+fun MoreTip(b: Browser, ui: Ui) {
+    val r = ui.moreRect ?: return
+    val dens = LocalDensity.current
+    var root by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    LaunchedEffect(Unit) { Diag.log("moreTip shown") }
+    val tipBg = Color(0xFFF1F1F3)
+    Box(Modifier.fillMaxSize().onGloballyPositioned { root = it.boundsInWindow() }) {
+        val rt = root ?: return@Box
+        val tipY = r.top - rt.top - with(dens) { 2.dp.toPx() }          // pointer tip just above the ••• circle
+        val arrowX = r.center.x - rt.left
+        Box(Modifier.fillMaxWidth().height(with(dens) { tipY.toDp() }).pop(TransformOrigin(1f, 1f))) {
+            // moreTipPanel — the light rounded card
+            Column(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 12.dp).width(319.dp)
+                .shadow(18.dp, RoundedCornerShape(34.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                .clip(RoundedCornerShape(34.dp)).background(tipBg)) {
+                Box(Modifier.fillMaxWidth()) {
+                    // moreTipIcons — Tabs (big), Share, Bookmarks: blue circles with white rims, overlapping down the left edge
+                    @Composable fun dot(icon: androidx.compose.ui.graphics.vector.ImageVector, cx: Int, cy: Int, d: Int) =
+                        Box(Modifier.offset((cx - d / 2).dp, (cy - d / 2).dp).size(d.dp).clip(CircleShape).background(Color.White).padding(2.dp)
+                            .clip(CircleShape).background(Ios.Blue), contentAlignment = Alignment.Center) {
+                            Icon(icon, null, Modifier.size((d * 0.5f).dp), tint = Color.White)
+                        }
+                    dot(Icons.AutoMirrored.Outlined.MenuBook, 48, 94, 23)
+                    dot(Icons.Outlined.IosShare, 36, 70, 30)
+                    dot(Icons.Outlined.FilterNone, 48, 40, 38)
+                    Column(Modifier.padding(start = 80.dp, top = 16.dp, end = 23.dp, bottom = 15.dp)) {
+                        Text("View Bookmarks, Share Menu, and Open Tabs", Modifier.padding(end = 24.dp),
+                            style = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.Black))
+                        Spacer(Modifier.height(4.dp))
+                        // moreTipBody — grey text; the menu's own glyph (••• in a thin circle) sits inline in the sentence
+                        Text(androidx.compose.ui.text.buildAnnotatedString {
+                            append("You can now view these items in the ")
+                            appendInlineContent("more", "•••")
+                            append(" menu.\nYou can change this at any time in Safari settings.")
+                        }, style = TextStyle(fontSize = 17.sp, lineHeight = 20.sp, color = Ios.Secondary), inlineContent = mapOf("more" to
+                            androidx.compose.foundation.text.InlineTextContent(androidx.compose.ui.text.Placeholder(17.sp, 17.sp,
+                                androidx.compose.ui.text.PlaceholderVerticalAlign.Center)) {
+                                Box(Modifier.fillMaxSize().border(1.2.dp, Ios.Secondary, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.MoreHoriz, null, Modifier.fillMaxSize(0.8f), tint = Ios.Secondary)
+                                }
+                            }))
+                    }
+                    // moreTipClose — round grey ✕, top right
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp).size(26.dp).clip(CircleShape).background(Color(0xFFD9D9DC))
+                        .clickable { b.moreTipSeen = true; b.save(); Diag.log("moreTip closed by x") }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Close, "Close", Modifier.size(15.dp), tint = Color(0xFF6E6E73))
+                    }
+                }
+            }
+            // moreTipPointer — small triangle under the card, tip on the ••• circle's top centre
+            androidx.compose.foundation.Canvas(Modifier.align(Alignment.BottomStart).absoluteOffset { IntOffset((arrowX - with(dens) { 14.dp.toPx() }).toInt(), 0) }
+                .size(28.dp, 13.dp)) {
+                drawPath(androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width / 2f, size.height); close()
+                }, tipBg)
+            }
+        }
+    }
 }
 
 /** linkMenu — long-press on a link: live preview card (domain + "Hide preview") above a glass action menu. */
