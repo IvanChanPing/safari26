@@ -160,6 +160,13 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // searchBlurIn — "Fade into blur" (user 2026-12-10, screenshot 1000751308): opening Search Tabs eases the cards into the
     // blur + half contrast instead of switching it on in one frame; typing (matches shown sharp) eases back out.
     val searchBlur by animateFloatAsState(if (searching && query.isBlank()) 1f else 0f, tween(Dur.FADE + 80, easing = IosEase), label = "searchBlur")
+    // searchMorph — 0 = round magnifier at the top right, 1 = Search Tabs bar above the keyboard (searchMorphCapsule below)
+    val morph = remember { androidx.compose.animation.core.Animatable(if (searching) 1f else 0f) }
+    LaunchedEffect(searching) { morph.animateTo(if (searching) 1f else 0f, if (searching) tween(380, easing = SubEase) else tween(300, easing = IosEase)) }
+    var circleRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }   // magnifier circle, window px
+    var pillRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }     // Search Tabs field, window px (moves with the keyboard)
+    var chromeRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }   // overviewChrome box, window px
+    val barShown = ((morph.value - 0.8f) / 0.2f).coerceIn(0f, 1f)                            // real bar takes over at the end
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = (list.indexOf(b.currentTab).coerceAtLeast(0) +
         (if (b.space != b.home && b.space != SPACE_PRIVATE) 1 else 0) + (if (b.space != SPACE_PRIVATE && !tipSeen) 1 else 0)))
     // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
@@ -213,7 +220,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // Private keeps the same light blue gradient as the normal tab screen (iOS capture 0714, light mode).
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (overviewReady) 1f else 0f }.background(overviewBg)
         .onGloballyPositioned { rootRect = it.boundsInWindow() }) {
-      Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }) {   // overviewChrome — everything except the background
+      Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome }.onGloballyPositioned { chromeRect = it.boundsInWindow() }) {   // overviewChrome — everything except the background
         val topInset = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp
         Box(Modifier.fillMaxSize()) {
             // topRow — floats over the cards (drawn last, below); hidden while searching (iOS capture 0552: only the blurred cards + bottom search pill remain)
@@ -264,7 +271,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
                 // profilePill — top centre when profiles exist (iOS 1475/1477), not in Private
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (!searching && b.profiles.isNotEmpty() && b.space != SPACE_PRIVATE) ProfilePill(b) }
-                if (!searching) CircleButton(MagnifierGlyph, "Search Tabs", size = 44.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, iconScale = 0.66f, tint = Color(0xFF17202C), backdrop = glass, onLongClick = { searching = true }) { searching = true }
+                // searchCircle — round glass magnifier, top right; hidden while its capsule travels to / from the bar
+                if (!searching) CircleButton(MagnifierGlyph, "Search Tabs", size = 44.dp,
+                    modifier = Modifier.onGloballyPositioned { circleRect = it.boundsInWindow() }.graphicsLayer { alpha = if (morph.value > 0f) 0f else 1f }, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, iconScale = 0.66f, tint = Color(0xFF17202C), backdrop = glass, onLongClick = { searching = true }) { searching = true }
             }
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.fillMaxSize().padding(top = topInset)) { PrivateEmptyBody() }
             // singleCard — one tab in the plain tab list = one big card centred (capture 0529: 268x400pt at x67 on 402pt).
@@ -334,6 +343,30 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
             TopRow()   // drawn after the grid so the cards scroll underneath it
         }
+        // searchMorphCapsule — the glass magnifier circle grows and TRAVELS from the top-right corner down into the Search Tabs
+        // bar (and back when the bar closes). User 2026-12-10: "I either want the icon to expand and travel to become the
+        // search bar or to just expand like the vid" (their video: a tab-bar search circle stretches sideways into the field in
+        // ~0.2-0.3 s). Container transform (Material: "a search bar into expanded search"): one capsule, rectangle lerped from
+        // the circle to the field's LIVE rectangle (it follows the field up while the keyboard rises), magnifier sliding from the
+        // centre to the field's left inset. The real field + X fade in over the last 20 %. Phone UNVERIFIED (compile-checked).
+        run {
+            val m = morph.value; val cr = circleRect; val hr = chromeRect
+            if (m > 0.001f && barShown < 1f && cr != null && hr != null) {
+                val pr = pillRect ?: cr
+                fun mix(a: Float, z: Float) = a + (z - a) * m
+                val dens = LocalDensity.current
+                val w = mix(cr.width, pr.width); val h = mix(cr.height, pr.height)
+                val iconPx = with(dens) { (29f + (20f - 29f) * m).dp.toPx() }                  // 44 dp x 0.66 glyph -> 20 dp field icon
+                val iconStart = mix((cr.width - iconPx) / 2f, with(dens) { 14.dp.toPx() })
+                Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((mix(cr.left, pr.left) - hr.left).toInt(), (mix(cr.top, pr.top) - hr.top).toInt()) }
+                    .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).graphicsLayer { alpha = 1f - barShown }
+                    .clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape),
+                    contentAlignment = Alignment.CenterStart) {
+                    Icon(MagnifierGlyph, null, tint = androidx.compose.ui.graphics.lerp(Color(0xFF17202C), Ios.Placeholder, m),
+                        modifier = Modifier.padding(start = with(dens) { iconStart.toDp() }).size(with(dens) { iconPx.toDp() }))
+                }
+            }
+        }
         // searchBar — iOS capture 0552-0577: glass pill "Search Tabs" (magnifier, ⊗ clear when typed) + round glass X, sitting
         // just above the keyboard. Cards stay blurred until something is typed; then only matches show, sharp.
         // X: first tap with text clears the query (keyboard stays), tap with empty field closes search.
@@ -345,7 +378,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // searchPillGlass — "make the search bar more liquid glass" (user 2026-12-10): same glass as the overview's
                 // round buttons (haze blur of the cards behind + 62 % white + 0.75 dp bright rim, no drop shadow) instead
                 // of the flat 96 % white pill with a shadow.
-                Row(Modifier.weight(1f).height(45.dp).clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape).padding(horizontal = 14.dp),
+                Row(Modifier.weight(1f).height(45.dp).onGloballyPositioned { pillRect = it.boundsInWindow() }.graphicsLayer { alpha = barShown }.clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -361,7 +394,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     else Icon(Icons.Filled.Mic, "Dictate", tint = Ios.Placeholder,
                         modifier = Modifier.size(20.dp).clip(CircleShape).clickable { b.voiceInto = { query = it }; b.onVoiceSearch?.invoke() })
                 }
-                CircleButton(Icons.Filled.Close, "Close search", size = 45.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { if (query.isNotEmpty()) query = "" else searching = false }
+                CircleButton(Icons.Filled.Close, "Close search", Modifier.graphicsLayer { alpha = barShown }, size = 45.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { if (query.isNotEmpty()) query = "" else searching = false }
             }
             LaunchedEffect(Unit) { fr.requestFocus() }
         } else {
