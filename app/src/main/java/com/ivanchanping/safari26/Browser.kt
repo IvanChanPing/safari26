@@ -272,8 +272,10 @@ class Browser(val ctx: Context) {
     var websiteTint by mutableStateOf(prefs.getBoolean("set:websiteTint", true))
     /** Settings > Tabs > "Landscape Tab Bar" (default on, as iOS): row of tabs above the page in landscape. */
     var landscapeTabBar by mutableStateOf(prefs.getBoolean("set:landscapeTabBar", true))
-    /** Settings > Open Links (iOS safrc-1009): "In Background" = link "Open in New Tab" keeps the current tab showing. */
-    val openLinksInBackground get() = prefs.getString("set:openLinks", "In New Tab") == "In Background"
+    /** Settings > Tabs > Open Links (iOS safrc-1009): "In Background" = a tab opened from a link (long-press "Open in New Tab"
+     *  or a link that opens a new window) is added without switching to it. Default "In Background" (user 2026-12-10: "I don't
+     *  want it to automatically open that tab"); iOS's own default is "In New Tab". */
+    val openLinksInBackground get() = prefs.getString("set:openLinks", "In Background") == "In Background"
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(2)
     /** Run [block] on the I/O pool / on the main thread (used by ImageShare). */
@@ -531,9 +533,16 @@ class Browser(val ctx: Context) {
     }
     fun groupName(s: String): String? = groups.firstOrNull { it.id == s }?.name
 
-    fun newTab(inSpace: String, url: String?, select: Boolean = true): Tab {
+    /** addTab — a tab opened from a link goes right after the tab it came from (user 2026-12-10 "make that tab right next to
+     *  the tab you opened from"); without an opener in the same space it goes at the end, as before. */
+    private fun addTab(t: Tab, opener: Tab?) {
+        val i = opener?.takeIf { it.groupId == t.groupId }?.let { tabs.indexOf(it) } ?: -1
+        if (i >= 0) tabs.add(i + 1, t) else tabs.add(t)
+    }
+
+    fun newTab(inSpace: String, url: String?, select: Boolean = true, opener: Tab? = null): Tab {
         val t = Tab(System.nanoTime(), inSpace, inSpace == SPACE_PRIVATE, null)
-        tabs.add(t)
+        addTab(t, opener)
         if (url != null) load(t, url)
         if (select) select(t)
         save(); return t
@@ -717,10 +726,14 @@ class Browser(val ctx: Context) {
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward }
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> {
                 // target=_blank / window.open: new tab in the same space; GeckoView opens the returned (unopened) session.
+                // linkNewTab — placed right after this tab; Settings > Tabs > Open Links "In Background" keeps this tab
+                // showing and says so in a short toast (otherwise a tap on such a link would look like nothing happened).
                 val nt = Tab(System.nanoTime(), t.groupId, t.private, uri)
-                tabs.add(nt)
+                addTab(nt, t)
                 val ns = ensureSession(nt, open = false)
-                select(nt)
+                val bg = openLinksInBackground
+                if (bg) onToast?.invoke("Opened in a new tab") else select(nt)
+                Diag.log("link newTab background=$bg at=${tabs.indexOf(nt)} opener=${tabs.indexOf(t)}")
                 return GeckoResult.fromValue(ns)
             }
             // Failed page loads show FIREFOX'S OWN error page (android-components browser-errorpages, copied into
@@ -777,7 +790,10 @@ class Browser(val ctx: Context) {
             override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {
                 val h = hostOf(event.uri)
                 main.post {
-                    if (h.isNotBlank() && h !in t.blockedHosts) { t.blockedHosts.add(h); t.blocked = t.blockedHosts.size; if (!t.private) countTracker() }
+                    if (h.isNotBlank() && h !in t.blockedHosts) {
+                        t.blockedHosts.add(h); t.blocked = t.blockedHosts.size; if (!t.private) countTracker()
+                        Diag.log("contentBlocked host=$h")   // once per tracker host per page: shows what the lists stopped
+                    }
                 }
             }
         })

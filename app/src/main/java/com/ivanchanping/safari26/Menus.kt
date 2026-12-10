@@ -593,7 +593,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
         androidx.compose.animation.SharedTransitionLayout(Modifier.align(if (right) Alignment.End else Alignment.Start).offset(x = if (right) 8.dp else (-8).dp)) { Box {
         GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(TransformOrigin(if (right) 0.8f else 0.2f, 0f)), radius = 26.dp, contentAlpha = { groupsDim }) {
             if (spec.isImage) {
-                MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
+                MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url, select = !b.openLinksInBackground, opener = spec.tab); done() }
                 MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
                 // Copy / Share… the picture itself: Firefox's copy-image / share-image (ImageShare.kt).
                 MenuRow("Copy", Icons.Outlined.ContentCopy) {
@@ -612,7 +612,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             if (fav != null) MenuDivider()
             if (fav == null) MenuRow("Open", Icons.Outlined.Explore, enabled = !groupsOpen) { b.load(spec.tab, spec.url); done() }
             // Settings > Open Links: "In Background" adds the tab without switching to it
-            MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url, select = !b.openLinksInBackground); ui.library = false; done() }
+            MenuRow("Open in New Tab", Icons.Outlined.AddBox, enabled = !groupsOpen) { b.newTab(spec.tab.groupId, spec.url, select = !b.openLinksInBackground, opener = spec.tab); ui.library = false; done() }
             Box(Modifier.onGloballyPositioned { c -> groupsRow = androidx.compose.ui.geometry.Offset(c.positionInParent().y, c.size.height.toFloat()) }) {
                 SubMenuRow(groupsOpen, "linkGroups", 26.dp) {
                     MenuRow("Open in Tab Group", Icons.Outlined.FilterNone, trailing = {

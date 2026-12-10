@@ -206,7 +206,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                         Diag.log("hideIp -> $v")
                     }
                     // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
-                    "openlinks" -> ChoicePage(prefs, "set:openLinks", listOf("In New Tab", "In Background"), "In New Tab")
+                    "openlinks" -> ChoicePage(prefs, "set:openLinks", listOf("In New Tab", "In Background"), "In Background")   // default: user 2026-12-10
                     "closetabs" -> ChoicePage(prefs, "set:closeTabs", listOf("Manually", "After One Day", "After One Week", "After One Month"), "Manually")
                     "autofill" -> AutoFillPage(b, prefs) { page = it }
                     "accessibility" -> AccessibilityPage(b, prefs)
@@ -282,7 +282,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         TabLayoutPicker(prefs) { b.tabLayout = it }
         Flag(prefs, "Landscape Tab Bar", "landscapeTabBar", true) { b.landscapeTabBar = it }
         Flag(prefs, "Allow Website Tinting", "websiteTint", true) { b.websiteTint = it }
-        SRow("Open Links", value = prefs.getString("set:openLinks", "In New Tab")) { open("openlinks") }
+        SRow("Open Links", value = prefs.getString("set:openLinks", "In Background")) { open("openlinks") }
         SRow("Close Tabs", value = prefs.getString("set:closeTabs", "Manually"), divider = false) { open("closetabs") }
     }
     // profilesGroup — iOS 1466: one row per profile (Personal first) then blue "New Profile"; before any profile exists only

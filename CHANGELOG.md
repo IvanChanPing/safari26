@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- A tab opened from a link now appears right next to the tab you opened it from. Settings > Tabs > Open Links now starts on In Background, and it also covers links that open a new tab by themselves: you stay on your page and a short note says the tab opened.
 - Strongest Protection now follows the Noise Engine. With Firefox it works like Tor Browser (canvas reads get random data). With Safari it turns on every other protection but keeps Safari's small per-site picture changes, so photo tools keep working. The AdGuard Fingerprint Blocker switch now adds to the browser's protection instead of replacing it.
 - The Quad9 warning page (encrypted DNS lookup failed) now looks like iOS Safari's warning page: red lock, bold title, short text, Show Details and Try Again links, and the way past it ("visit this website") inside the details. Try Again no longer sits under the bottom toolbar. Private Browsing gets a dark version.
 - The first-start Strongest Protection sheet now tells you exactly where to change it later (Settings > Advanced > Advanced Tracking and Fingerprinting Protection > Strongest Protection), and its buttons read Enable Protection and Not Now.
