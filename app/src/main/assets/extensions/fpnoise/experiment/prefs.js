@@ -1,10 +1,10 @@
 /* prefs.js — Safari26 private experiment API (parent process), loaded only because fpnoise is a built-in, privileged add-on
  * (Extension.sys.mjs canUseAPIExperiment / getIsPrivileged builtIn; pattern = Firefox's webcompat add-on experiments).
- * Purpose: apply Strongest Protection's WebRTC relay-only choice and Settings > Extra Hardening (LibreWolf) live, so the
- * user never has to restart the app.
+ * Purpose: apply Strongest Protection's WebRTC relay-only choice, Settings > Extra Hardening (LibreWolf) and
+ * Hide IP Address > Through Tor live, so the user never has to restart the app.
  * Contract: writes only media.peerconnection.ice.relay_only (PeerConnection.sys.mjs reads it for every new
- * RTCPeerConnection and turns iceTransportPolicy "all" into "relay") and the fixed LIBREWOLF list below; returns what
- * it read back. Nothing else is writable. */
+ * RTCPeerConnection and turns iceTransportPolicy "all" into "relay") , the fixed LIBREWOLF list and the TOR_ON / TOR_OFF proxy
+ * prefs below; returns what it read back. Nothing else is writable. */
 "use strict";
 
 /* global ExtensionAPI, Services */
@@ -47,6 +47,17 @@ const LIBREWOLF = {
 };
 /* Set (user value) while the LIBREWOLF values above are ours; the only other pref this API writes. */
 const LIBREWOLF_MARK = "safari26.libreWolf.applied";
+/* TOR_ON / TOR_OFF — Settings > Hide IP Address > Through Tor, live. Browser.kt startupNetPrefs writes TOR_ON at engine
+ * start as DEFAULT values (MOZ_DEFAULT_PREFS); setTorProxy writes the DEFAULT branch the same way, so a hand-set
+ * about:config value still wins, as before. TOR_ON port = TorProxy.SOCKS_PORT (9149, the app's own Tor). TOR_OFF =
+ * Gecko 162's own defaults (StaticPrefList network.proxy.type 5 + socks_remote_dns false; all.js socks "", socks_port 0,
+ * socks_version 5). nsProtocolProxyService observes the whole network.proxy branch (AddObserver PROXY_PREF_BRANCH ->
+ * PrefsChanged) and a default-value change notifies it (Preferences.cpp pref_SetPref valueChanged -> NotifyCallbacks),
+ * so new connections follow at once. Order matters: type first, so turning on never sends a request direct. */
+const TOR_ON = { "network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "network.proxy.socks_port": 9149,
+  "network.proxy.socks_version": 5, "network.proxy.socks_remote_dns": true };
+const TOR_OFF = { "network.proxy.type": 5, "network.proxy.socks": "", "network.proxy.socks_port": 0,
+  "network.proxy.socks_version": 5, "network.proxy.socks_remote_dns": false };
 
 this.safari26Prefs = class Safari26PrefsAPI extends ExtensionAPI {
   getAPI() {
@@ -79,6 +90,31 @@ this.safari26Prefs = class Safari26PrefsAPI extends ExtensionAPI {
           if (on) Services.prefs.setBoolPref(LIBREWOLF_MARK, true);
           else Services.prefs.clearUserPref(LIBREWOLF_MARK);
           return { count: Object.keys(LIBREWOLF).length, mismatched, changed: true };
+        },
+        /* on: Gecko's DEFAULT proxy values point at the app's Tor; off: back to Gecko's own defaults, but only if the
+         * defaults are ours (127.0.0.1:9149), so Gecko's real defaults are never rewritten when Tor was never on.
+         * Returns {mismatched, changed}: names whose effective value is not the wanted one (a hand-set about:config
+         * user value stays on top and is reported "(user value)"), or which threw. */
+        async setTorProxy(on) {
+          const d = Services.prefs.getDefaultBranch("");
+          if (!on && !(d.getStringPref("network.proxy.socks", "") === TOR_ON["network.proxy.socks"] &&
+                       d.getIntPref("network.proxy.socks_port", 0) === TOR_ON["network.proxy.socks_port"])) {
+            return { mismatched: [], changed: false };
+          }
+          const mismatched = [];
+          for (const [name, value] of Object.entries(on ? TOR_ON : TOR_OFF)) {
+            try {
+              if (typeof value === "boolean") d.setBoolPref(name, value);
+              else if (typeof value === "number") d.setIntPref(name, value);
+              else d.setStringPref(name, value);
+              const now = typeof value === "boolean" ? Services.prefs.getBoolPref(name)
+                : typeof value === "number" ? Services.prefs.getIntPref(name) : Services.prefs.getStringPref(name);
+              if (now !== value) mismatched.push(name + (Services.prefs.prefHasUserValue(name) ? " (user value)" : ""));
+            } catch (e) {
+              mismatched.push(name + ": " + e);
+            }
+          }
+          return { mismatched, changed: true };
         },
       },
     };

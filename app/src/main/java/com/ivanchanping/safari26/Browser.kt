@@ -179,7 +179,8 @@ fun deAmp(url: String): String? {
 const val UBO_ID = "uBlock0@raymondhill.net"
 const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
 
-/** startupNetPrefs — prefs read once at engine start (YAML, so they need an app restart):
+/** startupNetPrefs — prefs written into the engine's startup YAML (Gecko DEFAULT values); both are also switched live
+ *  without a restart: Tor by FpNoiseExt (fpnoise/experiment/prefs.js setTorProxy), Quad9 by Quad9Dns.configure:
  *  - Hide IP Address "Through Tor": SOCKS5 127.0.0.1:9149 = the Tor built into this app (TorProxy.kt) with remote DNS so address
  *    lookups go through Tor too (Firefox/Tor Browser prefs network.proxy.type 1 + socks_remote_dns).
  *  - "Block Dangerous Sites" (Quad9): encrypted DNS through https://dns.quad9.net/dns-query, Quad9's malware/phishing-
@@ -315,6 +316,21 @@ class Browser(val ctx: Context) {
         FingerprintPolicy.engineOf(prefs.getString("set:noiseEngine", "Safari")), prefs.getBoolean("set:strongestFp", false), ++fpGeneration,
         adguard = prefs.getBoolean("set:adguardFp", false))   // AdGuard = add-on on top of the engine (user 2026-12-10)
 
+    /** Settings > Hide IP Address changed, live (user 2026-12-10 "should not have to fix anything"): engine settings (tracker
+     *  level + FpNoiseExt pointing Gecko's proxy at the app's Tor or back), then start or stop the built-in Tor. Pages
+     *  wait until Tor reports ON, as at app start. Diag "tor ..." and "fpnoise bg: {type:tor ...}". */
+    fun applyHideIp() {
+        applyEngineSettings()
+        // The proxy switch travels through the fpnoise add-on; if its port is not open right now, FpNoiseExt re-sends on
+        // reconnect, but until then Gecko is not on Tor, so say so instead of failing silently.
+        if (prefs.getString("set:hideIp", "Off")?.startsWith(HIDE_IP_TOR) == true && !FpNoiseExt.connected) {
+            Diag.log("tor live: fpnoise not connected, proxy waits for reconnect"); onToast?.invoke("Reopen Safari26 to finish turning on Tor")
+        }
+        if (prefs.getString("set:hideIp", "Off")?.startsWith(HIDE_IP_TOR) == true) TorProxy.start(ctx, ::torStatus) else TorProxy.stop(ctx)
+    }
+    private fun torStatus(s: String) {
+        main.post { onToast?.invoke(when (s) { "ON" -> "Connected to Tor"; "STARTING" -> "Connecting to Tor…"; else -> "Tor: $s" }) }
+    }
     fun applyEngineSettings() {
         val hideIp = prefs.getString("set:hideIp", "Off") != "Off"
         val track = prefs.getBoolean("set:preventTracking", true) || hideIp
@@ -348,7 +364,8 @@ class Browser(val ctx: Context) {
         // full and baseline target lists and the single canvas / audio noise owner; FpNoiseExt follows the same policy.
         s.setFingerprintingProtectionOverrides(pol.fullOverrides)
         s.setBaselineFingerprintingProtectionOverrides(pol.baselineOverrides)
-        FpNoiseExt.configure(pol, prefs.getBoolean("set:libreWolf", false))   // + Extra Hardening (LibreWolf), live
+        // + Extra Hardening (LibreWolf) and the Tor proxy, both live (fpnoise/experiment/prefs.js)
+        FpNoiseExt.configure(pol, prefs.getBoolean("set:libreWolf", false), prefs.getString("set:hideIp", "Off")?.startsWith(HIDE_IP_TOR) == true)
         // AdGuard uses the existing userscript engine independently of the optional User Scripts master switch.
         UserScripts.configure(pol)
         Diag.log("fpPolicy gen=${pol.generation} scope=${pol.scope} engine=${pol.engine} strongest=${pol.strongest} adguard=${pol.adguard} canvas=${pol.canvasOwner} ext=${pol.extensionMode.wire} full=${pol.fullOverrides}")
@@ -475,9 +492,7 @@ class Browser(val ctx: Context) {
         runtime.setAutocompleteStorageDelegate(logins)   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
         // Hide IP Address > Through Tor: start the built-in Tor (TorProxy.kt); Gecko already points at its SOCKS port
-        if (prefs.getString("set:hideIp", "Off")?.startsWith("Through Tor") == true) TorProxy.start(ctx) { s ->
-            main.post { onToast?.invoke(when (s) { "ON" -> "Connected to Tor"; "STARTING" -> "Connecting to Tor…"; else -> "Tor: $s" }) }
-        }
+        if (prefs.getString("set:hideIp", "Off")?.startsWith("Through Tor") == true) TorProxy.start(ctx, ::torStatus)
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
         FpNoiseExt.install(runtime, fpPolicy)                 // Safari audio noise + Strongest WebRTC relay (live), FpNoiseExt.kt
         UserScripts.install(runtime, ctx)                     // Settings > User Scripts engine (UserScripts.kt)

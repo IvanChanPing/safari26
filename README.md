@@ -18,17 +18,17 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Skips supported Google AMP cache and viewer links, opening the publisher's page while tracking protection is on; can be turned off.
 - Hide IP Address > From Trackers turns on the strongest tracker blocking (websites you visit directly still see your
   IP address). Hide IP Address > Through Tor sends all browsing through Tor, which is built into the app (Guardian
-  Project tor-android; DNS through Tor too), so no website sees your IP address. Applies after reopening the app.
+  Project tor-android; DNS through Tor too), so no website sees your IP address. Applies right away; pages load once Tor has connected.
 
 **Fingerprinting protection**
 - Always on: limits some device details and blocks matching third-party scripts on Firefox's fingerprinting list.
   This does not catch every fingerprinting script, including copies served by the site itself.
 - Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing / All Browsing (default).
   Where it applies, Gecko limits reported screen/window details, processor count, speech voices and the graphics chip name.
-  Canvas and WebGL pictures get small per-site changes from the browser engine (photos and QR codes stay usable). Noise Engine
+  Canvas and WebGL pictures get small per-site changes from the browser engine (most images and codes should stay usable). Noise Engine
   picks the audio side: Firefox's standardized audio, or Safari-style audio changes in pages. A separate AdGuard Fingerprint
   Blocker switch adds AdGuard's page-only blocker on top of this (it also takes over page audio).
-  Safari-style audio changes cover pages and the frames inside them, but not background workers or all audio processing.
+  Safari-style audio changes cover pages and the frames inside them, but not audio processed inside audio worklets.
   With Strongest on, Firefox returns random data for canvas reads (like Tor Browser); Safari keeps small per-site changes.
   The browser selects your main device language; this does not make every language-related signal identical.
 - Strongest Protection (same page, off by default; Safari26 asks once at first start) enables Gecko's broad protections in all browsing, overriding the advanced scope, in the chosen Noise Engine's style

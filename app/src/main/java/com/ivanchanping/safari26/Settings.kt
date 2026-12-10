@@ -200,9 +200,9 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "extensions" -> ExtensionsPage(b, ui)
                     "hideip" -> ChoicePage(prefs, "set:hideIp", listOf("From Trackers", HIDE_IP_TOR, "Off"), "Off") {
                         val v = prefs.getString("set:hideIp", "Off")
-                        b.applyEngineSettings()
-                        // Tor option: built-in Tor (TorProxy.kt) + proxy prefs are set at engine start (startupNetPrefs)
-                        ui.toast = "Reopen Safari26 to apply"
+                        // Tor option, live (user 2026-12-10 "should not have to fix anything"): Browser.applyHideIp starts or
+                        // stops the built-in Tor and FpNoiseExt points Gecko's proxy at it or back; no reopen needed.
+                        b.applyHideIp()
                         Diag.log("hideIp -> $v")
                     }
                     // openLinks / closeTabs — iOS dumps safrc-1009 / safrc-1012 (same check-mark list look)
@@ -447,7 +447,7 @@ private fun AboutPrivacyPage() {
     val sections = listOf(
         null to "Safari is designed to protect your information and enable you to choose what you share. Use Safari settings to remove and block data that websites can use to track you.",
         "Prevent Cross-Site Tracking" to "Some websites use third-party content providers that can follow you from site to site. With this option on, known trackers are blocked, third-party cookies are kept separate for each site, tracker cookies are cleared regularly, bounce trackers are stopped, known tracking codes are removed from links in Private Browsing, and websites are asked not to sell or share your data.",
-        "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked, some device details are always hidden, and your local IP address is never shown to video-call code. In Private Browsing (or everywhere, if you choose All Browsing) websites also get the same protections as Safari: fixed screen and window size, processor count and font list, no list of speech voices, randomised canvas and WebGL drawing, and tracking codes removed from links. Strongest Protection, off unless you turn it on, hides more, but some websites may look or work differently.",
+        "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked, some device details are always hidden, and your local IP address is never shown to video-call code. In Private Browsing (or everywhere, if you choose All Browsing) websites also get Safari-style protections from the browser engine: fixed screen and window size, processor count and font list, no list of speech voices, small per-site changes to canvas and WebGL drawing, small changes to audio readings with the Safari noise engine, and tracking codes removed from links. Some details are hidden, some report common values and some get small changes, so Safari26 does not look identical to Safari on an iPhone, and a test ID that changes between visits does not by itself mean your visits can't be linked. Strongest Protection, off unless you turn it on, hides more, but some websites may look or work differently.",
         "Hide IP Address" to "From Trackers turns on the strongest tracker blocking so known trackers never receive your connection; websites you visit directly still see your IP address. Through Tor sends all browsing through the Tor network, built into this app, so no website sees your IP address (slower, and the first connection takes a little while).",
         "Fraudulent Website Warning" to "When this is on, Safari checks the websites you visit against Google Safe Browsing lists and warns you about suspected phishing or malware sites.",
         "Private Browsing" to "When Private Browsing is on, Safari doesn’t remember the pages you visit, your searches or AutoFill information, and the tabs are not saved. Cookies and website data are thrown away when the tabs close. Screenshots are blocked while Private Browsing is on.",
@@ -856,9 +856,9 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     var engine by remember { mutableStateOf(prefs.getString("set:noiseEngine", "Safari") ?: "Safari") }
     var adguard by remember { mutableStateOf(prefs.getBoolean("set:adguardFp", false)) }
     Group("Noise Engine", footer = (if (adguard) "AdGuard Fingerprint Blocker is on: it adds its own canvas changes on top of the engine chosen here and handles page audio. " else "") +
-        "Canvas and WebGL pictures get small per-site changes from the browser engine, so photos and QR codes keep working. " +
+        "Canvas and WebGL pictures get small per-site changes from the browser engine, so most images and codes should keep working. " +
         (if (engine == "Safari" && adguard) "Safari's audio changes are paused while AdGuard runs."
-        else if (engine == "Safari") "Safari adds Safari-style changes to audio readings in pages and their frames; background workers and some audio processing are not covered. Status: ${FpNoiseExt.status.value}."
+        else if (engine == "Safari") "Safari adds Safari-style changes to audio readings in pages and their frames; audio processed inside audio worklets is not covered. Status: ${FpNoiseExt.status.value}."
         else "Firefox uses standardized audio.") + " With Strongest on, Firefox returns random data for canvas reads, like Tor Browser; Safari keeps the small per-site changes. Changes apply to pages you open or reload.") {
         listOf("Safari", "Firefox").forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < 1,
@@ -882,7 +882,7 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     // at first start by Tabs.kt StrongestAskSheet). Supersedes "Make Strongest on by default" from earlier the same day.
     // Per Noise Engine since 2026-12-10 (user: "advanced protection do different things depending on ... Firefox or Safari"):
     // FingerprintPolicy "+AllTargets" for Firefox, SAFARI_STRONGEST for Safari.
-    Group(footer = "Off by default. When on, every fingerprinting protection in the browser engine applies in all browsing, in the style of the Noise Engine above: with Firefox, canvas reads return random data, like Tor Browser; with Safari, pictures keep small per-site changes and canvas reads by third-party scripts are blocked. It hides more but does not make everyone look alike. Some websites may look or work differently, such as some video calls, and photo editors with Firefox. Changes apply right away. Safari-style screen sizes are still planned.") {
+    Group(footer = "Off by default. When on, the browser engine's fingerprinting protections apply in all browsing, in the style of the Noise Engine above: with Firefox, all of them, and canvas reads return random data, like Tor Browser; with Safari, all except the ones that would replace pictures with random data, so pictures keep small per-site changes, and pictures inside frames from other websites can't be read. It hides more but does not make everyone look alike. Some websites may look or work differently, such as some video calls, and photo editors with Firefox. Changes apply right away. Safari-style screen sizes are still planned.") {
         Flag(prefs, "Strongest Protection", "strongestFp", false, divider = false) { b.applyEngineSettings() }
     }
 }
