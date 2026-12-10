@@ -444,7 +444,7 @@ private fun AboutPrivacyPage() {
     val sections = listOf(
         null to "Safari is designed to protect your information and enable you to choose what you share. Use Safari settings to remove and block data that websites can use to track you.",
         "Prevent Cross-Site Tracking" to "Some websites use third-party content providers that can follow you from site to site. With this option on, known trackers are blocked, third-party cookies are kept separate for each site, tracker cookies are cleared regularly, bounce trackers are stopped, known tracking codes are removed from links in Private Browsing, and websites are asked not to sell or share your data.",
-        "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked, some device details are always hidden, and your local IP address is never shown to video-call code. In Private Browsing (or everywhere, if you choose All Browsing) websites also get the same protections as Safari: fixed screen and window size, processor count and font list, no list of speech voices, randomised canvas and WebGL drawing, and tracking codes removed from links. Strongest Protection goes further and makes everyone using it look the same.",
+        "Advanced Tracking and Fingerprinting Protection" to "Known fingerprinting scripts are blocked, some device details are always hidden, and your local IP address is never shown to video-call code. In Private Browsing (or everywhere, if you choose All Browsing) websites also get the same protections as Safari: fixed screen and window size, processor count and font list, no list of speech voices, randomised canvas and WebGL drawing, and tracking codes removed from links. Strongest Protection, off unless you turn it on, hides more, but some websites may look or work differently.",
         "Hide IP Address" to "From Trackers turns on the strongest tracker blocking so known trackers never receive your connection; websites you visit directly still see your IP address. Through Tor sends all browsing through the Tor network, built into this app, so no website sees your IP address (slower, and the first connection takes a little while).",
         "Fraudulent Website Warning" to "When this is on, Safari checks the websites you visit against Google Safe Browsing lists and warns you about suspected phishing or malware sites.",
         "Private Browsing" to "When Private Browsing is on, Safari doesn’t remember the pages you visit, your searches or AutoFill information, and the tabs are not saved. Cookies and website data are thrown away when the tabs close. Screenshots are blocked while Private Browsing is on.",
@@ -851,20 +851,32 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     // Contract: AdGuard runs in all pages/frames, disables our noise, and shows registration errors in this footer.
     // Verification: resolver and desktop lab; Compose screen is not exercised by the desktop rig.
     var engine by remember { mutableStateOf(prefs.getString("set:noiseEngine", "Safari") ?: "Safari") }
-    Group("Noise Engine", footer = (if (engine == "Safari") "Safari is a page-only preview of Safari-style canvas and audio changes; background workers and some audio processing are not covered. With Strongest on, Firefox owns canvas and this preview adds audio changes only. Safari-style canvas under Strongest is still planned. Status: ${FpNoiseExt.status.value}."
-        else if (engine == "AdGuard") "AdGuard FingerprintingBlocker (LGPL-3.0): fakes canvas readings in all pages and frames (its audio faking did not change our test page's audio reading), with a key per domain renewed after 24 hours. Notifications are off. Safari noise and Firefox canvas randomization are off, including under Strongest. Page scripts only; workers are not covered. Status: ${UserScripts.status.value}."
+    var adguard by remember { mutableStateOf(prefs.getBoolean("set:adguardFp", false)) }
+    Group("Noise Engine", footer = (if (adguard) "AdGuard Fingerprint Blocker is on, so it handles page canvas and audio instead of the engine chosen here. " else "") +
+        (if (engine == "Safari") "Safari is a page-only preview of Safari-style canvas and audio changes; background workers and some audio processing are not covered. With Strongest on, Firefox owns canvas and this preview adds audio changes only. Safari-style canvas under Strongest is still planned. Status: ${FpNoiseExt.status.value}."
         else "Firefox uses its native canvas and WebGL protection and standardized audio. Strongest may block canvas readback instead of adding small changes.") + " Changes apply to pages you open or reload.") {
-        listOf("Safari", "Firefox", "AdGuard").forEachIndexed { i, name ->
-            SRow(name, chevron = false, divider = i < 2,
+        listOf("Safari", "Firefox").forEachIndexed { i, name ->
+            SRow(name, chevron = false, divider = i < 1,
                 trailing = { if (engine == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
                 engine = name; prefs.edit().putString("set:noiseEngine", name).commit(); b.applyEngineSettings()
                 Diag.log("noiseEngine -> $name")
             }
         }
     }
-    // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection"); ON by default (user 2026-12-10 "Make Strongest on by default")
-    Group(footer = "Strongest enables Gecko's broad fingerprinting protections in all browsing. It reduces identifying details but does not make everyone look alike. Safari-style screen sizes and Safari canvas under Strongest are still planned. AdGuard, when selected, owns page canvas instead. Some websites may look or work differently. After restart, video calls require relay servers supplied by the calling website.") {
-        Flag(prefs, "Strongest Protection", "strongestFp", true, divider = false) { b.applyEngineSettings() }
+    // adguardFpRow — AdGuard moved from a Noise Engine choice to its own optional switch (user 2026-12-10 "Adguard I thought
+    // could be an optional toggle like the u block"); same row look as Block Ads. On = AdGuard owns page canvas/audio
+    // (FingerprintPolicy Engine.ADGUARD via Browser.resolveFpPolicy); off = the Noise Engine above decides. An old
+    // "AdGuard" engine choice is moved to this switch at start-up (Browser init).
+    Group(footer = "AdGuard FingerprintingBlocker (LGPL-3.0) fakes canvas readings in all pages and frames (its audio faking did not change our test page's audio reading), with a key per domain renewed after 24 hours. Notifications are off. While it is on, Safari noise and Firefox canvas randomization are off, including under Strongest. Page scripts only; workers are not covered. Status: ${UserScripts.status.value}.") {
+        SRow("AdGuard Fingerprint Blocker", chevron = false, divider = false, trailing = {
+            IosToggle(adguard) { adguard = it; prefs.edit().putBoolean("set:adguardFp", it).commit(); b.applyEngineSettings(); Diag.log("adguardFp -> $it") }
+        })
+    }
+    // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection"); OFF by default since
+    // 2026-12-10 (user: everyday protection that keeps sites working by default, the real strongest as an opt-in; asked once
+    // at first start by Tabs.kt StrongestAskSheet). Supersedes "Make Strongest on by default" from earlier the same day.
+    Group(footer = "Off by default. When on, every fingerprinting protection in the browser engine applies in all browsing, overriding the choices above. It hides more but does not make everyone look alike. Some websites may look or work differently, and after a restart video calls need relay servers supplied by the calling website. Safari-style screen sizes and Safari canvas under Strongest are still planned.") {
+        Flag(prefs, "Strongest Protection", "strongestFp", false, divider = false) { b.applyEngineSettings() }
     }
 }
 

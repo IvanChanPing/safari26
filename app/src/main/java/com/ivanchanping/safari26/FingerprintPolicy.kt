@@ -4,14 +4,15 @@ package com.ivanchanping.safari26
  * FingerprintPolicy.kt — the ONE place that decides fingerprinting behaviour (package A of the peer design
  * agent-work/Codex/2026-10-29-read-this-chat-gpt-ses-https/docs/SAFARI_FP_IMPLEMENTATION_DESIGN.md §3).
  * Inputs: Settings > Advanced Tracking and Fingerprinting Protection scope (Off / Private Browsing / All Browsing),
- * Noise Engine (Safari / Firefox / AdGuard) and Strongest Protection. Output: an immutable ResolvedPolicy that Browser
+ * Noise Engine (Safari / Firefox), the AdGuard Fingerprint Blocker switch (= Engine.ADGUARD, Browser.resolveFpPolicy) and
+ * Strongest Protection. Output: an immutable ResolvedPolicy that Browser
  * .applyEngineSettings (engine), FpNoiseExt (extension) and Settings (status text) all read, so they cannot disagree.
  *  - Off means the advanced protection is off; Gecko's baseline protection stays on (baselineEnabled is always true).
  *  - Exactly one noise owner per readout: GECKO, SAFARI_PREVIEW or ADGUARD (both script engines cover pages only).
  *  - Strongest = "+AllTargets" in every context; canvas stays with Gecko except when AdGuard explicitly owns it.
  *  - Safari mode here is a PREVIEW (page world only, no workers, no native graph); capabilityStatus says so.
  * Purpose: AdGuard owns page canvas/audio in all scopes, including Strongest; no Safari noise or Gecko canvas noise.
- * Invocation: Noise Engine > AdGuard, consumed by Browser and UserScripts.
+ * Invocation: AdGuard Fingerprint Blocker switch, consumed by Browser and UserScripts.
  * Contract: Strongest keeps AllTargets with explicit canvas exclusions; baseline excludes the same targets.
  * Verification: tools/FingerprintPolicyCheck.kt covers all 36 engine/scope/Strongest/context combinations.
  */

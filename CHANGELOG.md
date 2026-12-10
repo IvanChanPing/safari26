@@ -9,6 +9,9 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Strongest Protection is now off by default. Safari26 asks once, in an iOS-style sheet at first start, whether you want to turn it on.
+- AdGuard's fingerprint blocker is now its own switch under Advanced Tracking and Fingerprinting Protection instead of a Noise Engine choice. If you had picked AdGuard, the switch is turned on for you.
+- The privacy explanation no longer says Strongest makes everyone look the same.
 - Quad9 encrypted DNS no longer quietly falls back to ordinary DNS. If a lookup fails you get a warning page with Try Again, or Continue Anyway for that website until you restart the app.
 - Tracker blocking now really applies to tabs and link previews, including the strict social-tracker list.
 - Link previews keep the cookies and website data of the profile you opened them from.

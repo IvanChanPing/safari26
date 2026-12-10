@@ -116,6 +116,7 @@ class Ui {
     var hideToolbar by mutableStateOf(false)
     var security by mutableStateOf(false)
     var privateIntro by mutableStateOf(false)
+    var strongestAsk by mutableStateOf<((Boolean) -> Unit)?>(null)   // first-start Strongest question (Tabs.kt StrongestAskSheet)
     var permission by mutableStateOf<PermissionAsk?>(null)
     var toast by mutableStateOf<String?>(null)
     var customize by mutableStateOf(false)
@@ -125,7 +126,7 @@ class Ui {
     var backHistory by mutableStateOf(false)          // long-press Back: back-history popover over the bar
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
     fun anyOpen() = webAlert != null || clearHistory || pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
-        addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize || settings
+        addBookmark != null || alert != null || link != null || textPill || security || privateIntro || strongestAsk != null || permission != null || customize || settings
     /** Purpose: dismiss the top UI before Back reaches Gecko history. Invocation: BrowserScreen's system Back handler.
      * Contract: preview dismissal clears its navigation owner and releases its session; the disposed grow effect cannot
      * start a late load. Visual: Back dismisses the retained page-sized preview cover. Verification: phone UNVERIFIED. */
@@ -138,6 +139,7 @@ class Ui {
             link != null -> { previewOpen?.releasePreview(); previewOpen = null; link = null }
             previewOpen != null -> { previewOpen?.releasePreview(); previewOpen = null }
             privateIntro -> privateIntro = false
+            strongestAsk != null -> strongestAsk?.invoke(false)   // Back = Not Now
             manageGroups -> manageGroups = false
             security -> security = false
             privacy -> privacy = false
@@ -476,6 +478,19 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (ui.overview && ui.overviewBarAlpha > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ui.overviewBarAlpha }) { bars() }
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
+        // strongestAsk — Strongest Protection is off by default (user 2026-12-10); ask once at first start. Already on
+        // (an explicit earlier choice) = nothing to ask. Answer is saved, applied live and logged (Diag "strongestAsk").
+        LaunchedEffect(Unit) {
+            val p = b.prefs
+            if (!p.getBoolean("strongestAsked", false)) {
+                if (p.getBoolean("set:strongestFp", false)) p.edit().putBoolean("strongestAsked", true).apply()
+                else ui.strongestAsk = { on ->
+                    p.edit().putBoolean("strongestAsked", true).putBoolean("set:strongestFp", on).commit()
+                    ui.strongestAsk = null; b.applyEngineSettings(); Diag.log("strongestAsk answer on=$on")
+                }
+            }
+        }
+        Overlay(ui.strongestAsk) { StrongestAskSheet(b, it) }
         // A bookmark-row preview has its copy under the bars, below sheets. Drop this sheet without a fade only when
         // that copy takes ownership, so the first-frame fence cannot hide the source behind a lingering Library layer.
         Overlay(ui.library, exit = if (ui.previewOpen != null) ExitTransition.None else fadeOut(tween(Dur.FADE, easing = IosEase))) { LibrarySheet(b, ui) }

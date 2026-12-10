@@ -81,7 +81,7 @@ object Gecko {
             // default_address_only hide local addresses, proxy_only_if_behind_proxy keeps WebRTC inside a proxy (LibreWolf),
             // relay_only (Strongest mode) blocked every candidate. Prefetch off + cross-origin referrer trimmed = LibreWolf,
             // only with Settings > Extra Hardening (LibreWolf) on (user 2026-12-09: "LibreWolf is a little too aggressive").
-            val relayOnly = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:strongestFp", true)
+            val relayOnly = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:strongestFp", false)
             val libreWolf = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:libreWolf", false)
             runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n  layout.accessiblecaret.always_tilt: true\n" +
                 "  media.peerconnection.ice.no_host: true\n  media.peerconnection.ice.default_address_only: true\n" +
@@ -295,7 +295,15 @@ class Browser(val ctx: Context) {
     /** Text selection shown (Selection) or hidden (null) in [GeckoSession]; BrowserScreen shows SelectionBar for it. */
     var onSelection: ((GeckoSession, GeckoSession.SelectionActionDelegate.Selection?) -> Unit)? = null
     val runtime: GeckoRuntime = Gecko.runtime(ctx, fontFactor)
-    init { applyEngineSettings() }
+    init {
+        // adguardFp — AdGuard moved from a Noise Engine choice to its own switch (user 2026-12-10 "optional toggle like the
+        // u block"); an old "AdGuard" engine choice becomes Safari + the switch on, before the first policy is resolved.
+        if (prefs.getString("set:noiseEngine", "Safari") == "AdGuard") {
+            prefs.edit().putString("set:noiseEngine", "Safari").putBoolean("set:adguardFp", true).commit()
+            Diag.log("noiseEngine AdGuard moved to adguardFp switch")
+        }
+        applyEngineSettings()
+    }
 
     /** applyEngineSettings — pushes the Safari Settings switches (prefs "set:<key>", written by Settings.kt) into the
      *  live Gecko runtime, no restart. Called at startup and whenever one of these switches is flipped.
@@ -316,7 +324,7 @@ class Browser(val ctx: Context) {
     private var fpGeneration = 0
     var fpPolicy: FingerprintPolicy.Resolved = resolveFpPolicy(); private set
     private fun resolveFpPolicy() = FingerprintPolicy.resolve(FingerprintPolicy.scopeOf(prefs.getString("set:fpProtect", "All Browsing")),
-        FingerprintPolicy.engineOf(prefs.getString("set:noiseEngine", "Safari")), prefs.getBoolean("set:strongestFp", true), ++fpGeneration)
+        FingerprintPolicy.engineOf(if (prefs.getBoolean("set:adguardFp", false)) "AdGuard" else prefs.getString("set:noiseEngine", "Safari")), prefs.getBoolean("set:strongestFp", false), ++fpGeneration)
 
     fun applyEngineSettings() {
         val hideIp = prefs.getString("set:hideIp", "Off") != "Off"

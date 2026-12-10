@@ -25,11 +25,12 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
   This does not catch every fingerprinting script, including copies served by the site itself.
 - Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing / All Browsing (default).
   Where it applies, Gecko limits reported screen/window details, processor count, speech voices and the graphics chip name.
-  Noise Engine offers Firefox's native canvas/WebGL protection and standardized audio, or page-only Safari and AdGuard previews.
+  Noise Engine offers Firefox's native canvas/WebGL protection and standardized audio, or a page-only Safari preview. A separate
+  AdGuard Fingerprint Blocker switch hands page canvas and audio to AdGuard's page-only blocker instead.
   Safari's preview uses Safari-style canvas and audio changes, but does not cover workers or all audio processing.
-  With Strongest on, Safari mode keeps Gecko canvas protection and adds preview audio only; AdGuard owns page canvas when selected.
+  With Strongest on, Safari mode keeps Gecko canvas protection and adds preview audio only; AdGuard owns page canvas when its switch is on.
   The browser selects your main device language; this does not make every language-related signal identical.
-- Strongest Protection (same page, on by default) enables Gecko's broad protections in all browsing, overriding the advanced scope.
+- Strongest Protection (same page, off by default; Safari26 asks once at first start) enables Gecko's broad protections in all browsing, overriding the advanced scope.
   It reduces identifying details but does not make everyone look alike. Safari-style screen sizes and Safari canvas under Strongest
   are still planned. Video calls require relay servers supplied by the calling website after an app restart.
 - Video-call code (WebRTC) never sees your local IP address, and stays inside a proxy when you use one.

@@ -915,6 +915,35 @@ fun PrivateIntroSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     }
 }
 
+/** strongestAskSheet — first-start question (user 2026-12-10: Strongest "off by default ... an iOS style notice like some of
+ *  the other ones from the first start, asking the user if they want to turn it on"). Same layout as PrivateIntroSheet:
+ *  icon, title, three paragraphs, blue "Turn On" pill, "Not Now" pill. White in normal browsing, dark in Private Browsing.
+ *  Invocation: BrowserScreen Overlay(ui.strongestAsk), once (pref strongestAsked); Back = Not Now (Ui.closeTop).
+ *  Diag: "strongestAsk shown" / "strongestAsk answer on=". Phone UNVERIFIED (compile-checked in CI). */
+@Composable
+fun StrongestAskSheet(b: Browser, answer: (Boolean) -> Unit) {
+    val dark = b.space == SPACE_PRIVATE
+    LaunchedEffect(Unit) { Diag.log("strongestAsk shown") }
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.sheet().fillMaxWidth().statusBarsPadding().padding(top = 40.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
+            .background(if (dark) Color(0xFF1C1C1E) else Color.White).navigationBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Outlined.Shield, null, Modifier.size(64.dp), tint = if (dark) Color.White else Ios.Blue)
+            Spacer(Modifier.height(18.dp))
+            Text("Strongest Fingerprint Protection", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = if (dark) Color.White else Color.Black, textAlign = TextAlign.Center))
+            Spacer(Modifier.height(12.dp))
+            listOf(
+                "Safari26 already hides many details that websites use to recognise your phone.",
+                "Strongest Protection hides more by turning on every fingerprinting protection in the browser engine for all browsing. Some websites may look or work differently, and after a restart video calls need relay servers.",
+                "You can change this later in Settings."
+            ).forEach { Text(it, style = TextStyle(fontSize = 15.sp, color = if (dark) Color(0xFFD1D1D6) else Color(0xFF3C3C43), textAlign = TextAlign.Center), modifier = Modifier.padding(bottom = 10.dp)) }
+            Spacer(Modifier.weight(1f, fill = false).height(24.dp))
+            BluePill("Turn On Strongest Protection", Modifier.fillMaxWidth()) { answer(true) }
+            Spacer(Modifier.height(10.dp))
+            BluePill("Not Now", Modifier.fillMaxWidth(), color = if (dark) Color(0xFF2C2C2E) else Ios.Fill, textColor = if (dark) Color.White else Color.Black) { answer(false) }
+        }
+    }
+}
+
 /** privateEmpty — grey raised hand + "Private Browsing" explainer (Private space with no tabs). */
 @Composable fun PrivateEmpty(b: Browser, ui: Ui) { Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E))) { PrivateEmptyBody() } }
 
