@@ -455,7 +455,10 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     var showPreview by remember { mutableStateOf(!spec.isImage) }
     var groupsOpen by remember { mutableStateOf(false) }
     val previewSession = remember {
-        GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(spec.tab.private).build()).also { s ->
+        // The live website preview uses the same tracker gate and profile cookie jar as its source tab.
+        GeckoSession(GeckoSessionSettings.Builder().useTrackingProtection(true)
+            .apply { b.profileOfSpace(spec.tab.groupId).takeIf { it.isNotEmpty() }?.let { contextId(it) } }
+            .usePrivateMode(spec.tab.private).build()).also { s ->
             // DBG/preview — user screenshot 2026-12-10 7:44: the preview card stayed blank white (hollandholsteinshow.nl).
             // Trace load + first paint of the preview session; remove once the cause is known.
             val t0 = android.os.SystemClock.uptimeMillis()

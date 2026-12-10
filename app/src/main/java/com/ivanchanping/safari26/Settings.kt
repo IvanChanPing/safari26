@@ -292,12 +292,18 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         b.profiles.forEach { p -> SRow(p.name) { open("profile:${p.id}") } }
         SRow("New Profile", chevron = false, color = Ios.Blue, divider = false) { open("newprofile") }
     }
-    Group("Privacy & Security", link = "About Safari & Privacy…", onLink = { open("about") }) {
+    // Quad9's restart/consent boundary uses the standard grey group footer beside the existing privacy link.
+    Group("Privacy & Security", footer = "Quad9 uses encrypted DNS only. If a lookup fails, a warning lets you try again or continue using network DNS for that site and its subdomains in all tabs until restart. Continuing lets the network see the site's name. Reopen Safari26 after changing this switch.",
+        link = "About Safari & Privacy…", onLink = { open("about") }) {
         Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
         // deAmpRow — Android-only (user 2026-12-09 "AMP redirect should be optional"): Google AMP links open the publisher page
         Flag(prefs, "Open AMP Links as Original Page", "deAmp", true)
-        // blockAdsRow — Android/Brave-only (user 2026-12-09): uBlock Origin on/off (Browser.setBlockAds)
-        Flag(prefs, "Block Ads", "blockAds", false) { b.setBlockAds(it) }
+        // blockAdsRow — the toggle reflects installed/enabled uBlock, never an unconfirmed install request.
+        // Browser.refreshExtensions updates this observable list after install, enable, disable and removal.
+        val adsEnabled = b.extensions.any { it.id == UBO_ID && it.metaData.enabled }
+        SRow("Block Ads", value = if (adsEnabled) "Normal browsing" else null, chevron = false, trailing = {
+            IosToggle(adsEnabled) { b.setBlockAds(it) }
+        })
         // userScriptsRow — Android-only (user 2026-12-09): opens the User Scripts page (UserScriptsPage)
         SRow("User Scripts", value = if (UserScripts.master.value) "On" else "Off") { open("userscripts") }
         // libreWolfRow — Android-only, off by default (user 2026-12-09 "LibreWolf is a little too aggressive"): no link
@@ -845,9 +851,9 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     // Contract: AdGuard runs in all pages/frames, disables our noise, and shows registration errors in this footer.
     // Verification: resolver and desktop lab; Compose screen is not exercised by the desktop rig.
     var engine by remember { mutableStateOf(prefs.getString("set:noiseEngine", "Safari") ?: "Safari") }
-    Group("Noise Engine", footer = (if (engine == "Safari") "Safari: pixels get a tiny change of up to 3 steps worked out from their colour and a secret key for each site (flat areas stay as they are). Audio readings get Safari's small random changes. This is a preview that runs in web pages only, not in background workers. Status: ${FpNoiseExt.status.value}."
+    Group("Noise Engine", footer = (if (engine == "Safari") "Safari is a page-only preview of Safari-style canvas and audio changes; background workers and some audio processing are not covered. With Strongest on, Firefox owns canvas and this preview adds audio changes only. Safari-style canvas under Strongest is still planned. Status: ${FpNoiseExt.status.value}."
         else if (engine == "AdGuard") "AdGuard FingerprintingBlocker (LGPL-3.0): fakes canvas readings in all pages and frames (its audio faking did not change our test page's audio reading), with a key per domain renewed after 24 hours. Notifications are off. Safari noise and Firefox canvas randomization are off, including under Strongest. Page scripts only; workers are not covered. Status: ${UserScripts.status.value}."
-        else "Firefox: 20 to 255 single bits are flipped in random pixels from a key that lasts the whole browsing session and depends on the picture. Audio uses Firefox's fixed maths instead of random changes.") + " Changes apply to pages you open or reload.") {
+        else "Firefox uses its native canvas and WebGL protection and standardized audio. Strongest may block canvas readback instead of adding small changes.") + " Changes apply to pages you open or reload.") {
         listOf("Safari", "Firefox", "AdGuard").forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < 2,
                 trailing = { if (engine == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
@@ -857,7 +863,7 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
         }
     }
     // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection"); ON by default (user 2026-12-10 "Make Strongest on by default")
-    Group(footer = "Strongest protection makes this browser look the same as every other browser using it, in all browsing: fixed time zone, screen size, fonts and timers, randomised drawing, and video calls only through relay servers so your IP address is never shown. Some websites may look or work differently. Video call changes apply after you restart the app.") {
+    Group(footer = "Strongest enables Gecko's broad fingerprinting protections in all browsing. It reduces identifying details but does not make everyone look alike. Safari-style screen sizes and Safari canvas under Strongest are still planned. AdGuard, when selected, owns page canvas instead. Some websites may look or work differently. After restart, video calls require relay servers supplied by the calling website.") {
         Flag(prefs, "Strongest Protection", "strongestFp", true, divider = false) { b.applyEngineSettings() }
     }
 }

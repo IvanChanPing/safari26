@@ -9,6 +9,14 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Quad9 encrypted DNS no longer quietly falls back to ordinary DNS. If a lookup fails you get a warning page with Try Again, or Continue Anyway for that website until you restart the app.
+- Tracker blocking now really applies to tabs and link previews, including the strict social-tracker list.
+- Link previews keep the cookies and website data of the profile you opened them from.
+- Extra Hardening now also stops early connections to the top search suggestion.
+- User-script downloads now use the browser's own network settings, including Tor.
+- Noise Engine readiness now ignores outdated or incompatible replies.
+- Block Ads now shows whether uBlock Origin is actually installed and turned on.
+- The privacy descriptions now say what the browser does today and which Safari-style protections are still coming.
 - Safari audio noise no longer breaks websites' sound tests: they showed "Permission denied to access property length" (iphey did) because the noise code passed its own private copy of the call's arguments to the page. Sound readings now get Safari's small random changes instead of an error.
 - Website permission prompts now have Allow This Time: the website gets it for this visit only, nothing is saved, and it asks again once that tab goes to another website, closes, or the browser restarts.
 - Search Tabs: fixed the flash at the very end of closing search, where the magnifier could vanish for a frame and the closing X's glass looked doubled under it.

@@ -21,6 +21,7 @@ object FpNoiseExt {
     private const val URL = "resource://android/assets/extensions/fpnoise/"
     private var port: WebExtension.Port? = null
     private var desired: FingerprintPolicy.Resolved? = null
+    private var installedVersion: String? = null
     var state = State.UNINITIALIZED; private set
     /** Human-readable state for Settings ("Ready", "Starting…", "Error: …"). */
     val status = mutableStateOf("Starting…")
@@ -35,6 +36,7 @@ object FpNoiseExt {
             // private-browsing permission must be finished BEFORE the delegate and the first configuration
             c.setAllowedInPrivateBrowsing(e, true).accept({ allowed ->
                 state = State.PRIVATE_PERMISSION_READY
+                installedVersion = (allowed ?: e).metaData.version
                 (allowed ?: e).setMessageDelegate(delegate, "safari26Fp")
                 Diag.log("fpnoise installed v${(allowed ?: e).metaData.version}, private allowed")
             }, { err -> fail("private-permission", "$err") })
@@ -45,7 +47,10 @@ object FpNoiseExt {
         override fun onConnect(p: WebExtension.Port) {
             port = p; state = State.PORT_CONNECTED
             p.setDelegate(object : WebExtension.PortDelegate {
-                override fun onPortMessage(message: Any, p: WebExtension.Port) { onMessage(message as? JSONObject ?: return) }
+                // Only the current connection may acknowledge or fail the current configuration.
+                override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                    if (port === p) onMessage(message as? JSONObject ?: return)
+                }
                 override fun onDisconnect(p: WebExtension.Port) {
                     if (port === p) { port = null; state = State.NOT_READY; status.value = "Not ready (reconnecting)"; Diag.log("fpnoise port disconnected") }
                 }
@@ -64,11 +69,26 @@ object FpNoiseExt {
         Diag.log("fpnoise configure gen=${d.generation} mode=${d.extensionMode.wire}")
     }
 
+    /** Purpose: validate the producer contract before marking the Noise Engine ready.
+     * Invocation: current native port messages. Contract: generation, schema, installed version and exact capabilities
+     * must match background.js; incompatible replies do not grant readiness. Verification: producer read + parser. */
     private fun onMessage(m: JSONObject) {
         val gen = m.optInt("generation", -1)
         val want = desired?.generation ?: -1
         when (m.optString("type")) {
             "ready" -> if (gen == want) {
+                val mode = desired?.extensionMode?.wire ?: return
+                val expected = when {
+                    mode.endsWith("preview") -> setOf("page-canvas-preview", "page-audio-preview")
+                    mode.endsWith("audio") -> setOf("page-audio-preview")
+                    else -> emptySet()
+                }
+                val caps = m.optJSONArray("capabilities")
+                val actual = if (caps == null) null else (0 until caps.length()).map { caps.optString(it) }.toSet()
+                if (m.optInt("schema", -1) != 1 || installedVersion == null || m.optString("extensionVersion") != installedVersion || actual != expected) {
+                    Diag.log("fpnoise incompatible ready ignored gen=$gen")
+                    return
+                }
                 readyGeneration = gen; state = State.READY
                 status.value = if (desired?.extensionMode == FingerprintPolicy.ExtensionMode.OFF) "Off" else "Ready (page preview, applies to pages you open or reload)"
                 Diag.log("fpnoise ready gen=$gen caps=${m.optJSONArray("capabilities")} v=${m.optString("extensionVersion")}")

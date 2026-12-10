@@ -61,7 +61,7 @@ object Gecko {
         rt ?: run {
             val isolate = ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
             val blocking = ContentBlocking.Settings.Builder()
-                .antiTracking(ContentBlocking.AntiTracking.STRICT)
+                .antiTracking(ContentBlocking.AntiTracking.STRICT or ContentBlocking.AntiTracking.STP)
                 .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
                 .strictSocialTrackingProtection(true)
                 .cookieBehavior(isolate)
@@ -115,7 +115,10 @@ object Gecko {
                 .fontSizeFactor(fontFactor)
                 .consoleOutput(false)
                 .build()
-            GeckoRuntime.create(ctx.applicationContext, settings).also { rt = it }
+            GeckoRuntime.create(ctx.applicationContext, settings).also {
+                Quad9Dns.configure(it, ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:quad9", false))
+                rt = it
+            }
         }
     }
 }
@@ -194,13 +197,13 @@ const val UBO_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-
  *  - Hide IP Address "Through Tor": SOCKS5 127.0.0.1:9149 = the Tor built into this app (TorProxy.kt) with remote DNS so address
  *    lookups go through Tor too (Firefox/Tor Browser prefs network.proxy.type 1 + socks_remote_dns).
  *  - "Block Dangerous Sites" (Quad9): encrypted DNS through https://dns.quad9.net/dns-query, Quad9's malware/phishing-
- *    blocking resolver (no Google), TRR mode 2 = DoH first. */
+ *    blocking resolver (no Google), TRR mode 3 = encrypted DNS only; Quad9Dns owns explicit session exceptions. */
 fun startupNetPrefs(ctx: Context): String {
     val p = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE)
     val sb = StringBuilder()
     if (p.getString("set:hideIp", "Off")?.startsWith("Through Tor") == true) sb.append("  network.proxy.type: 1\n  network.proxy.socks: \"127.0.0.1\"\n" +
         "  network.proxy.socks_port: ${TorProxy.SOCKS_PORT}\n  network.proxy.socks_version: 5\n  network.proxy.socks_remote_dns: true\n")
-    if (p.getBoolean("set:quad9", false)) sb.append("  network.trr.mode: 2\n  network.trr.uri: \"https://dns.quad9.net/dns-query\"\n")
+    if (p.getBoolean("set:quad9", false)) sb.append("  network.trr.mode: 3\n  network.trr.uri: \"https://dns.quad9.net/dns-query\"\n")
     return sb.toString()
 }
 const val HIDE_IP_TOR = "Through Tor"
@@ -320,7 +323,9 @@ class Browser(val ctx: Context) {
         val track = prefs.getBoolean("set:preventTracking", true) || hideIp
         val noCookies = prefs.getBoolean("set:blockAllCookies", false)
         val cb = runtime.settings.contentBlocking
-        cb.setAntiTracking(if (track) ContentBlocking.AntiTracking.STRICT else ContentBlocking.AntiTracking.NONE)
+        // Session builders enable the classifier; keep known fingerprint lists even when general tracking is off.
+        cb.setAntiTracking(if (track) ContentBlocking.AntiTracking.STRICT or ContentBlocking.AntiTracking.STP
+            else ContentBlocking.AntiTracking.FINGERPRINTING)
         cb.setEnhancedTrackingProtectionLevel(if (track) ContentBlocking.EtpLevel.STRICT else ContentBlocking.EtpLevel.NONE)
         val cookie = when {
             noCookies -> ContentBlocking.CookieBehavior.ACCEPT_NONE
@@ -627,6 +632,8 @@ class Browser(val ctx: Context) {
     fun ensureSession(t: Tab, open: Boolean = true): GeckoSession {
         t.session?.let { return it }
         val settings = GeckoSessionSettings.Builder()
+            // Gecko's Android classifier also requires this per-session gate (including restored/new-window tabs).
+            .useTrackingProtection(true)
             // Profiles: each non-Personal profile has its own cookie jar / storage / cache (GeckoView session context)
             .apply { profileOfSpace(t.groupId).takeIf { it.isNotEmpty() }?.let { contextId(it) } }
             .usePrivateMode(t.private)
@@ -641,6 +648,11 @@ class Browser(val ctx: Context) {
     }
 
     private fun wire(t: Tab, s: GeckoSession) {
+        // Purpose: bind DNS consent to one failed navigation, never an arbitrary website-supplied action.
+        // Invocation: Quad9 error page Continue Anyway. Contract: consume a random token with a user gesture;
+        // navigation invalidates it, and a delayed action cannot affect a replaced session. See Quad9Dns.
+        // Verification: source/API and syntax checks; phone click path requires the CI-built app.
+        var dnsWarning: Quad9Dns.Warning? = null
         s.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null || url.startsWith("data:")) return
@@ -661,10 +673,25 @@ class Browser(val ctx: Context) {
             // De-AMP (Brave "Auto-redirect AMP pages", user 2026-12-09 "all Brave stuff"; on with Prevent Cross-Site Tracking):
             // an AMP cache / Google AMP viewer address is turned into the publisher's own page before anything loads.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
+                if (request.uri.startsWith(Quad9Dns.ACTION_PREFIX)) {
+                    val warning = dnsWarning
+                    if (warning != null && request.uri.removeSuffix("?") == warning.action && request.hasUserGesture) main.post {
+                        if (dnsWarning === warning && t.session === session) {
+                            dnsWarning = null
+                            Quad9Dns.continueAnyway(runtime, warning)
+                            session.loadUri(warning.uri)
+                        }
+                    } else Diag.log("quad9 continue ignored gesture=${request.hasUserGesture} warning=${warning != null}")
+                    return GeckoResult.deny()
+                }
+                if (!request.uri.startsWith(ERROR_PAGE)) {
+                    if (dnsWarning?.uri == request.uri) Diag.log("quad9 retry private=${t.private}")
+                    dnsWarning = null
+                }
                 // userScriptLink — Greasy Fork "Install" and other .user.js links: offer to add it (UserScripts.kt)
                 val path = runCatching { Uri.parse(request.uri).path ?: "" }.getOrDefault("")
                 if ((request.uri.startsWith("https://") || request.uri.startsWith("http://")) && path.endsWith(".user.js")) {
-                    main.post { UserScripts.fetchAndOffer(request.uri, { s -> onUserScriptOffer?.invoke(s) }, { m -> onToast?.invoke(m) }) }
+                    main.post { UserScripts.fetchAndOffer(request.uri, { s -> onUserScriptOffer?.invoke(s) }, { m -> onToast?.invoke(m) }, t.private) }
                     return GeckoResult.deny()
                 }
                 // quickWebsiteSearchFallback — a site search the user started (form submit) is learned here, before the site
@@ -690,6 +717,8 @@ class Browser(val ctx: Context) {
             // Failed page loads show FIREFOX'S OWN error page (android-components browser-errorpages, copied into
             // errorpages/ with its strings in every language, images and script), as Firefox's GeckoEngineSession does.
             override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String> {
+                dnsWarning = Quad9Dns.warning(uri, error, t.private)
+                dnsWarning?.let { return GeckoResult.fromValue(Quad9Dns.page(ctx, it)) }
                 Diag.log("load error ${error.category}/${error.code} on ${hostOf(uri)}")
                 val type = GeckoErrors.geckoErrorToErrorType(error.code)
                 return GeckoResult.fromValue(ErrorPages.createUrlEncodedErrorPage(ctx, type, uri, isPrivate = t.private))
@@ -1028,7 +1057,9 @@ class Browser(val ctx: Context) {
     /** openExtPopup — new OPEN session for an add-on popup ([url] null: GeckoView loads the popup) or options page ([url]). */
     fun openExtPopup(title: String, url: String? = null): GeckoResult<GeckoSession>? {
         val show = onExtensionPopup ?: run { Diag.log("ext popup '$title': no sheet"); return null }
-        val s = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(currentTab?.private == true).build())
+        val s = GeckoSession(GeckoSessionSettings.Builder().useTrackingProtection(true)
+            .apply { currentTab?.let { profileOfSpace(it.groupId) }?.takeIf { it.isNotEmpty() }?.let { contextId(it) } }
+            .usePrivateMode(currentTab?.private == true).build())
         s.open(runtime)
         if (url != null) s.loadUri(url)
         Diag.log("ext popup '$title' options=${url != null} private=${currentTab?.private == true}")
@@ -1127,6 +1158,8 @@ class Browser(val ctx: Context) {
     /** Preload Top Hit: GeckoWebExecutor.speculativeConnect (DNS + TLS warm-up) to the top typed match, once per host. */
     private var preconnected = ""
     fun preconnectTopHit(url: String) {
+        // Extra Hardening also covers app-initiated speculative connections, not only Gecko's own prefetches.
+        if (prefs.getBoolean("set:libreWolf", false)) return
         if (!prefs.getBoolean("set:preloadTopHit", true)) return
         val h = hostOf(url); if (h.isEmpty() || h == preconnected) return
         preconnected = h

@@ -11,8 +11,6 @@ import org.json.JSONObject
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.WebExtension
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** One installed user script (Greasemonkey / Tampermonkey format, "// ==UserScript==" header). */
 data class UserScript(val id: String, val name: String, val description: String, val version: String, val code: String,
@@ -41,9 +39,11 @@ object UserScripts {
     private var port: WebExtension.Port? = null
     private lateinit var file: File
     private lateinit var appCtx: Context
+    private lateinit var runtime: GeckoRuntime
     private val main = Handler(Looper.getMainLooper())
 
     fun install(runtime: GeckoRuntime, ctx: Context) {
+        this.runtime = runtime
         appCtx = ctx.applicationContext
         file = File(appCtx.filesDir, "userscripts.json")
         master.value = appCtx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:userScripts", false)
@@ -112,15 +112,26 @@ object UserScripts {
         return if (i >= 0) "Updated “${s.name}”" else "Added “${s.name}”"
     }
 
-    /** Download (http/https) or read (content:// / file path) the script text off the main thread. */
-    fun load(address: String, done: (code: String?, error: String?) -> Unit) {
+    /** Purpose: fetch scripts through the browser's proxy/DNS stack instead of bypassing it with Java networking.
+     * Invocation: User Scripts > Add, or a .user.js link. Contract: use the installed runtime, private fetch flag for
+     * private links, read/close bodies off-main, and deliver errors on main; local-file paths stay unchanged.
+     * Verification: GeckoView 162 AAR signatures and syntax checks; Tor traffic needs the CI-built app. */
+    fun load(address: String, private: Boolean = false, done: (code: String?, error: String?) -> Unit) {
         Thread {
             val r = runCatching {
                 when {
                     address.startsWith("http://") || address.startsWith("https://") -> {
-                        val c = URL(address).openConnection() as HttpURLConnection
-                        c.connectTimeout = 15000; c.readTimeout = 15000
-                        try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+                        val response = org.mozilla.geckoview.GeckoWebExecutor(runtime)
+                            .fetch(org.mozilla.geckoview.WebRequest.Builder(address).build(),
+                                if (private) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE
+                                else org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE).poll(15000)
+                            ?: throw java.io.IOException("User script request timed out")
+                        if (response.statusCode !in 200..299) {
+                            response.body?.close()
+                            throw java.io.IOException("User script HTTP ${response.statusCode}")
+                        }
+                        val body = response.body ?: throw java.io.IOException("Empty user script response")
+                        body.bufferedReader().use { it.readText() }
                     }
                     address.startsWith("content://") -> appCtx.contentResolver.openInputStream(Uri.parse(address))!!.bufferedReader().readText()
                     else -> File(address.removePrefix("file://")).readText()
@@ -131,7 +142,7 @@ object UserScripts {
     }
 
     /** A .user.js link was opened in a page: fetch it and hand the parsed script to [offer] (confirm dialog). */
-    fun fetchAndOffer(url: String, offer: (UserScript) -> Unit, toast: (String) -> Unit) = load(url) { code, err ->
+    fun fetchAndOffer(url: String, offer: (UserScript) -> Unit, toast: (String) -> Unit, private: Boolean = false) = load(url, private) { code, err ->
         val s = code?.let { parse(it, url) }
         if (s == null) toast(if (err != null) "Could not load the user script" else "That file is not a user script") else offer(s)
     }

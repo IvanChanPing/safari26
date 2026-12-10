@@ -14,20 +14,24 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 - Regularly clears cookies left by trackers you never visit directly.
 - Stops "bounce" trackers: sites that quickly send you through a tracking address on the way to the page you wanted.
 - Blocks email trackers in Private Browsing.
-- Asks every website not to sell or share your data (Global Privacy Control, as Brave does).
-- Skips AMP copies: links to Google AMP pages open the publisher's own page instead (Brave's "de-AMP"); can be turned off.
+- Asks websites not to sell or share your data while tracker blocking or Hide IP is on (Global Privacy Control).
+- Skips supported Google AMP cache and viewer links, opening the publisher's page while tracking protection is on; can be turned off.
 - Hide IP Address > From Trackers turns on the strongest tracker blocking (websites you visit directly still see your
   IP address). Hide IP Address > Through Tor sends all browsing through Tor, which is built into the app (Guardian
   Project tor-android; DNS through Tor too), so no website sees your IP address. Applies after reopening the app.
 
 **Fingerprinting protection**
-- Always on: hides some details about your device from websites, and the known fingerprinting scripts are blocked
-  (Safari 26 also blocks known fingerprinting scripts everywhere).
+- Always on: limits some device details and blocks matching third-party scripts on Firefox's fingerprinting list.
+  This does not catch every fingerprinting script, including copies served by the site itself.
 - Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing / All Browsing (default).
-  Where it applies it covers what Safari 26 protects: websites get fixed screen and window sizes and processor
-  count, no list of speech voices, and slightly randomised web audio, canvas and WebGL readings. The graphics chip name is hidden too, as in Safari. Canvas pictures get exactly Safari's tiny colour changes (the same formula as Safari). A Noise Engine switch (Safari or Firefox) on the same page lets you compare it with Firefox's own noise (docs/NOISE_COMPARISON.md). Web audio readings get the same small random changes Safari makes (sound processing and frequency analysis), and websites only see your main language.
-- Strongest Protection (same page, on by default): every fingerprinting protection the engine has, in all browsing, so every user
-  looks alike (like Firefox's resistFingerprinting and LibreWolf). Video calls then only use relay servers.
+  Where it applies, Gecko limits reported screen/window details, processor count, speech voices and the graphics chip name.
+  Noise Engine offers Firefox's native canvas/WebGL protection and standardized audio, or page-only Safari and AdGuard previews.
+  Safari's preview uses Safari-style canvas and audio changes, but does not cover workers or all audio processing.
+  With Strongest on, Safari mode keeps Gecko canvas protection and adds preview audio only; AdGuard owns page canvas when selected.
+  The browser selects your main device language; this does not make every language-related signal identical.
+- Strongest Protection (same page, on by default) enables Gecko's broad protections in all browsing, overriding the advanced scope.
+  It reduces identifying details but does not make everyone look alike. Safari-style screen sizes and Safari canvas under Strongest
+  are still planned. Video calls require relay servers supplied by the calling website after an app restart.
 - Video-call code (WebRTC) never sees your local IP address, and stays inside a proxy when you use one.
 - Fonts installed on the phone are hidden from websites where fingerprinting protection applies.
 - Extra Hardening (LibreWolf), off by default: no link prefetching or early connections, other sites only get the site name of the page you came from, no TLS early data, stricter certificate checks, lookalike web addresses shown in their real letters (punycode), no scripts in PDFs, no WebGPU, and pages can't move or resize the window (settings from LibreWolf's librewolf.cfg).
@@ -35,7 +39,7 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
   igshid, mc_eid, HubSpot, Marketo and more). It applies in Private Browsing, or everywhere with All Browsing.
 
 **Ads** (Settings > Block Ads, off by default because Safari doesn't block ads)
-- Turns on the uBlock Origin ad blocker, the same kind of filter lists Brave Shields uses. You confirm the install once.
+- Turns on the uBlock Origin ad blocker for normal browsing. You confirm the install once; the switch shows whether it is actually enabled.
 
 **Private Browsing**
 - Private tabs aren't saved, history and searches aren't recorded, and their cookies and website data stay separate
@@ -60,7 +64,9 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 **Safety**
 - Fraudulent Website Warning: Google Safe Browsing warns about phishing and malware sites.
 - Block Dangerous Sites (Quad9): encrypted DNS through Quad9, which refuses known malware and phishing domains with no
-  Google involved; also hides your DNS lookups from the network. Applies after reopening the app.
+  Google involved. Failed lookups stop with a warning instead of silently falling back to network DNS. Try Again keeps protection;
+  Continue Anyway uses network DNS for that site and its subdomains in all tabs until restart, letting the network see the site's name.
+  Exceptions stay only in memory, including in Private Browsing. Changing the switch applies after reopening the app.
 - Not Secure Connection Warning: HTTPS-Only mode, which asks before opening a page that isn't encrypted. By default,
   HTTPS-First already tries the secure version of every site.
 - Block Pop-ups: pop-ups a page opens on its own are blocked.
