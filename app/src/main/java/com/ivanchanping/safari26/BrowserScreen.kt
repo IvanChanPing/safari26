@@ -122,13 +122,17 @@ class Ui {
     var barsMin by mutableStateOf(false)              // bottom bar minimized to the small domain pill (scrolled down)
     fun anyOpen() = webAlert != null || clearHistory || pageMenu || pageSheet || moreMenu || search || find != null || overview || manageGroups || library ||
         addBookmark != null || alert != null || link != null || textPill || security || privateIntro || permission != null || customize || settings
+    /** Purpose: dismiss the top UI before Back reaches Gecko history. Invocation: BrowserScreen's system Back handler.
+     * Contract: preview dismissal clears its navigation owner and releases its session; the disposed grow effect cannot
+     * start a late load. Visual: Back dismisses the retained page-sized preview cover. Verification: phone UNVERIFIED. */
     fun closeTop(): Boolean {
         when {
             webAlert != null -> webAlert?.onCancel?.invoke()
             alert != null -> alert = null
             permission != null -> { permission?.answer?.invoke(false); permission = null }
             addBookmark != null -> addBookmark = null
-            link != null -> link = null
+            link != null -> { previewOpen?.releasePreview(); previewOpen = null; link = null }
+            previewOpen != null -> { previewOpen?.releasePreview(); previewOpen = null }
             privateIntro -> privateIntro = false
             manageGroups -> manageGroups = false
             security -> security = false
@@ -315,17 +319,6 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             Box(Modifier.fillMaxWidth().height(with(dens) { statusPx.toDp() } + 34.dp).graphicsLayer { alpha = 1f - topShown }
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.85f), bg.copy(alpha = 0f)))))
         }
-        // 1d. previewExpand — the tapped link preview growing into this page (Menus.kt PreviewExpand); drawn under the bars.
-        //     Dropped if the tab changes or the overview opens before it finishes.
-        ui.previewOpen?.let { po ->
-            if (po.tab === tab && !ui.overview) {
-                val pr = remember(po) {
-                    val loc = IntArray(2); pageView.getLocationInWindow(loc)
-                    androidx.compose.ui.geometry.Rect(loc[0].toFloat(), loc[1].toFloat(), (loc[0] + pageView.width).toFloat(), (loc[1] + pageView.height).toFloat())
-                }
-                PreviewExpand(ui, po, pr)
-            } else LaunchedEffect(po) { ui.previewOpen = null }
-        }
         // 2. Start Page for an empty tab
         if (tab == null || tab.url == null) {
             if (tab == null && private) PrivateEmpty(b, ui) else
@@ -334,6 +327,19 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 onLongPress = { bm -> b.currentTab?.let { t -> ui.link = LinkSpec(t, bm.url, bm.title, false, bm) } },
                 topInset = topOff)   // iOS shows no group pill over the Start Page (shot 0861): page starts under the status bar
             }
+        }
+        // Purpose: previewExpand sits above both Gecko AND Start Page (Favorites can also open a preview), under the bars.
+        // Invocation: tap LinkMenu's big card. Contract: the source remains until PreviewExpand commits a copy frame;
+        // a tab/overview change cancels motion and releases the retained preview, without navigating another tab.
+        // Visual: rounded card grows into the page, no crossfade. Verification: phone status UNVERIFIED; Diag timings.
+        ui.previewOpen?.let { po ->
+            if (po.tab === tab && !ui.overview) {
+                val pr = remember(po) {
+                    val loc = IntArray(2); pageView.getLocationInWindow(loc)
+                    androidx.compose.ui.geometry.Rect(loc[0].toFloat(), loc[1].toFloat(), (loc[0] + pageView.width).toFloat(), (loc[1] + pageView.height).toFloat())
+                }
+                PreviewExpand(b, ui, po, pr)
+            } else LaunchedEffect(po) { po.releasePreview(); if (ui.previewOpen === po) ui.previewOpen = null }
         }
         // 2a. tabSwipePreview — full-page picture of the tab a bar swipe is heading to: its last snapshot (Tab.thumb, white
         //     if none yet) or the Start Page, riding one screen width + 48 dp beside the page; after the switch it sits over
@@ -427,7 +433,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (ui.overview && ui.overviewBarAlpha > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ui.overviewBarAlpha }) { bars() }
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
-        Overlay(ui.library) { LibrarySheet(b, ui) }
+        // A bookmark-row preview has its copy under the bars, below sheets. Drop this sheet without a fade only when
+        // that copy takes ownership, so the first-frame fence cannot hide the source behind a lingering Library layer.
+        Overlay(ui.library, exit = if (ui.previewOpen != null) ExitTransition.None else fadeOut(tween(Dur.FADE, easing = IosEase))) { LibrarySheet(b, ui) }
         Overlay(ui.settings) { SettingsScreen(b, ui) }    // before the alerts: its Clear History confirm draws on top
         Overlay(ui.clearHistory) { ClearHistorySheet(b, ui) }   // over History (Library) and Settings, both open it
         Overlay(ui.link) { LinkMenu(b, ui, it) }          // after the Bookmarks sheet: its rows open this menu on top

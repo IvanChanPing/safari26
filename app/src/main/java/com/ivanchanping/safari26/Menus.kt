@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,9 +62,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.outlined.Extension
 
@@ -466,29 +472,63 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             s.open(b.runtime); s.loadUri(spec.url); dbg("open+load private=${spec.tab.private}")
         }
     }
-    DisposableEffect(Unit) { onDispose { previewSession.close() } }
-    fun done() { ui.link = null }
-    // previewTapExpand — tap the big preview: take a picture of it, then the card itself grows into the page (PreviewExpand,
-    // drawn by BrowserScreen under the bars) while the tab loads the link. Any failure falls back to the old plain load.
-    val geo = remember { object { var view: GeckoView? = null; var card: androidx.compose.ui.geometry.Rect? = null; var webTop = 0f; var handled = false; var tapped = false } }
-    var opening by remember { mutableStateOf(false) }
+    // Purpose: previewTapExpand implements "the preview would expand to fill the screen and that would become the web page".
+    // Invocation: tap the large linkPreviewCard. Contract: keep the source until the copy commits a frame; capture/prewarm
+    // before motion, load/close Gecko only afterward. A dismissed/replaced menu cannot navigate from a late callback.
+    // Visual: no pressed darkening; rounded card/header move as one. Verification: phone status UNVERIFIED; Diag timings.
+    val geo = remember { object { var view: GeckoView? = null; var card: androidx.compose.ui.geometry.Rect? = null; var webTop = 0f; var handled = false; var tapped = false; var captured = false } }
+    val scope = rememberCoroutineScope()
     var openPo by remember { mutableStateOf<PreviewOpen?>(null) }   // held here: ui.previewOpen clears later, the dim must not flash back
+    DisposableEffect(previewSession) { onDispose { if (openPo == null) previewSession.close() } }
+    fun done() {
+        // Dismissing before the copy is ready cancels the queued navigation; the copy-ready callback keeps its owner.
+        if (openPo?.copyReady != true) { openPo?.releasePreview(); if (ui.previewOpen === openPo) ui.previewOpen = null }
+        ui.link = null
+    }
     fun openFromPreview() {
         if (geo.tapped) return; geo.tapped = true
+        val tapAt = android.os.SystemClock.uptimeMillis()
+        Diag.log("previewOpen tap host=${hostOf(spec.url)}")
         fun finish(po: PreviewOpen?, why: String) {
             if (geo.handled) return; geo.handled = true
+            if (ui.link !== spec || spec.tab !== b.currentTab) { po?.releasePreview(); return }
             Diag.log("previewOpen ${if (po != null) "expand" else "plain ($why)"} host=${hostOf(spec.url)}")
-            // the card hides in the SAME frame the growing picture appears (user video 21:25:56: hiding it at the tap left
-            // the old page showing through for ~0.2 s while the picture was being taken)
-            if (po != null) { ui.previewOpen = po; openPo = po; opening = true }
-            b.load(spec.tab, spec.url); done()
+            if (po != null) { ui.previewOpen = po; openPo = po; ui.library = false }
+            else {
+                Diag.log("previewOpen load call plain +${android.os.SystemClock.uptimeMillis() - tapAt}ms")
+                b.load(spec.tab, spec.url); done()
+            }
         }
         val gv = geo.view; val card = geo.card
         if (gv == null || card == null || spec.tab !== b.currentTab) return finish(null, "no view/rect or other tab")
-        gv.capturePixels().accept({ bmp -> finish(bmp?.let { PreviewOpen(it.asImageBitmap(), card, geo.webTop, spec.tab, spec.tab.contentPaints,
-            host = hostOf(spec.url)) }, "no pixels") },
+        val webTop = geo.webTop
+        val captureAt = android.os.SystemClock.uptimeMillis()
+        gv.capturePixels().accept({ bmp ->
+            geo.captured = true
+            Diag.log("previewOpen capture done +${android.os.SystemClock.uptimeMillis() - tapAt}ms shot=${bmp?.width}x${bmp?.height}")
+            if (geo.handled || ui.link !== spec) return@accept
+            if (bmp == null) { finish(null, "no pixels"); return@accept }
+            scope.launch {
+                val prepared = try {
+                    withContext(Dispatchers.Default) {
+                        // Hardware pixels cannot be sampled directly. Convert only that case, before first use by Compose.
+                        val pixels = if (bmp.config == android.graphics.Bitmap.Config.HARDWARE)
+                            checkNotNull(bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)) else bmp
+                        val bg = Color(pixels.getPixel(pixels.width - 1, pixels.height - 1))
+                        pixels.prepareToDraw()
+                        pixels.asImageBitmap() to bg
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { finish(null, "prepare failed $e"); return@launch }
+                Diag.log("previewOpen prepare done +${android.os.SystemClock.uptimeMillis() - tapAt}ms")
+                finish(PreviewOpen(prepared.first, card, webTop, spec.tab, spec.url, prepared.second,
+                    onCopyReady = { if (ui.link === spec) done() }, closePreview = { previewSession.close() },
+                    t0 = tapAt, host = hostOf(spec.url)), "prepared")
+            }
+        },
             { e -> finish(null, "capture failed $e") })
-        gv.postDelayed({ finish(null, "capture timeout") }, 600)
+        Diag.log("previewOpen capture call returned duration=${android.os.SystemClock.uptimeMillis() - captureAt}ms")
+        gv.postDelayed({ if (!geo.captured) finish(null, "capture timeout") }, 600)
     }
     // linkMenuDimWithHole — once the preview is tapped the dark dim fades out with the menu but leaves the growing card's
     // own rounded rectangle (PreviewOpen.hole, drawn under this overlay by PreviewExpand) undimmed. User 2026-12-10: "you
@@ -496,7 +536,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     // (darker jump, edges lost against the equally dimmed page); now it stays as bright as in the menu and its edges stand
     // out against the dimmed page while they move out to the screen edges.
     val heldPo = openPo
-    if (heldPo != null) {
+    if (heldPo != null && heldPo.copyReady) {
         var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }.drawBehind {
             val c = heldPo.holeCorner.dp.toPx()
@@ -509,9 +549,11 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     } else Scrim(Color(0x55000000), ::done)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
         if (showPreview) {
-            // linkPreviewCard — white rounded card; hidden the moment it is tapped (its picture takes over in PreviewExpand)
-            Column(Modifier.fillMaxWidth().weight(1f).graphicsLayer { alpha = if (opening) 0f else 1f }.pop(TransformOrigin(0.5f, 1f))
-                .clip(RoundedCornerShape(24.dp)).background(Color.White).onGloballyPositioned { geo.card = it.boundsInWindow() }.clickable { openFromPreview() }) {
+            // linkPreviewCard — white rounded source remains visible until its zero-progress copy frame is committed.
+            // clickable keeps accessibility/keyboard activation; indication=null removes the finger-down dark overlay.
+            Column(Modifier.fillMaxWidth().weight(1f).graphicsLayer { alpha = if (openPo?.copyReady == true) 0f else 1f }.pop(TransformOrigin(0.5f, 1f))
+                .clip(RoundedCornerShape(24.dp)).background(Color.White).onGloballyPositioned { geo.card = it.boundsInWindow() }
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { openFromPreview() }) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(hostOf(spec.url), fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f))
                     Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.clickable { showPreview = false })
@@ -636,10 +678,30 @@ fun CustomizeSheet(b: Browser, onClose: () -> Unit) {
 
 @Suppress("unused") private val keepStar = Icons.Filled.Star
 
-/** previewOpen — what PreviewExpand needs: the preview's picture, the card's window rectangle, where the web picture starts
- *  inside the card (below the domain / "Hide preview" row), the tab loading the link and its paint count before the load. */
+/** Purpose: previewOpen owns one captured preview and the first/final copy-frame fences for PreviewExpand.
+ * Invocation: LinkMenu.openFromPreview publishes this only after bitmap preparation.
+ * Contract: copyReady gates BOTH source hiding and the dim hole; closing the preview is idempotent and deferred out of
+ * the grow. Frame commit (API 29+ hardware) fences submitted buffers; older/software paths wait until the next traversal.
+ * Verification: phone status UNVERIFIED; first-copy and grow/load timings go through the existing Diag uploader. */
 class PreviewOpen(val shot: androidx.compose.ui.graphics.ImageBitmap, val card: androidx.compose.ui.geometry.Rect, val webTop: Float,
-                  val tab: Tab, val paints0: Int, val t0: Long = android.os.SystemClock.uptimeMillis(), val host: String = "") {
+                  val tab: Tab, val url: String, val background: Color, val onCopyReady: () -> Unit, private val closePreview: () -> Unit,
+                  val t0: Long = android.os.SystemClock.uptimeMillis(), val host: String = "") {
+    var copyReady by mutableStateOf(false)
+    val firstFrame = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val finalFrame = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private var firstQueued = false
+    private var finalQueued = false
+    private var closed = false
+    fun releasePreview() { if (!closed) { closed = true; closePreview() } }
+    fun frameDrawn(view: android.view.View, expanded: Boolean) {
+        val fence = if (expanded) finalFrame else firstFrame
+        if (if (expanded) finalQueued else firstQueued) return
+        if (expanded) finalQueued = true else firstQueued = true
+        if (android.os.Build.VERSION.SDK_INT >= 29 && view.isHardwareAccelerated) {
+            view.viewTreeObserver.registerFrameCommitCallback { fence.complete(Unit) }
+            view.invalidate()   // also covers a callback registered after this traversal collected its commit callbacks
+        } else view.postOnAnimation { fence.complete(Unit) }
+    }
     /** the growing card's live window rectangle + corner radius (dp), written by PreviewExpand after every layout; the link
      *  menu's fading dim leaves this hole (linkMenuDimWithHole) */
     var hole by mutableStateOf(card)
@@ -647,31 +709,81 @@ class PreviewOpen(val shot: androidx.compose.ui.graphics.ImageBitmap, val card: 
 }
 
 private const val PREVIEW_OPEN_MS = 420
+private const val PREVIEW_PAINT_REPORT_MS = 10000L   // longest the cover may stay up waiting for paint / load end
 
 /** previewExpand — tap the big link preview and the card itself grows into the full page (user 2026-12-10: "the preview would
  *  expand to fill the screen and that would become the web page"; the iOS shrink-then-swap looked "ugly").
  *  Built as Material's container transform (MaterialContainerTransform + FitModeEvaluators source, read 2026-12-10): one
- *  white rounded container moves from the card's rectangle to the page's, its corners reach 0 by 75 % of the way (shape mask
- *  0-0.75), and the picture inside is WIDTH-fit (keeps its aspect ratio at the container's current width, top aligned) while
- *  the domain row above it collapses. The picture is a snapshot of the preview (GeckoView.capturePixels) because the tab
- *  loads the link itself, so Back still returns to the old page. It stays until that tab's first contentful paint
- *  (Tab.contentPaints, or 5 s), then fades, showing the live page underneath. Drawn under the bars (BrowserScreen 1d).
- *  Status: compile-checked, phone UNVERIFIED; Diag log lines "previewOpen ..." show start, hand-over and timeouts. */
+ *  rounded container moves from the card's rectangle to the page's, its corners reach 0 by 75 % of the way (shape mask
+ *  0-0.75), and its snapshot stays width-fit, top aligned; the domain row collapses without fading.
+ *  Purpose/Invocation: tap the big preview; "you didn't see the borders of it expanding to fill the screen".
+ *  Contract: first committed zero-progress frame precedes source removal and the 420 ms FastOutSlowIn tween. Final frame
+ *  precedes Browser.load and preview-session teardown. Keep the tab's own session/history; adopting the separate preview
+ *  would lose Back. Snapshot background is its captured bottom-right pixel, not the unrelated tab's theme colour.
+ *  Wait for contentful paint; a timeout reports but does not remove the cover. Handover is a cut, never a crossfade.
+ *  Visual: same card/header at zero; moving shadow/edges; captured edge colour fills below the snapshot. Do not cover-scale
+ *  a short preview into a tall screen: that crops/zooms the text and adds another scale jump when the live page appears.
+ *  Verification: phone status UNVERIFIED; Diag logs stages, geometry quartiles, frame gaps, load duration and handover. */
 @Composable
-fun PreviewExpand(ui: Ui, p: PreviewOpen, page: androidx.compose.ui.geometry.Rect) {
+fun PreviewExpand(b: Browser, ui: Ui, p: PreviewOpen, page: androidx.compose.ui.geometry.Rect) {
     val grow = remember(p) { androidx.compose.animation.core.Animatable(0f) }
-    val shown = remember(p) { androidx.compose.animation.core.Animatable(1f) }
+    val view = LocalView.current
+    DisposableEffect(p) { onDispose { p.releasePreview() } }
     LaunchedEffect(p) {
         Diag.log("previewOpen start card=${p.card} page=$page shot=${p.shot.width}x${p.shot.height}")
-        grow.animateTo(1f, tween(PREVIEW_OPEN_MS, easing = SubEase))
-        val painted = kotlinx.coroutines.withTimeoutOrNull(5000) { snapshotFlow { p.tab.contentPaints > p.paints0 }.first { it } }
-        Diag.log("previewOpen handover ${if (painted == true) "painted" else "timeout"} +${android.os.SystemClock.uptimeMillis() - p.t0}ms")
-        shown.animateTo(0f, tween(Dur.FADE, easing = IosEase))
+        p.firstFrame.await()
+        if (b.currentTab !== p.tab || ui.previewOpen !== p) return@LaunchedEffect
+        Diag.log("previewOpen first copy frame +${android.os.SystemClock.uptimeMillis() - p.t0}ms")
+        p.copyReady = true
+        p.onCopyReady()
+        withFrameNanos { }   // source/hole changes settle at zero progress before motion starts
+        val started = android.os.SystemClock.uptimeMillis()
+        var previous = started
+        var maxGap = 0L
+        var quartile = 25
+        // Easing (user 2026-12-10 "add easing"): FastOutSlowInEasing (0.4, 0, 0.2, 1), Material's standard curve for growing
+        // surfaces and MaterialContainerTransform's fallback. SubEase had 82 % of the growth done by 126 ms of 420, so the
+        // card's edges were barely seen moving; this one is at 37 % by 126 ms and 78 % by 210 ms.
+        grow.animateTo(1f, tween(PREVIEW_OPEN_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing)) {
+            val now = android.os.SystemClock.uptimeMillis()
+            maxGap = maxOf(maxGap, now - previous); previous = now
+            while (quartile <= 100 && value * 100f >= quartile) {
+                Diag.log("previewOpen grow $quartile% elapsed=${now - started}ms maxGap=${maxGap}ms +${now - p.t0}ms")
+                quartile += 25
+            }
+        }
+        p.finalFrame.await()
+        if (b.currentTab !== p.tab || ui.previewOpen !== p) return@LaunchedEffect
+        val paints0 = p.tab.contentPaints
+        val loadAt = android.os.SystemClock.uptimeMillis()
+        Diag.log("previewOpen load call +${loadAt - p.t0}ms grow=${loadAt - started}ms")
+        b.load(p.tab, p.url)
+        Diag.log("previewOpen load returned duration=${android.os.SystemClock.uptimeMillis() - loadAt}ms")
+        val closeAt = android.os.SystemClock.uptimeMillis()
+        p.releasePreview()
+        Diag.log("previewOpen preview close duration=${android.os.SystemClock.uptimeMillis() - closeAt}ms")
+        // coverEnd — the cover blocks touches, so it must never wait forever. It ends on the first of: contentful paint; the
+        // load ending without one (GeckoView architecture doc: onPageStart/onPageStop always come in pairs; a download is
+        // answered by onExternalResponse with no new document, so no paint ever comes); PREVIEW_PAINT_REPORT_MS.
+        val wasLoading = p.tab.loading
+        var sawStart = false
+        val why = kotlinx.coroutines.withTimeoutOrNull(PREVIEW_PAINT_REPORT_MS) {
+            snapshotFlow { (p.tab.contentPaints > paints0) to p.tab.loading }.first { (painted, loading) ->
+                if (loading && !wasLoading) sawStart = true
+                painted || (sawStart && !loading)
+            }.let { (painted, _) -> if (painted) "painted" else "load ended without paint" }
+        } ?: "timeout"
+        Diag.log("previewOpen handover $why +${android.os.SystemClock.uptimeMillis() - p.t0}ms")
+        withFrameNanos { }   // let the painted target participate in a frame before uncovering it
         if (ui.previewOpen === p) ui.previewOpen = null
     }
     var root by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val dens = LocalDensity.current
-    Box(Modifier.fillMaxSize().onGloballyPositioned { root = it.boundsInWindow() }) {
+    // The retained picture is a cover, so pointer input cannot scroll/click the real page before the painted handover.
+    // Back remains handled by Ui.closeTop; bars above this layer keep their existing controls.
+    Box(Modifier.fillMaxSize().onGloballyPositioned { root = it.boundsInWindow() }.pointerInput(p) {
+        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+    }) {
         val r = root ?: return@Box
         val f = grow.value
         fun mix(a: Float, z: Float) = a + (z - a) * f
@@ -688,14 +800,14 @@ fun PreviewExpand(ui: Ui, p: PreviewOpen, page: androidx.compose.ui.geometry.Rec
         // pixel-for-pixel the menu's card; the header is squeezed out upward (clipped), not faded.
         Box(Modifier.absoluteOffset { IntOffset(x.toInt(), y.toInt()) }.size(with(dens) { w.toDp() }, with(dens) { h.toDp() })
             .onGloballyPositioned { p.hole = it.boundsInWindow(); p.holeCorner = corner }
-            .graphicsLayer { alpha = shown.value }
             .shadow((14f * (1f - f)).dp, RoundedCornerShape(corner.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-            .clip(RoundedCornerShape(corner.dp)).background(Color.White)) {
-            Column(Modifier.fillMaxWidth()) {
+            .clip(RoundedCornerShape(corner.dp)).background(p.background)
+            .drawWithContent { drawContent(); p.frameDrawn(view, f >= 1f) }) {
+            Column(Modifier.fillMaxSize()) {
                 // previewHeaderStrip — the card's grey domain + "Hide preview" row, collapsing to 0 height as the card grows
-                Box(Modifier.fillMaxWidth().height(with(dens) { head.toDp() }).clipToBounds()) {
+                Box(Modifier.fillMaxWidth().height(with(dens) { head.toDp() }).clipToBounds().background(Color.White)) {
                     Row(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                        Text(p.host, fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text(p.host, fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f))
                         Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary)
                     }
                 }

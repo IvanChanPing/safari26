@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Link previews: tapping the big preview now grows the card itself into the page on a smooth ease-in/ease-out curve, with no grey press flash and no glimpse of the old page; the picture stays until the new page has drawn, and steps aside when the link only starts a download. Search Tabs' magnifier grows into the field on the same smooth curve.
 - Start Page: Recently Closed Tabs now lists three tabs like iPhone Safari; with more than three a blue "Show All ›" opens the full list right there and "Show Less" folds it back.
 - Top layout: the space under the address bar no longer gets stuck half-open after a quick scroll — it settles fully open or fully closed like Firefox's toolbar, and pulling down only reopens it once the page is really back at the top.
 - Menus: press a menu row and slide your finger — the grey highlight follows your finger from row to row and lifting it picks the row you're on, like iPhone menus.

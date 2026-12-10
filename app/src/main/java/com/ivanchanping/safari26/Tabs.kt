@@ -181,6 +181,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // eased progress. Close freezes its starting field/X so keyboard dismissal cannot pull them down mid-flight.
     // Wait up to the open duration for a late IME target before flying; zero afterwards supports no-IME keyboards.
     // Verification: Kotlin compile below; phone status UNVERIFIED. Diag uses the existing background uploader.
+    // Easing (user 2026-12-10 "add easing"): open uses FastOutSlowInEasing (0.4, 0, 0.2, 1) = Material's standard curve for
+    // growing/shrinking surfaces (m1.material.io duration-easing) and MaterialContainerTransform's fallback interpolator.
+    // SubEase (0.2, 0.9, 0.3, 1) had 82 % of the move done by 126 ms of 380-420 ms, so the growth read as a jump.
     LaunchedEffect(searching) {
         val cr = circleRect ?: return@LaunchedEffect
         if (!searching && morph.value == 0f) return@LaunchedEffect
@@ -205,7 +208,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         var segment = morph.value
         val end = if (searching) 1f else 0f
         Diag.log("searchMorph ${if (searching) "open" else "close"} circle=$cr target=$target imeTarget=${imeTarget.getBottom(searchDensity)}px")
-        morph.animateTo(end, if (searching) tween(openMs, easing = SubEase) else tween(300, easing = IosEase)) {
+        morph.animateTo(end, if (searching) tween(openMs, easing = androidx.compose.animation.core.FastOutSlowInEasing) else tween(300, easing = IosEase)) {
             val next = if (searching) fieldTarget() else target
             if (next != target) {
                 fromPill = capsuleRect ?: fromPill; fromX = splitRect ?: fromX
