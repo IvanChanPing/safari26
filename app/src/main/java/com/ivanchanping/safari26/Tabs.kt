@@ -923,9 +923,9 @@ fun PrivateIntroSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
  *  Invocation: BrowserScreen Overlay(ui.strongestAsk), once (pref strongestAsked); Back = leave it off (Ui.closeTop).
  *  Diag: "strongestAsk shown" / "strongestAsk answer on=". Phone UNVERIFIED (CI emulator screenshot only). */
 @Composable
-fun StrongestAskSheet(b: Browser, answer: (Boolean) -> Unit) {
+fun StrongestAskSheet(b: Browser, alreadyOn: Boolean, answer: (Boolean) -> Unit) {
     val dark = b.space == SPACE_PRIVATE
-    LaunchedEffect(Unit) { Diag.log("strongestAsk shown") }
+    LaunchedEffect(Unit) { Diag.log("strongestAsk shown alreadyOn=$alreadyOn") }
     val body = TextStyle(fontSize = 15.sp, color = if (dark) Color(0xFFD1D1D6) else Color(0xFF3C3C43), textAlign = TextAlign.Center)
     Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.sheet().fillMaxWidth().statusBarsPadding().padding(top = 40.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
@@ -943,9 +943,10 @@ fun StrongestAskSheet(b: Browser, answer: (Boolean) -> Unit) {
                 style = body.copy(fontSize = 13.sp), modifier = Modifier.padding(bottom = 10.dp))
             Spacer(Modifier.weight(1f, fill = false).height(16.dp))
             // user 2026-12-10: two buttons like the first version - "Enable Protection" turns it on, "Not Now" leaves it off
-            BluePill("Enable Protection", Modifier.fillMaxWidth()) { answer(true) }
+            // alreadyOn (2026-12-10): asked once even when Strongest is already on, so the buttons name what they keep
+            BluePill(if (alreadyOn) "Keep Protection On" else "Enable Protection", Modifier.fillMaxWidth()) { answer(true) }
             Spacer(Modifier.height(10.dp))
-            BluePill("Not Now", Modifier.fillMaxWidth(), color = if (dark) Color(0xFF2C2C2E) else Ios.Fill, textColor = if (dark) Color.White else Color.Black) { answer(false) }
+            BluePill(if (alreadyOn) "Turn Off" else "Not Now", Modifier.fillMaxWidth(), color = if (dark) Color(0xFF2C2C2E) else Ios.Fill, textColor = if (dark) Color.White else Color.Black) { answer(false) }
         }
     }
 }

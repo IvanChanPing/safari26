@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- The Strongest Protection question now also appears once for people who already had Strongest on (older builds turned it on by default), with Keep Protection On or Turn Off.
 - Hide IP Address > Through Tor now turns on and off right away instead of asking you to reopen Safari26.
 - The fingerprinting texts in Settings now describe only what Safari26 actually does.
 - Extra Hardening (LibreWolf) now turns on and off right away instead of asking you to reopen Safari26.

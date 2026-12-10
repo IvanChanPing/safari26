@@ -6,6 +6,7 @@
 #   blocklist  - known-fingerprinter page (senglehardt fingerprinting.html, <pre id=result> blocked / NOT blocked);
 #                a runner-side curl of the tracker first, so "blocked" can't just mean "network failed"
 #                (check from the peer session's draft fp-emulator-test.sh, reviewed and merged here)
+#   webrtc     - /fp/webrtc.html gathers ICE candidates (STUN); PASS = no private address in any candidate
 #   lab        - the /fp/ Fingerprint Lab twice; the page posts its own JSON to the box (/imelog/safari26-fptest)
 #   librewolf  - Settings > Extra Hardening (LibreWolf) on, then off; the app's Diag reply
 #                'fpnoise bg: {type:libreWolf ...}' is read on the box
@@ -56,6 +57,15 @@ t_blocklist() {
     if grep -q 'text="NOT blocked"' uitest/blocklist*.xml; then result FAIL blocklist "tracker.js loaded (NOT blocked)"
     else result PASS blocklist "tracker.js blocked"; fi
   else shot blocklist; result FAIL blocklist "page never showed blocked / NOT blocked"; fi
+}
+
+t_webrtc() {
+  open_url "https://204-168-163-118.sslip.io/fp/webrtc.html?ci=${GITHUB_RUN_NUMBER:-local}"
+  if D wait --regex 'WEBRTC RESULT' --secs 40 --name webrtc; then
+    shot webrtc
+    if grep -q 'WEBRTC RESULT: NO LOCAL IP' uitest/webrtc*.xml; then result PASS webrtc "no local IP in WebRTC candidates"
+    else result FAIL webrtc "$(grep -o 'WEBRTC RESULT: [^&\"]*' uitest/webrtc*.xml | head -1)"; fi
+  else shot webrtc; result FAIL webrtc "page never printed a result"; fi
 }
 
 t_lab() {
@@ -109,7 +119,7 @@ t_tor() {
 }
 
 # toplayout last: after it there is no ••• button (open_settings falls back to the Tabs long-press anyway)
-for t in t_blocklist t_lab t_librewolf t_tor t_toplayout; do note "=== $t"; "$t"; done
+for t in t_blocklist t_webrtc t_lab t_librewolf t_tor t_toplayout; do note "=== $t"; "$t"; done
 kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null
 note "done"; cat uitest/results.txt
 ! grep -q '^FAIL' uitest/results.txt
