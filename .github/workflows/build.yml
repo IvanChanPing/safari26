@@ -2,7 +2,15 @@ name: build
 on:
   push:
     branches: [main]
+  # Final public release (user 2026-12-10 "The final releas yes"): run by hand with final=true. It is built WITHOUT the
+  # Diag host, so the app sends no logs (Diag.kt: blank host = nothing sent), and is released as v<versionName>.
+  # Every push build is a test build and keeps Diag.
   workflow_dispatch:
+    inputs:
+      final:
+        description: 'Final public release: no logs (Diag off), tag v<versionName>'
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -29,8 +37,11 @@ jobs:
       # release + R8 (user 2026-12-10 "stop the debug build, do R8"); signed with the restored fixed keystore above
       - name: Build release APK (R8)
         env:
-          SAFARI26_DIAG_HOST: ${{ secrets.SAFARI26_DIAG_HOST }}
-        run: ./gradlew --no-daemon :app:assembleRelease
+          DIAG: ${{ secrets.SAFARI26_DIAG_HOST }}
+          FINAL: ${{ inputs.final }}
+        run: |
+          if [ "$FINAL" = "true" ]; then export SAFARI26_DIAG_HOST=""; echo "final build: Diag off"; else export SAFARI26_DIAG_HOST="$DIAG"; fi
+          ./gradlew --no-daemon :app:assembleRelease
       - name: Check signer
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -39,6 +50,19 @@ jobs:
           cp app/build/outputs/apk/release/app-arm64-v8a-release.apk safari26.apk
           cp app/build/outputs/apk/release/app-x86_64-release.apk safari26-x86_64.apk
           cp app/build/outputs/mapping/release/mapping.txt safari26-mapping.txt   # R8 name map: decodes crash stack traces
+      # The log server's host name appears nowhere in the app's sources (checked 2026-12-10), only through DIAG_HOST,
+      # so a final APK that still contains it would send logs: fail the build instead.
+      - name: Final build carries no log address
+        if: ${{ inputs.final }}
+        env:
+          DIAG: ${{ secrets.SAFARI26_DIAG_HOST }}
+        run: |
+          H="${DIAG#*://}"; H="${H%%/*}"
+          test -n "$H" || { echo "no Diag host secret to compare against"; exit 1; }
+          for a in safari26.apk safari26-x86_64.apk; do
+            if unzip -p "$a" 'classes*.dex' | grep -aqF "$H"; then echo "$a still contains the log address"; exit 1; fi
+          done
+          echo "neither APK contains the log address"
       - uses: actions/upload-artifact@v4
         with:
           name: safari26
@@ -70,6 +94,7 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
+          ram-size: 4096M   # build 186's smoke ran while the emulator's lowmemorykiller was killing apps (2 GB default)
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none
           # The action executes each input line as a new sh; one script keeps its EXIT trap and logcat PID together.
           script: bash .github/scripts/smoke.sh
@@ -78,6 +103,41 @@ jobs:
         with:
           name: safari26-smoke
           path: smoke/
+  # Purpose: test in the emulator what the user would otherwise test on the phone (user 2026-12-10: "the majority of the
+  # testing to be in the emulator so I don't have to keep doing this"). uitest.sh drives the app's real UI (uiautomator +
+  # taps) and saves results, dumps and screenshots as artifact safari26-uitest. Runs beside smoke and never blocks the
+  # release: an emulator problem takes a backseat to app work.
+  uitest:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: safari26
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare UI test evidence directory
+        run: mkdir -p uitest
+      - name: Drive the app's real UI in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/uitest.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari26-uitest
+          path: uitest/
   release:
     needs: smoke
     runs-on: ubuntu-latest
@@ -91,11 +151,12 @@ jobs:
       - name: Publish a new release for this build (never replaces older ones)
         env:
           GH_TOKEN: ${{ github.token }}
+          FINAL: ${{ inputs.final }}
         run: |
           # release notes = ONLY the CHANGELOG.md lines added since the previous release (user 2026-12-09: not every change
           # since the app was made). Previous release tag is build-<run>-<sha7>; diff CHANGELOG.md from that commit.
           PREV=$(gh release list -L 1 --json tagName -q '.[0].tagName' || true)
-          PREV_SHA=${PREV##*-}
+          PREV_SHA=$(git rev-list -n 1 "$PREV" 2>/dev/null || true)   # works for build-N-sha and v<version> tags
           : > notes.md
           if [ -n "$PREV_SHA" ] && git cat-file -e "${PREV_SHA}^{commit}" 2>/dev/null; then
             { echo "Changes since ${PREV}:"; echo; git diff "$PREV_SHA" HEAD -- CHANGELOG.md | grep -E '^\+- ' | sed 's/^+//'; } > notes.md
@@ -103,6 +164,12 @@ jobs:
           else
             awk '/^## /{n++} n==1' CHANGELOG.md > notes.md   # first release: newest version section
           fi
-          printf '\nRelease build (R8) %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER" >> notes.md
-          gh release create "build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" safari26.apk safari26-x86_64.apk safari26-mapping.txt \
-            --title "Safari26 build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" --notes-file notes.md --latest
+          if [ "$FINAL" = "true" ]; then
+            V=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
+            TAG="v${V}"; TITLE="Safari26 ${V}"
+            printf '\nSafari26 %s, final release: sends no logs. Build %s (%s).\n' "$V" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" >> notes.md
+          else
+            TAG="build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"; TITLE="Safari26 build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
+            printf '\nRelease build (R8) %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER" >> notes.md
+          fi
+          gh release create "$TAG" safari26.apk safari26-x86_64.apk safari26-mapping.txt --title "$TITLE" --notes-file notes.md --latest
