@@ -478,19 +478,19 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (ui.overview && ui.overviewBarAlpha > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ui.overviewBarAlpha }) { bars() }
         Overlay(ui.manageGroups) { ManageGroupsSheet(b, ui, unlockPrivate) }
         Overlay(ui.privateIntro) { PrivateIntroSheet(b, ui, unlockPrivate) }
-        // strongestAsk — Strongest Protection is off by default (user 2026-12-10); ask once at first start. Already on
-        // (an explicit earlier choice) = nothing to ask. Answer is saved, applied live and logged (Diag "strongestAsk").
+        // strongestAsk — Strongest Protection is off by default (user 2026-12-10); ask everyone once, including people who
+        // already have it on (older builds had it on by default, so "on" is not always their choice; the sheet then offers
+        // Keep Protection On / Turn Off). Answer is saved, applied live and logged (Diag "strongestAsk").
         LaunchedEffect(Unit) {
             val p = b.prefs
             if (!p.getBoolean("strongestAsked", false)) {
-                if (p.getBoolean("set:strongestFp", false)) p.edit().putBoolean("strongestAsked", true).apply()
-                else ui.strongestAsk = { on ->
+                ui.strongestAsk = { on ->
                     p.edit().putBoolean("strongestAsked", true).putBoolean("set:strongestFp", on).commit()
                     ui.strongestAsk = null; b.applyEngineSettings(); Diag.log("strongestAsk answer on=$on")
                 }
             }
         }
-        Overlay(ui.strongestAsk) { StrongestAskSheet(b, it) }
+        Overlay(ui.strongestAsk) { StrongestAskSheet(b, b.prefs.getBoolean("set:strongestFp", false), it) }
         // A bookmark-row preview has its copy under the bars, below sheets. Drop this sheet without a fade only when
         // that copy takes ownership, so the first-frame fence cannot hide the source behind a lingering Library layer.
         Overlay(ui.library, exit = if (ui.previewOpen != null) ExitTransition.None else fadeOut(tween(Dur.FADE, easing = IosEase))) { LibrarySheet(b, ui) }
