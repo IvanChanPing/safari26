@@ -16,7 +16,14 @@ capture() {
   timeout 15s adb exec-out screencap -p > smoke/screen.png 2> smoke/screencap-error.txt || result=1
   timeout 15s adb logcat -d -v threadtime > smoke/logcat-final.txt 2>&1 || result=1
   if [ -n "${logcat_pid:-}" ]; then kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null; fi
-  if grep -E 'FATAL EXCEPTION|ClassNotFoundException|NoClassDefFoundError|NoSuchMethodError|NoSuchFieldError|AbstractMethodError|UnsatisfiedLinkError' smoke/logcat*.txt > smoke/runtime-errors.txt; then result=1; fi
+  # Runtime errors count only from Safari26's own processes, found the way pidcat does it: `ps` plus ActivityManager
+  # "Start proc <pid>:<package>" lines (catches processes that already died). Build 181 (2026-12-10) failed on the
+  # emulator Settings app's own SliceDataConverter ClassNotFoundException (pid 1078 = com.android.settings).
+  app_pids=" $( { sed -nE 's/.*Start proc ([0-9]+):com\.ivanchanping\.safari26[:/].*/\1/p' smoke/logcat*.txt; awk '$NF ~ /^com\.ivanchanping\.safari26(:|$)/ { print $2 }' smoke/processes.txt; } | sort -u | tr '\n' ' ')"
+  printf '%s\n' "app pids:$app_pids" > smoke/app-pids.txt
+  awk -v pids="$app_pids" 'index(pids, " " $3 " ") && /FATAL EXCEPTION|ClassNotFoundException|NoClassDefFoundError|NoSuchMethodError|NoSuchFieldError|AbstractMethodError|UnsatisfiedLinkError/ { print FILENAME ":" $0 }' smoke/logcat*.txt > smoke/runtime-errors.txt
+  if test -s smoke/runtime-errors.txt; then result=1; fi
+  if test -z "${app_pids// /}"; then result=1; fi
   test -s smoke/logcat-live.txt && test -s smoke/logcat-final.txt && test -s smoke/screen.png || result=1
   awk '$NF == "com.ivanchanping.safari26" { found=1 } END { exit !found }' smoke/processes.txt || result=1
   # Names verified in GeckoView 162's manifest; a GPU/crash helper alone is not a content process.
