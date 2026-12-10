@@ -898,6 +898,9 @@ fun PrivateIntroSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.sheet().fillMaxWidth().statusBarsPadding().padding(top = 40.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
             .background(Color(0xFF1C1C1E)).navigationBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // 2026-12-10 (CI uitest b4c6caf: on a 320x640 screen the longer text pushed "Not Now" below the edge and the
+            // sheet blocked every later tap): text scrolls in weight(1f, fill = false), buttons stay pinned below it
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.FrontHand, null, Modifier.size(64.dp), tint = Color.White)
             Spacer(Modifier.height(18.dp))
             Text("Locked Private Browsing", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White))
@@ -907,7 +910,8 @@ fun PrivateIntroSheet(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 "You can unlock Private Browsing with your fingerprint, face or screen lock.",
                 "You can change this later in Settings."
             ).forEach { Text(it, style = TextStyle(fontSize = 15.sp, color = Color(0xFFD1D1D6), textAlign = TextAlign.Center), modifier = Modifier.padding(bottom = 10.dp)) }
-            Spacer(Modifier.weight(1f, fill = false).height(24.dp))
+            }
+            Spacer(Modifier.height(24.dp))
             BluePill("Turn On Locked Private Browsing", Modifier.fillMaxWidth()) { finish(true) }
             Spacer(Modifier.height(10.dp))
             BluePill("Not Now", Modifier.fillMaxWidth(), color = Color(0xFF2C2C2E)) { finish(false) }
@@ -930,6 +934,9 @@ fun StrongestAskSheet(b: Browser, alreadyOn: Boolean, answer: (Boolean) -> Unit)
     Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.sheet().fillMaxWidth().statusBarsPadding().padding(top = 40.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
             .background(if (dark) Color(0xFF1C1C1E) else Color.White).navigationBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // 2026-12-10 (CI uitest b4c6caf: on a 320x640 screen the longer text pushed "Not Now" below the edge and the
+            // sheet blocked every later tap): text scrolls in weight(1f, fill = false), buttons stay pinned below it
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.Shield, null, Modifier.size(64.dp), tint = if (dark) Color.White else Ios.Blue)
             Spacer(Modifier.height(18.dp))
             Text("Strongest Fingerprint Protection", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = if (dark) Color.White else Color.Black, textAlign = TextAlign.Center))
@@ -941,7 +948,8 @@ fun StrongestAskSheet(b: Browser, alreadyOn: Boolean, answer: (Boolean) -> Unit)
             Spacer(Modifier.height(12.dp))
             Text("You can change this later in Settings > Advanced > Advanced Tracking and Fingerprinting Protection > Strongest Protection.",
                 style = body.copy(fontSize = 13.sp), modifier = Modifier.padding(bottom = 10.dp))
-            Spacer(Modifier.weight(1f, fill = false).height(16.dp))
+            }
+            Spacer(Modifier.height(16.dp))
             // user 2026-12-10: two buttons like the first version - "Enable Protection" turns it on, "Not Now" leaves it off
             // alreadyOn (2026-12-10): asked once even when Strongest is already on, so the buttons name what they keep
             BluePill(if (alreadyOn) "Keep Protection On" else "Enable Protection", Modifier.fillMaxWidth()) { answer(true) }
