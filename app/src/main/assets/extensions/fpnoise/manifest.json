@@ -6,7 +6,7 @@
     }
   },
   "name": "Safari26 Web Audio noise",
-  "version": "2.5",
+  "version": "2.6",
   "background": {
     "scripts": [
       "background.js"

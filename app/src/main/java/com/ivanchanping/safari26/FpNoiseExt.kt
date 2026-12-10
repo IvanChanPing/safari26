@@ -15,7 +15,9 @@ import org.mozilla.geckoview.WebExtension
  * (experiment/prefs.js); the add-on answers {"type":"relayOnly","requested","value"|"error"} (logged as "fpnoise bg:").
  * "libreWolf" (sent once Browser.applyEngineSettings has given it) = Settings > Extra Hardening (LibreWolf), applied live
  * by the same experiment API (prefs.js LIBREWOLF list); "tor" = Hide IP Address > Through Tor (prefs.js setTorProxy,
- * answer {"type":"tor","requested","mismatched","changed"|"error"}); libreWolf answer {"type":"libreWolf","requested","count","mismatched","changed"|"error"}.
+ * answer {"type":"tor","requested","mismatched","changed"|"error"}); "torHardening" = Strongest Protection's Tor Browser prefs
+ * (prefs.js TOR_ADVANCED, 2026-12-10), sent with every configure, answer {"type":"torHardening","requested","count","mismatched",
+ * "changed","restartNeeded"|"error"}; libreWolf answer {"type":"libreWolf","requested","count","mismatched","changed"|"error"}.
  * extension -> {"type":"ready","generation","capabilities","extensionVersion"} or {"type":"error","generation","stage","code"}.
  * "ready" only means the content scripts are registered; pages already open keep their old policy until they reload.
  * [status] is shown under Settings > ... > Noise Engine. Diag lines "fpnoise ...". Status: compile-checked; phone UNVERIFIED.
@@ -78,7 +80,7 @@ object FpNoiseExt {
     private fun send() {
         val p = port ?: return; val d = desired ?: return
         p.postMessage(JSONObject().put("type", "configure").put("generation", d.generation).put("mode", d.extensionMode.wire)
-            .put("canvasOwner", d.canvasOwner.name.lowercase()).put("relayOnly", d.strongest).put("schema", 1)
+            .put("canvasOwner", d.canvasOwner.name.lowercase()).put("relayOnly", d.strongest).put("torHardening", d.strongest).put("schema", 1)
             .apply { libreWolf?.let { put("libreWolf", it) }; tor?.let { put("tor", it) } })
         state = State.CONFIG_SENT; status.value = "Applying…"
         Diag.log("fpnoise configure gen=${d.generation} mode=${d.extensionMode.wire} libreWolf=$libreWolf tor=$tor")

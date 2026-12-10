@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Strongest Protection now also adds Tor Browser's settings: no WebGL2, no shared-memory timers, no video calls, camera or microphone on websites, Mozilla's per-site fixes off, and one emoji font for every Android phone. Applied right away (shared memory at the next start).
 - Top tab layout: after scrolling back to the top of a page, the page again starts below the address bar instead of staying under the status bar (pulling down at the top always brings the space back).
 - The Strongest Protection question now also appears once for people who already had Strongest on (older builds turned it on by default), with Keep Protection On or Turn Off.
 - Hide IP Address > Through Tor now turns on and off right away instead of asking you to reopen Safari26.

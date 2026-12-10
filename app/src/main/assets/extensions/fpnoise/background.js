@@ -10,7 +10,9 @@
  * libreWolf (Settings > Extra Hardening): same route, experiment/prefs.js setLibreWolf sets or clears its fixed pref list;
  * the result goes back as {type:"libreWolf", requested, count, mismatched} or {..., error}.
  * tor (Settings > Hide IP Address > Through Tor): same route, setTorProxy points Gecko's proxy at the app's Tor or back;
- * answer {type:"tor", requested, mismatched, changed} or {..., error}. */
+ * answer {type:"tor", requested, mismatched, changed} or {..., error}.
+ * torHardening (Strongest Protection, 2026-12-10): same route, setTorHardening sets or clears the Tor Browser prefs list;
+ * answer {type:"torHardening", requested, count, mismatched, changed, restartNeeded} or {..., error}. */
 const SECRET = Array.from(crypto.getRandomValues(new Uint32Array(4)));
 const VERSION = browser.runtime.getManifest().version;
 let desired = null, applied = null, failed = null, blocked = null, reg = null, running = false, port = null, retry = 0;
@@ -78,11 +80,19 @@ async function applyTor(v) {
   try { const r = await browser.safari26Prefs.setTorProxy(v); send({ type: "tor", requested: v, mismatched: r.mismatched, changed: r.changed }); }
   catch (e) { torSet = null; send({ type: "tor", requested: v, error: String(e) }); }
 }
+let torHardSet = null;
+async function applyTorHardening(v) {
+  torHardSet = v;
+  if (!browser.safari26Prefs) { torHardSet = null; send({ type: "torHardening", requested: v, error: "privileged API unavailable" }); return; }
+  try { const r = await browser.safari26Prefs.setTorHardening(v); send({ type: "torHardening", requested: v, count: r.count, mismatched: r.mismatched, changed: r.changed, restartNeeded: r.restartNeeded }); }
+  catch (e) { torHardSet = null; send({ type: "torHardening", requested: v, error: String(e) }); }
+}
 function onConfigure(m) {
   if (!m || m.type !== "configure" || typeof m.generation !== "number") return;
   if (typeof m.relayOnly === "boolean" && m.relayOnly !== relaySet) applyRelay(m.relayOnly);
   if (typeof m.libreWolf === "boolean" && m.libreWolf !== libreWolfSet) applyLibreWolf(m.libreWolf);
   if (typeof m.tor === "boolean" && m.tor !== torSet) applyTor(m.tor);
+  if (typeof m.torHardening === "boolean" && m.torHardening !== torHardSet) applyTorHardening(m.torHardening);
   const mode = String(m.mode || "off");
   if (blocked) { nack({ generation: m.generation }, "unregister", "UNREGISTER_FAILED", blocked.detail); return; }
   if (applied && applied.generation === m.generation && applied.mode === mode) { ack(applied); return; }   // re-send after reconnect

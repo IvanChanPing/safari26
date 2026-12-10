@@ -4,6 +4,18 @@
     "description": "Safari26 private API: applies the app's Strongest Protection WebRTC choice, Extra Hardening (LibreWolf) and the Tor proxy without a restart.",
     "functions": [
       {
+        "name": "setTorHardening",
+        "type": "function",
+        "description": "Sets (on) or clears (off) the Tor Browser prefs Strongest Protection adds; returns {count, mismatched, changed, restartNeeded}.",
+        "parameters": [
+          {
+            "type": "boolean",
+            "name": "on"
+          }
+        ],
+        "async": true
+      },
+      {
         "name": "setTorProxy",
         "type": "function",
         "description": "Points Gecko's default proxy prefs at the app's Tor (on) or back to Gecko's defaults (off); returns {mismatched, changed}.",

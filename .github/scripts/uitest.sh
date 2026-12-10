@@ -12,6 +12,8 @@
 #                'fpnoise bg: {type:libreWolf ...}' is read on the box
 #   toplayout  - Settings > tab layout Top, then a short page and a long page with screenshots before/after scrolling
 #                (REVIEW = screenshots for a person to look at; the DBG/topgap Diag lines go to the box)
+#   strongest  - Settings > Advanced > Advanced Tracking and Fingerprinting Protection > Strongest Protection on; webrtc.html
+#                must say 'WEBRTC unavailable' (Tor Browser prefs: no RTCPeerConnection); then off again
 #   tor        - Settings > Hide IP Address > Through Tor, check.torproject.org says Congratulations; then Off and it
 #                says "Sorry. You are not using Tor."
 # Evidence: uitest/ (results.txt PASS/FAIL/REVIEW, steps.txt with UTC times, NN-*.png screenshots, *.xml dumps,
@@ -106,6 +108,22 @@ t_toplayout() {
   result REVIEW toplayout "screenshots top-*.png; DBG/topgap lines on the box"
 }
 
+strongest_toggle() {
+  open_settings "$1" && D tap --text "Advanced" --scroll 15 --name "$1-adv" && D tap --text "Advanced Tracking and Fingerprinting Protection" --name "$1-fp" \
+    && D toggle --text "Strongest Protection" --scroll 6 --name "$1-toggle" || return 1
+  shot "$1"; back; back; back
+}
+
+t_strongest() {
+  strongest_toggle st-on || { result FAIL strongest "could not switch Strongest on"; return; }
+  note "strongest ON (Diag: fpnoise bg {type:torHardening requested:true})"
+  open_url "https://204-168-163-118.sslip.io/fp/webrtc.html?ci=${GITHUB_RUN_NUMBER:-local}-strongest"
+  if D wait --regex 'WEBRTC (unavailable|RESULT|error)' --secs 40 --name st-webrtc && grep -q 'WEBRTC unavailable' uitest/st-webrtc*.xml; then
+    shot st-webrtc; result PASS strongest "WebRTC unavailable with Strongest on"
+  else shot st-webrtc; result FAIL strongest "WebRTC still available with Strongest on"; fi
+  strongest_toggle st-off || result FAIL strongest-off "could not switch Strongest off"
+}
+
 t_tor() {
   open_settings tor || { result FAIL tor "could not open Settings"; return; }
   D tap --text "Hide IP Address" --scroll 15 --name tor-row || { shot tor-norow; result FAIL tor "Hide IP Address row not found"; return; }
@@ -125,7 +143,7 @@ t_tor() {
 }
 
 # toplayout last: after it there is no ••• button (open_settings falls back to the Tabs long-press anyway)
-for t in t_blocklist t_webrtc t_lab t_librewolf t_tor t_toplayout; do note "=== $t"; "$t"; done
+for t in t_blocklist t_webrtc t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
 kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null
 note "done"; cat uitest/results.txt
 ! grep -q '^FAIL' uitest/results.txt

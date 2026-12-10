@@ -3,8 +3,8 @@
  * Purpose: apply Strongest Protection's WebRTC relay-only choice, Settings > Extra Hardening (LibreWolf) and
  * Hide IP Address > Through Tor live, so the user never has to restart the app.
  * Contract: writes only media.peerconnection.ice.relay_only (PeerConnection.sys.mjs reads it for every new
- * RTCPeerConnection and turns iceTransportPolicy "all" into "relay") , the fixed LIBREWOLF list and the TOR_ON / TOR_OFF proxy
- * prefs below; returns what it read back. Nothing else is writable. */
+ * RTCPeerConnection and turns iceTransportPolicy "all" into "relay") , the fixed LIBREWOLF and TOR_ADVANCED lists and the
+ * TOR_ON / TOR_OFF proxy prefs below; returns what it read back. Nothing else is writable. */
 "use strict";
 
 /* global ExtensionAPI, Services */
@@ -58,6 +58,34 @@ const TOR_ON = { "network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "n
   "network.proxy.socks_version": 5, "network.proxy.socks_remote_dns": true };
 const TOR_OFF = { "network.proxy.type": 5, "network.proxy.socks": "", "network.proxy.socks_port": 0,
   "network.proxy.socks_version": 5, "network.proxy.socks_remote_dns": false };
+/* TOR_ADVANCED — Strongest Protection (the app's "Advanced" tier: the real strongest, may break sites; user 2026-12-10,
+ * agreed with the peer session from REUSE_INVENTORY.md rows 1/2/4/5/6). Tor Browser 001-base-profile.js prefs Safari26 did not
+ * set; values as Tor ships them except the emoji list. Gecko 162 (git 28eab01, read 2026-12-10):
+ *  - webgl.enable-webgl2 false (Tor #16404): no WebGL2 parameter surface; StaticPrefList mirror always -> new contexts.
+ *  - dom.postMessage.sharedArrayBuffer.withCOOP_COEP false: no SharedArrayBuffer high-resolution timer on cross-origin-
+ *    isolated pages. mirror: ONCE -> takes effect at the next app start (reported in restartNeeded).
+ *  - media.peerconnection.enabled + media.navigator.enabled false (Tor l.688/702): no WebRTC and no camera/microphone
+ *    for pages; both mirror always. relay_only (setRelayOnly) stays set too.
+ *  - privacy.fingerprintingProtection.remoteOverrides.enabled false (Tor #43178): ignore Mozilla's per-site loosening list
+ *    (Remote Settings 'fingerprinting-protection-overrides', 376 records 2026-12-10, e.g. google.com -CanvasRandomization).
+ *    GeckoView does load it: nsRFPService creates FingerprintingWebCompatService, which reads RemoteSettings, and
+ *    services/settings/servicesSettings.manifest registers the 6-24 h update-timer in every build (no Android dump).
+ *    The service observes this pref, so it applies live. Cost: those sites' webcompat fixes are gone (Advanced only).
+ *  - font.name-list.emoji (Tor #43023): Gecko's Android default is "SamsungColorEmoji, Noto Color Emoji, Noto Color Emoji
+ *    Flags" (all.js 2857); dropping Samsung's font makes Samsung phones draw emoji like every other Android. Tor sets
+ *    "Noto Color Emoji" alone; we keep the Flags font so flags still draw where Android ships them separately. On phones
+ *    without SamsungColorEmoji (e.g. the OnePlus 12) nothing changes.
+ * Written as USER values when on, cleared when off (marker TOR_ADVANCED_MARK), exactly like LIBREWOLF. */
+const TOR_ADVANCED = {
+  "webgl.enable-webgl2": false,
+  "dom.postMessage.sharedArrayBuffer.withCOOP_COEP": false,
+  "media.peerconnection.enabled": false,
+  "media.navigator.enabled": false,
+  "privacy.fingerprintingProtection.remoteOverrides.enabled": false,
+  "font.name-list.emoji": "Noto Color Emoji, Noto Color Emoji Flags",
+};
+const TOR_ADVANCED_MARK = "safari26.torAdvanced.applied";
+const TOR_ADVANCED_RESTART = ["dom.postMessage.sharedArrayBuffer.withCOOP_COEP"];
 
 this.safari26Prefs = class Safari26PrefsAPI extends ExtensionAPI {
   getAPI() {
@@ -115,6 +143,29 @@ this.safari26Prefs = class Safari26PrefsAPI extends ExtensionAPI {
             }
           }
           return { mismatched, changed: true };
+        },
+        /* on: every TOR_ADVANCED pref gets its user value; off: cleared, but only if this API set them (TOR_ADVANCED_MARK).
+         * Returns {count, mismatched, changed, restartNeeded}; restartNeeded = prefs Gecko reads only at start. */
+        async setTorHardening(on) {
+          const count = Object.keys(TOR_ADVANCED).length;
+          if (!on && !Services.prefs.getBoolPref(TOR_ADVANCED_MARK, false)) {
+            return { count, mismatched: [], changed: false, restartNeeded: [] };
+          }
+          const mismatched = [];
+          for (const [name, value] of Object.entries(TOR_ADVANCED)) {
+            try {
+              if (!on) Services.prefs.clearUserPref(name);
+              else if (typeof value === "boolean") Services.prefs.setBoolPref(name, value);
+              else Services.prefs.setStringPref(name, value);
+              const now = typeof value === "boolean" ? Services.prefs.getBoolPref(name, !value) : Services.prefs.getStringPref(name, "");
+              if (on ? now !== value : Services.prefs.prefHasUserValue(name)) mismatched.push(name);
+            } catch (e) {
+              mismatched.push(name + ": " + e);
+            }
+          }
+          if (on) Services.prefs.setBoolPref(TOR_ADVANCED_MARK, true);
+          else Services.prefs.clearUserPref(TOR_ADVANCED_MARK);
+          return { count, mismatched, changed: true, restartNeeded: TOR_ADVANCED_RESTART };
         },
       },
     };
