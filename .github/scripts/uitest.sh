@@ -13,7 +13,7 @@
 #   toplayout  - Settings > tab layout Top, then a short page and a long page with screenshots before/after scrolling
 #                (REVIEW = screenshots for a person to look at; the DBG/topgap Diag lines go to the box)
 #   tabback    - /fp/tabback.html link opens a new tab, one more page there; Back = previous page, Back again closes the
-#                tab and the source shows; Diag lines "link newTab" + "back closes tab" on the box must both increase
+#                tab and the source shows; Diag lines "link newTab" + "back closed tab: ... childGone=true openerSelected=true" must both increase
 #   strongest  - Settings > Advanced > Advanced Tracking and Fingerprinting Protection > Strongest Protection on; webrtc.html
 #                must say 'WEBRTC unavailable' (Tor Browser prefs: no RTCPeerConnection); then off again
 #   tor        - Settings > Hide IP Address > Through Tor, check.torproject.org says Congratulations; then Off and it
@@ -115,7 +115,7 @@ t_tabback() {
   # the new tab closes and its opener shows. The app's own Diag lines on the box prove a NEW tab opened and was CLOSED
   # (page text alone cannot tell closing from same-tab navigation; Codex review 2026-12-10).
   local log="https://204-168-163-118.sslip.io/imelog/" o0 c0 o1 c1 k
-  o0=$(curl -s -m 30 "$log" | grep -c 'link newTab' || true); c0=$(curl -s -m 30 "$log" | grep -c 'back closes tab' || true)
+  o0=$(curl -s -m 30 "$log" | grep -c 'link newTab' || true); c0=$(curl -s -m 30 "$log" | grep -c 'back closed tab: .*childGone=true openerSelected=true' || true)
   open_url "https://204-168-163-118.sslip.io/fp/tabback.html?ci=${GITHUB_RUN_NUMBER:-local}"
   D wait --text "OPEN TARGET IN NEW TAB" --secs 40 --name tb-src || { shot tb-nosrc; result FAIL tabback "source page never loaded"; return; }
   D tap --text "OPEN TARGET IN NEW TAB" --name tb-link || { result FAIL tabback "link not tappable"; return; }
@@ -128,12 +128,12 @@ t_tabback() {
   D wait --regex 'TABBACK SOURCE PAGE' --secs 20 --name tb-back || { shot tb-back; result FAIL tabback "after the last Back the source tab was not showing"; return; }
   shot tb-back
   for k in 1 2 3 4 5 6 7 8 9 10; do   # Diag uploads on a background thread
-    o1=$(curl -s -m 30 "$log" | grep -c 'link newTab' || true); c1=$(curl -s -m 30 "$log" | grep -c 'back closes tab' || true)
+    o1=$(curl -s -m 30 "$log" | grep -c 'link newTab' || true); c1=$(curl -s -m 30 "$log" | grep -c 'back closed tab: .*childGone=true openerSelected=true' || true)
     [ "$o1" -gt "$o0" ] && [ "$c1" -gt "$c0" ] && break; sleep 3
   done
-  note "tabback Diag: link newTab $o0->$o1, back closes tab $c0->$c1"
-  if [ "$o1" -gt "$o0" ] && [ "$c1" -gt "$c0" ]; then result PASS tabback "new tab opened, Back went one page back, then closed the tab and showed its opener (Diag confirms open + close)"
-  else result FAIL tabback "pages looked right but Diag did not show a new tab opening and closing (newTab $o0->$o1, closes $c0->$c1)"; fi
+  note "tabback Diag: link newTab $o0->$o1, back closed tab (childGone+openerSelected) $c0->$c1"
+  if [ "$o1" -gt "$o0" ] && [ "$c1" -gt "$c0" ]; then result PASS tabback "new tab opened, Back went one page back, then closed the tab and showed its opener (Diag after the close: child gone, opener selected)"
+  else result FAIL tabback "pages looked right but Diag did not show a new tab opening and closing (newTab $o0->$o1, closed $c0->$c1)"; fi
 }
 
 strongest_toggle() {

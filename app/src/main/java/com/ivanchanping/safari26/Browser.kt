@@ -596,8 +596,10 @@ class Browser(val ctx: Context) {
         if (t == null) return false
         if (t.canBack) { t.session?.goBack(); return true }
         val o = opener(t) ?: return false
-        Diag.log("back closes tab -> opener at=${tabs.indexOf(o)}")
+        val before = tabs.size
         closeTab(t); select(o); save()
+        // logged AFTER the close, so it shows the result: child gone, one tab fewer, opener selected (CI uitest t_tabback)
+        Diag.log("back closed tab: tabs $before->${tabs.size} childGone=${tabs.none { it === t }} openerSelected=${currentTab === o}")
         return true
     }
 
