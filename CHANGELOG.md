@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Extra Hardening (LibreWolf) now turns on and off right away instead of asking you to reopen Safari26.
 - Top tab layout: the top of a page no longer gets stuck under the status bar and address bar. Pages too short to scroll keep their content below the bar, scrolling back to the top brings the space back, and pulling down at the top opens it fully.
 - A tab opened from a link now appears right next to the tab you opened it from. Settings > Tabs > Open Links now starts on In Background, and it also covers links that open a new tab by themselves: you stay on your page and a short note says the tab opened.
 - Strongest Protection now follows the Noise Engine. With Firefox it works like Tor Browser (canvas reads get random data). With Safari it turns on every other protection but keeps Safari's small per-site picture changes, so photo tools keep working. The AdGuard Fingerprint Blocker switch now adds to the browser's protection instead of replacing it.

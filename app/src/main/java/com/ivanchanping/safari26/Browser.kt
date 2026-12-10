@@ -79,28 +79,14 @@ object Gecko {
             // (app/build.gradle.kts iosSelectionHandles) can put the dot above the start and below the end.
             // privacyPrefs (box red-team 2026-12-09, safari26-fp/): WebRTC showed the public IP to CreepJS via STUN; no_host +
             // default_address_only hide local addresses, proxy_only_if_behind_proxy keeps WebRTC inside a proxy (LibreWolf),
-            // relay_only (Strongest mode) blocked every candidate. Prefetch off + cross-origin referrer trimmed = LibreWolf,
-            // only with Settings > Extra Hardening (LibreWolf) on (user 2026-12-09: "LibreWolf is a little too aggressive").
+            // relay_only (Strongest mode) blocked every candidate. Settings > Extra Hardening (LibreWolf) is NOT in this file:
+            // these lines become Gecko DEFAULT values (GeckoLoader MOZ_DEFAULT_PREFS -> Preferences.cpp PrefValueKind::Default),
+            // which a live switch could not undo, so FpNoiseExt applies it live as user values (fpnoise/experiment/prefs.js).
             val relayOnly = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:strongestFp", false)
-            val libreWolf = ctx.getSharedPreferences("safari26", Context.MODE_PRIVATE).getBoolean("set:libreWolf", false)
             runCatching { cfg.writeText("prefs:\n  ui.highlight: \"rgba(0, 122, 255, 0.2)\"\n  layout.accessiblecaret.always_tilt: true\n" +
                 "  media.peerconnection.ice.no_host: true\n  media.peerconnection.ice.default_address_only: true\n" +
                 "  media.peerconnection.ice.proxy_only_if_behind_proxy: true\n  media.peerconnection.ice.relay_only: $relayOnly\n" +
-                (if (libreWolf) "  network.prefetch-next: false\n  network.dns.disablePrefetch: true\n  network.dns.disablePrefetchFromHTTPS: true\n" +
-                "  network.http.referer.XOriginTrimmingPolicy: 2\n" +
-                // more of librewolf.cfg v8.6 (codeberg librewolf/settings, read 2026-12-10), engine prefs only: no speculative /
-                // early-hint connections, no TLS or HTTP/3 0-RTT, safe renegotiation + strict pinning, punycode for lookalike
-                // domains, no PDF scripts / WebGPU / CSP report pings, CHIPS opt-in partitioning, no cross-site auth prompts
-                // for page parts, HTTPS-Only also for local addresses, pages can't move/resize windows. NOT taken: their
-                // ice.default_address_only=false (ours true closed the WebRTC IP leak), OCSP off/CRLite, disk cache off,
-                // autoplay block-all, privacy.antitracking.isolateContentScriptResources (would hit our own content scripts).
-                "  network.http.speculative-parallel-limit: 0\n  network.early-hints.preconnect.max_connections: 0\n" +
-                "  security.tls.enable_0rtt_data: false\n  network.http.http3.enable_0rtt: false\n" +
-                "  security.ssl.require_safe_negotiation: true\n  security.cert_pinning.enforcement_level: 2\n" +
-                "  network.IDN_show_punycode: true\n  pdfjs.enableScripting: false\n  dom.webgpu.enabled: false\n" +
-                "  security.csp.reporting.enabled: false\n  network.cookie.cookieBehavior.optInPartitioning: true\n" +
-                "  network.auth.subresource-http-auth-allow: 1\n  dom.security.https_only_mode.upgrade_local: true\n" +
-                "  dom.disable_window_move_resize: true\n" else "") + startupNetPrefs(ctx)) }
+                startupNetPrefs(ctx)) }
             val settings = GeckoRuntimeSettings.Builder()
                 .configFilePath(if (cfg.exists()) cfg.absolutePath else "")
                 .contentBlocking(blocking)
@@ -219,7 +205,7 @@ const val HIDE_IP_TOR = "Through Tor"
  *  Web Audio noise + fixed outputLatency (Gecko has none) = FpNoiseExt.kt; navigator.languages = primary
  *  language only = runtime locales (init). Not built (no Gecko hook): AudioWorklet input noise, form-control value
  *  hiding and localStorage blocking for tracker scripts, Apple Pay card hiding (no Apple Pay on Android). */
-// SAFARI_FP_TARGETS moved to FingerprintPolicy.COMMON / GECKO_CANVAS (single policy owner, package A).
+// SAFARI_FP_TARGETS moved to FingerprintPolicy.COMMON (single policy owner, package A).
 val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_openstat", "dclid", "fbclid", "gclid",
     "hsCtaTracking", "mc_eid", "mkt_tok", "ml_subscriber", "ml_subscriber_hash", "msclkid", "oly_anon_id", "oly_enc_id",
     "rb_clickid", "s_cid", "vero_conv", "vero_id", "wickedid", "yclid",
@@ -357,12 +343,12 @@ class Browser(val ctx: Context) {
         // Apple Pay has no Gecko equivalent. Format: comma list of +Target (nsRFPService::CreateOverridesFromText).
         // strongestFp — Settings > Advanced > Strongest Fingerprinting Protection: every Gecko target everywhere (same result as
         // Firefox resistFingerprinting / LibreWolf: box test 2026-12-09, CreepJS ID identical across sessions = everyone looks
-        // alike); WebRTC relay-only is in the startup YAML below (needs an app restart)
+        // alike); WebRTC relay-only is set live by FpNoiseExt (fpnoise/experiment/prefs.js setRelayOnly)
         // noiseEngine (Settings > ... > Noise Engine, user 2026-12-09 "a switch to compare"): FingerprintPolicy decides the
         // full and baseline target lists and the single canvas / audio noise owner; FpNoiseExt follows the same policy.
         s.setFingerprintingProtectionOverrides(pol.fullOverrides)
         s.setBaselineFingerprintingProtectionOverrides(pol.baselineOverrides)
-        FpNoiseExt.configure(pol)
+        FpNoiseExt.configure(pol, prefs.getBoolean("set:libreWolf", false))   // + Extra Hardening (LibreWolf), live
         // AdGuard uses the existing userscript engine independently of the optional User Scripts master switch.
         UserScripts.configure(pol)
         Diag.log("fpPolicy gen=${pol.generation} scope=${pol.scope} engine=${pol.engine} strongest=${pol.strongest} adguard=${pol.adguard} canvas=${pol.canvasOwner} ext=${pol.extensionMode.wire} full=${pol.fullOverrides}")

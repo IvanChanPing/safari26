@@ -6,7 +6,9 @@
  * Registration affects NEW documents only; open pages keep the policy they started with.
  * relayOnly (Strongest): set live through the add-on's own privileged experiment API (experiment/prefs.js, built-in
  * add-ons are privileged: Extension.sys.mjs getIsPrivileged builtIn). PeerConnection.sys.mjs reads the pref for every
- * new RTCPeerConnection, so new calls follow it at once; the result goes back to the app as {type:"relayOnly"}. */
+ * new RTCPeerConnection, so new calls follow it at once; the result goes back to the app as {type:"relayOnly"}.
+ * libreWolf (Settings > Extra Hardening): same route, experiment/prefs.js setLibreWolf sets or clears its fixed pref list;
+ * the result goes back as {type:"libreWolf", requested, count, mismatched} or {..., error}. */
 const SECRET = Array.from(crypto.getRandomValues(new Uint32Array(4)));
 const VERSION = browser.runtime.getManifest().version;
 let desired = null, applied = null, failed = null, blocked = null, reg = null, running = false, port = null, retry = 0;
@@ -60,9 +62,17 @@ async function applyRelay(v) {
   try { send({ type: "relayOnly", requested: v, value: await browser.safari26Prefs.setRelayOnly(v) }); }
   catch (e) { relaySet = null; send({ type: "relayOnly", requested: v, error: String(e) }); }
 }
+let libreWolfSet = null;
+async function applyLibreWolf(v) {
+  libreWolfSet = v;
+  if (!browser.safari26Prefs) { libreWolfSet = null; send({ type: "libreWolf", requested: v, error: "privileged API unavailable" }); return; }
+  try { const r = await browser.safari26Prefs.setLibreWolf(v); send({ type: "libreWolf", requested: v, count: r.count, mismatched: r.mismatched, changed: r.changed }); }
+  catch (e) { libreWolfSet = null; send({ type: "libreWolf", requested: v, error: String(e) }); }
+}
 function onConfigure(m) {
   if (!m || m.type !== "configure" || typeof m.generation !== "number") return;
   if (typeof m.relayOnly === "boolean" && m.relayOnly !== relaySet) applyRelay(m.relayOnly);
+  if (typeof m.libreWolf === "boolean" && m.libreWolf !== libreWolfSet) applyLibreWolf(m.libreWolf);
   const mode = String(m.mode || "off");
   if (blocked) { nack({ generation: m.generation }, "unregister", "UNREGISTER_FAILED", blocked.detail); return; }
   if (applied && applied.generation === m.generation && applied.mode === mode) { ack(applied); return; }   // re-send after reconnect

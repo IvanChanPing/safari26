@@ -1,8 +1,20 @@
 [
   {
     "namespace": "safari26Prefs",
-    "description": "Safari26 private API: applies the app's Strongest Protection WebRTC choice without a restart.",
+    "description": "Safari26 private API: applies the app's Strongest Protection WebRTC choice and Extra Hardening (LibreWolf) without a restart.",
     "functions": [
+      {
+        "name": "setLibreWolf",
+        "type": "function",
+        "description": "Sets (on) or clears (off) the fixed LibreWolf pref list as user values; returns {count, mismatched}.",
+        "parameters": [
+          {
+            "type": "boolean",
+            "name": "on"
+          }
+        ],
+        "async": true
+      },
       {
         "name": "setRelayOnly",
         "type": "function",
