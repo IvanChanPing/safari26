@@ -1,11 +1,17 @@
 package com.ivanchanping.safari26
 
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -21,6 +27,46 @@ import android.graphics.Color as AColor
  * light grouped background, as on iOS.
  */
 class MainActivity : ComponentActivity() {
+    /**
+     * Purpose: prefer 90 Hz during page/UI motion without pinning a display mode while reading.
+     * Invocation: activity touch/draw events and BrowserScreen's Gecko compositor draw callback.
+     * Contract: main-thread only; one 800 ms quiet window (the existing JankProbe burst window) after the LAST
+     * real motion event, rechecked before releasing the vote. No periodic frame producer. Attribute-change redraws
+     * are ignored for 100 ms so releasing a vote cannot boost itself. Gecko/touch signals bypass that UI-only guard.
+     * Display and draw observers exist only between onStart/onStop; pending work is removed on stop.
+     * Verification: static API/source review; GitHub builds and the phone's DBG/jank refresh lines test the result.
+     * Visual: browser page scrolling and all animated Safari overlays prefer 90 Hz; idle content has no rate vote.
+     */
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private var refreshStarted = false
+    private var requestedHz = 0f
+    private var lastMotion = 0L
+    private var ignoreUiDrawUntil = 0L
+    private val releaseRefresh = object : Runnable {
+        override fun run() {
+            if (!refreshStarted) return
+            val remaining = REFRESH_QUIET_MS - (SystemClock.uptimeMillis() - lastMotion)
+            if (remaining > 0) refreshHandler.postDelayed(this, remaining)
+            else requestRefresh(0f, "idle")
+        }
+    }
+    private val uiDrawMotion = Runnable { if (SystemClock.uptimeMillis() >= ignoreUiDrawUntil) noteMotion() }
+    private val uiDraw = ViewTreeObserver.OnDrawListener {
+        // Window attributes must not be changed while Android is traversing the view tree.
+        refreshHandler.removeCallbacks(uiDrawMotion); refreshHandler.post(uiDrawMotion)
+    }
+    private val displayChanges = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) {
+            if (id == refreshDisplay()?.displayId) logRefresh("displayChanged")
+        }
+    }
+    private companion object {
+        const val MOTION_HZ = 90f
+        const val REFRESH_QUIET_MS = 800L
+        const val ATTRIBUTE_REDRAW_MS = 100L
+    }
     // v0.2: owns the Browser (engine + data) and Ui (overlay state); provides website runtime permissions,
     // the Locked Private Browsing unlock prompt, and http(s) links opened from other apps.
     private lateinit var browser: Browser
@@ -44,22 +90,8 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Diag.start()
-        // highRefresh — opt in to the screen's fastest mode at the current resolution. Phone log 2026-12-09 showed the window
-        // at 60 Hz on a 120 Hz OnePlus 12 while scrolling; apps must ask (Android frame-rate guide: preferredDisplayModeId /
-        // preferredRefreshRate; Firefox for Android has the same 60 Hz report open, bug 1795138). The platform may still say no
-        // (battery saver, heat) — the DBG/jank line reports the live rate so the result is visible.
-        try {
-            @Suppress("DEPRECATION") val d = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
-            if (d != null) {
-                val cur = d.mode
-                val best = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-                    .maxByOrNull { it.refreshRate }
-                if (best != null) window.attributes = window.attributes.also {
-                    it.preferredDisplayModeId = best.modeId; it.preferredRefreshRate = best.refreshRate
-                }
-                Diag.log("DBG/jank modes=${d.supportedModes.joinToString { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate.toInt()}" }} asked=${best?.refreshRate?.toInt()}")
-            }
-        } catch (e: Exception) { Diag.log("DBG/jank highRefresh failed: $e") }
+        // Android 16 ARR stays enabled; a rate preference must not become a fixed mode/resolution request.
+        if (Build.VERSION.SDK_INT >= 36) window.setFrameRatePowerSavingsBalanced(true)
         browser = Browser(this).apply {
             onLinkLongPress = { tab, el ->
                 val isImage = el.linkUri == null
@@ -115,7 +147,61 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStop() { super.onStop(); browser.onBackground() }
+    override fun onStart() {
+        super.onStart()
+        refreshStarted = true
+        getSystemService(DisplayManager::class.java).registerDisplayListener(displayChanges, refreshHandler)
+        window.decorView.viewTreeObserver.addOnDrawListener(uiDraw)
+        logRefresh("start")
+    }
+
+    override fun onStop() {
+        refreshStarted = false
+        window.decorView.viewTreeObserver.removeOnDrawListener(uiDraw)
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayChanges)
+        refreshHandler.removeCallbacks(uiDrawMotion); refreshHandler.removeCallbacks(releaseRefresh)
+        requestRefresh(0f, "stop")
+        super.onStop(); browser.onBackground()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        noteMotion()    // boost before forwarding input; never consumes or changes the gesture
+        return super.dispatchTouchEvent(event)
+    }
+
+    /** Page layer updates (including flings/CSS animation) and UI input/draws renew the same quiet window. */
+    fun noteMotion() {
+        if (!refreshStarted) return
+        lastMotion = SystemClock.uptimeMillis()
+        if (requestedHz == 0f) {
+            val d = refreshDisplay()
+            val hz = if (Build.VERSION.SDK_INT >= 34) MOTION_HZ else d?.let {
+                val mode = it.mode
+                it.supportedModes.filter { m -> m.physicalWidth == mode.physicalWidth && m.physicalHeight == mode.physicalHeight }
+                    .minWithOrNull(compareBy<android.view.Display.Mode> { m -> kotlin.math.abs(m.refreshRate - MOTION_HZ) }.thenBy { m -> m.refreshRate })?.refreshRate
+            } ?: return
+            requestRefresh(hz, "motion")
+            refreshHandler.postDelayed(releaseRefresh, REFRESH_QUIET_MS)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun refreshDisplay(): android.view.Display? = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+
+    /** Rate-only vote: API 34+ is equivalent to Surface.setFrameRate(DEFAULT, ONLY_IF_SEAMLESS); zero releases it. */
+    private fun requestRefresh(hz: Float, reason: String) {
+        if (requestedHz == hz && window.attributes.preferredDisplayModeId == 0) return
+        requestedHz = hz
+        ignoreUiDrawUntil = SystemClock.uptimeMillis() + ATTRIBUTE_REDRAW_MS
+        window.attributes = window.attributes.also { it.preferredDisplayModeId = 0; it.preferredRefreshRate = hz }
+        logRefresh(reason)
+    }
+
+    /** The existing bounded automatic uploader records both the vote and actual display changes, including while idle. */
+    private fun logRefresh(reason: String) {
+        val d = refreshDisplay()
+        Diag.log("DBG/jank refresh=$reason asked=$requestedHz live=${d?.refreshRate} mode=${d?.mode?.modeId} modes=${d?.supportedModes?.joinToString { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" }}")
+    }
 
     /** File upload (<input type=file>): the engine's prompt code starts the picker; hand the result back to it. */
     @Deprecated("Needed: WebPrompts uses startActivityForResult")

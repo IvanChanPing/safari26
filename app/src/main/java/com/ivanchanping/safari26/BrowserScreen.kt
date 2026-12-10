@@ -191,6 +191,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         b.onScroll = { t, y ->
             if (t === b.currentTab) {
                 jank.poke()
+                (ctx as? MainActivity)?.noteMotion()   // public ScrollDelegate also covers asynchronous/fling scrolling
                 pageHost.rootAtTop = y <= 0   // Top layout: a down-drag may re-open the top gap only at the page top
                 val dy = y - lastY
                 if (dy > 14 && y > 80) ui.barsMin = true else if (dy < -14 || y < 24) ui.barsMin = false
@@ -219,6 +220,15 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 Diag.log("DBG/black setSession open=${s.isOpen} waited=${n * 50}ms")
             }
         }
+        // Purpose: include compositor-only page motion in the activity's 90 Hz/idle policy, not just touch scrolling.
+        // Invocation: the displayed Gecko session's actual layer updates (flings, video and CSS animations).
+        // Contract: use Gecko's public observer; unregister on session switch/composition disposal. Background events
+        // are ignored by MainActivity. No forced invalidation, continuous frame polling or new page script.
+        // Verification: cached Gecko API/source checked; exercise via GitHub APK and DBG/jank refresh logs on phone.
+        val compositor = s?.compositorController
+        val draw = Runnable { (ctx as? MainActivity)?.noteMotion() }
+        compositor?.addDrawCallback(draw)
+        try { kotlinx.coroutines.awaitCancellation() } finally { compositor?.removeDrawCallback(draw) }
     }
     LaunchedEffect(ui.overview) { Diag.log("DBG/black overview=${ui.overview} tab=${tab?.host} view=${pageView.width}x${pageView.height} vis=${pageView.visibility} host=${pageHost.visibility} sess=${pageView.session?.isOpen}") }
     LaunchedEffect(ui.toast) { if (ui.toast != null) { delay(2200); ui.toast = null } }

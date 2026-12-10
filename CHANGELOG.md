@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Screen refresh: the browser no longer forces 120 Hz all the time. It asks for 90 Hz while a page or the browser itself is moving and lets the phone drop lower when nothing moves.
 - The browser engine's own start-up code (runtime, page session, engine thread) is now on the list Android compiles ahead of time, and the Tor library keeps exactly the parts its native code uses instead of everything.
 - Every new build is now opened on a virtual Android phone on GitHub before it is published; if the app crashes, is missing code, or can't load a page, no release is made.
 - New Noise Engine choice in Settings > Advanced: AdGuard. It runs AdGuard's open-source FingerprintingBlocker on every page and frame, with notifications off and a key per website renewed every day; Safari and Firefox canvas noise turn off while it is chosen.
