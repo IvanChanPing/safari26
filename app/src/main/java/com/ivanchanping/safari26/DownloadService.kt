@@ -103,6 +103,18 @@ class DownloadService : Service() {
                 }
             }
         }
+        // Settings > Downloads > "Other…" folder (a SAF tree). Only used when creating the file there works, which happens
+        // BEFORE any byte is read, so a lost grant / removed folder falls back to Downloads with the whole body intact.
+        otherFolder()?.let { parent ->
+            val doc = try { android.provider.DocumentsContract.createDocument(contentResolver, parent, job.mime, job.name) }
+                catch (e: Exception) { Diag.log("download folder create failed ${job.name}: $e"); null }
+            if (doc != null) {
+                try { contentResolver.openOutputStream(doc)!!.use(copy) }
+                catch (e: Exception) { runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, doc) }; throw e }
+                Diag.log("download saved to chosen folder ${job.name}")
+                return doc.toString()
+            }
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, job.name); put(MediaStore.Downloads.MIME_TYPE, job.mime)
@@ -119,6 +131,18 @@ class DownloadService : Service() {
             File(dir, job.name).outputStream().use(copy)
             return null
         }
+    }
+
+    /** otherFolder — the folder picked in Settings > Downloads > "Other…" as a parent document Uri, or null when "On My
+     *  Phone" is selected or the persisted write grant is gone (folder moved/deleted, or the grant was revoked). */
+    private fun otherFolder(): android.net.Uri? {
+        val p = getSharedPreferences("safari26", MODE_PRIVATE)
+        if (!p.getBoolean("set:dlTreeOn", false)) return null
+        val tree = p.getString("set:dlTree", null)?.let(android.net.Uri::parse) ?: return null
+        if (contentResolver.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) {
+            Diag.log("download folder grant gone -> Downloads"); return null
+        }
+        return android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
     }
 
     /** downloadProgressNotification — ongoing system notification: download arrow icon, file name, horizontal progress bar. */

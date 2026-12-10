@@ -247,7 +247,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
             IosToggle(b.iosSelectionBar) { b.iosSelectionBar = it }
         })
         SRow("Extensions", value = b.extensions.size.takeIf { it > 0 }?.toString()) { open("extensions") }
-        SRow("Downloads", value = "On My Phone") { open("downloads") }
+        SRow("Downloads", value = (if (prefs.getBoolean("set:dlTreeOn", false)) prefs.getString("set:dlTreeName", null) else null) ?: "On My Phone") { open("downloads") }
         // accessibilityRow — Android-only (journal item 48, the user's Chrome Accessibility screenshots): text size page
         SRow("Accessibility", divider = false) { open("accessibility") }
     }
@@ -650,14 +650,51 @@ private fun SavedAutofillPage(b: Browser, ui: Ui, cards: Boolean) {
 }
 
 /** downloadsPage — iOS dump safrc-1004: "Store Downloaded Files On:" with the checked local Downloads folder (Android
- *  saves to the phone's Downloads via MediaStore; no iCloud / "Other…" folder picker here), its footer, then
+ *  saves to the phone's Downloads via MediaStore; no iCloud row), then the picked folder's row (blue check when chosen)
+ *  and "Other…" (system folder picker; 2026-12-10, item 48 — the iOS order of a picked folder row is from memory, sim
+ *  capture UNVERIFIED), its footer, then
  *  "Remove Download List Items". Below: the download list itself (Firefox Downloads screen) — tap to open a file. */
 @Composable
 private fun DownloadsPage(b: Browser, prefs: SharedPreferences, open: (String) -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // otherFolder — iOS "Other…" (Settings > Apps > Safari > Downloads opens the Files folder picker). Android's equivalent is
+    // the system folder picker (ACTION_OPEN_DOCUMENT_TREE) with a persistable read+write grant (developer.android.com
+    // "Access documents and other files from shared storage", read 2026-12-10). DownloadService writes into it.
+    var treeOn by remember { mutableStateOf(prefs.getBoolean("set:dlTreeOn", false)) }
+    var treeName by remember { mutableStateOf(prefs.getString("set:dlTreeName", null)) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            ctx.contentResolver.takePersistableUriPermission(uri, flags)
+            // apps can hold only a limited number of grants: give back the previous folder's
+            prefs.getString("set:dlTree", null)?.let(android.net.Uri::parse)?.takeIf { it != uri }
+                ?.let { old -> runCatching { ctx.contentResolver.releasePersistableUriPermission(old, flags) } }
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+            val guess = docId.substringAfterLast(':').substringAfterLast('/').ifEmpty { "Folder" }
+            prefs.edit().putString("set:dlTree", uri.toString()).putBoolean("set:dlTreeOn", true).putString("set:dlTreeName", guess).apply()
+            treeOn = true; treeName = guess
+            Diag.log("downloads folder picked id=$docId")
+            scope.launch {   // the provider's own display name (cloud folders have opaque ids)
+                val n = withContext(Dispatchers.IO) { runCatching {
+                    ctx.contentResolver.query(android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, docId),
+                        arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull() }
+                if (!n.isNullOrBlank()) { treeName = n; prefs.edit().putString("set:dlTreeName", n).apply() }
+            }
+        } catch (e: Exception) { Diag.log("downloads folder pick failed: $e") }
+    }
+    val check: @Composable () -> Unit = { Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }
     Group("Store Downloaded Files On:", footer = "Store downloads only on this device, and do not make them available on other devices.") {
-        SRow("On My Phone", value = "Downloads", chevron = false, divider = false,
-            trailing = { Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) })
+        SRow("On My Phone", value = "Downloads", chevron = false, trailing = if (!treeOn) check else null) {
+            treeOn = false; prefs.edit().putBoolean("set:dlTreeOn", false).apply()
+        }
+        treeName?.let { n -> SRow(n, chevron = false, trailing = if (treeOn) check else null) {
+            treeOn = true; prefs.edit().putBoolean("set:dlTreeOn", true).apply()
+        } }
+        SRow("Other…", chevron = false, divider = false) { folderPicker.launch(null) }
     }
     Group { SRow("Remove Download List Items", value = prefs.getString("set:dlExpire", "After one day"), divider = false) { open("dlexpire") } }
     if (b.downloads.isNotEmpty()) Group("Downloads") {
