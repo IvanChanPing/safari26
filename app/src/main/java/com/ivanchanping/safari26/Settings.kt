@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -113,21 +114,29 @@ fun SettingsScreen(b: Browser, ui: Ui) {
         if (parentOf(page) == shownPage[0] || (shownPage[0] == "main" && page != "main")) scrolls.remove(page)
         shownPage[0] = page
     }
-    Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
+    // settingsHeaderOverlay — the round back chevron (and Edit) stay FIXED on top while pages slide under them; each page
+    // carries its own centred title (iOS 26 sim run 48421852174, 4697.9-4698.5 s: chevron fixed at x19, "Safari" leaves with
+    // its page, "AutoFill" arrives centred on the new page; Kodeco nav-transition chapter: the new view covers the old one
+    // and the titles change over with them). Was one shared header whose title text swapped before anything moved.
+    fun titleOf(p: String): String = when (p) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
+        "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "favfolder" -> "Start Page Favorites"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
+        "autofill" -> "AutoFill"; "accessibility" -> "Accessibility"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
+        "dlexpire" -> "Remove Download List Items"; "userscripts" -> "User Scripts"; "usadd" -> "Add userscript"
+        else -> if (p == "newprofile") "New Profile" else if (p.startsWith("profile:")) (b.profiles.firstOrNull { "profile:${it.id}" == p }?.name ?: "Profile")
+            else WEB_SETTINGS.firstOrNull { "web:${it.second}" == p }?.first ?: "Safari" }
+    val pushStack = remember { arrayOf("main", "main") }      // [previous page, current page] — plain holder, no state write
+    if (pushStack[1] != page) { pushStack[0] = pushStack[1]; pushStack[1] = page }
+    fun pageDepth(p: String): Int { var d = 0; var q: String? = p; while (q != null && q != "main") { q = parentOf(q); d++ }; return d }
+    val sView = androidx.compose.ui.platform.LocalView.current; val sDens = androidx.compose.ui.platform.LocalDensity.current
+    val screenR = if (android.os.Build.VERSION.SDK_INT >= 31) with(sDens) {   // phone's display corner radius (0 on square screens)
+        (sView.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0).toDp().value } else 0f
+    Box(Modifier.fillMaxSize().sheet().background(Ios.PageBg)) {
+        Box(Modifier.statusBarsPadding().fillMaxWidth().height(56.dp).zIndex(1f)) {
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
             // editButton — top right on Settings for Websites pages (iOS dumps: "Edit" button at x328 y66)
             if ((page.startsWith("web:") && page != "web:zoom") || page == "webdata" || page == "qws") Text(if (editing) "Done" else "Edit",
                 Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).clickable { editing = !editing },
                 style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal))
-            Text(when (page) { "engine" -> "Search Engine"; "advanced" -> "Advanced"; "fp" -> "Advanced Tracking and Fingerprinting Protection"
-                "hideip" -> "Hide IP Address"; "webdata" -> "Website Data"; "siri" -> "Siri"; "spotlight" -> "Search"; "qws" -> "Quick Website Search"; "favfolder" -> "Start Page Favorites"; "about" -> "Safari & Privacy"; "extensions" -> "Extensions"; "openlinks" -> "Open Links"; "closetabs" -> "Close Tabs"
-                "autofill" -> "AutoFill"; "accessibility" -> "Accessibility"; "myinfo" -> "My Info"; "cards" -> "Saved Credit Cards"; "downloads" -> "Downloads"
-                "dlexpire" -> "Remove Download List Items"; "userscripts" -> "User Scripts"; "usadd" -> "Add userscript"
-                else -> if (page == "newprofile") "New Profile" else if (page.startsWith("profile:")) (b.profiles.firstOrNull { "profile:${it.id}" == page }?.name ?: "Profile")
-                    else WEB_SETTINGS.firstOrNull { "web:${it.second}" == page }?.first ?: "Safari" },
-                Modifier.align(Alignment.Center).padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
         }
         // settingsPagePush — sub-page slides in from the right over the main page (which drifts left a third), and back
         // out to the right, like an iPhone navigation push (user 2026-12-09: every menu must animate)
@@ -142,7 +151,21 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                 androidx.compose.animation.slideOutHorizontally(tween(350, easing = IosEase)) { if (fwd) -it / 3 else it })
                 .apply { targetContentZIndex = depth(targetState).toFloat() }
         }, label = "settingsPush") { p ->
-            Column(Modifier.fillMaxSize().background(Ios.PageBg).verticalScroll(scrolls.getOrPut(p) { androidx.compose.foundation.ScrollState(0) })
+          // settingsPageCard — while it slides, the page on top (the deeper one) gets the screen's corner radius and a soft
+          // edge shadow, square again the moment it lands (iOS 26 sim frames; Apple forum thread 792662: iOS 26 push/pop
+          // "shows a rounded corner effect during transition" that "disappears at the final moment"). The status-bar strip
+          // and the page's title slide with it; the old page drifts a third left underneath, not dimmed (none seen in frames).
+          val moving = transition.currentState != transition.targetState
+          val topPage = if (pageDepth(pushStack[1]) > pageDepth(pushStack[0])) pushStack[1] else pushStack[0]
+          val card = if (moving && p == topPage && screenR > 0f) RoundedCornerShape(screenR.dp) else null
+          Column(Modifier.fillMaxSize().then(if (card != null) Modifier.shadow(16.dp, card, ambientColor = Color(0x33000000), spotColor = Color(0x33000000)).clip(card) else Modifier)
+              .background(Ios.PageBg).statusBarsPadding()) {
+            // pageTitle — centred bold title belonging to this page (moves with it)
+            Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+                Text(titleOf(p), Modifier.padding(horizontal = 72.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(scrolls.getOrPut(p) { androidx.compose.foundation.ScrollState(0) })
                 .navigationBarsPadding().padding(bottom = 40.dp)) {
                 when (p) {
                     "engine" -> EnginePage(prefs)
@@ -195,6 +218,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                         else MainPage(b, ui, prefs) { page = it }
                 }
             }
+          }
         }
     }
 }

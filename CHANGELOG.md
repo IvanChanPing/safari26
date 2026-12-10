@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Settings: opening a page now slides it in with its own title like iPhone Settings. The back arrow stays put while the old title leaves with its page and the sliding page has rounded corners and a soft edge shadow until it lands.
 - Tab overview: tapping the round magnifier now grows it into the Search Tabs bar as it travels down to sit above the keyboard. Closing the bar sends it back up into the circle.
 - Link preview: tapping the big preview now grows the card into the full page instead of closing it. The picture of the preview stays until the page itself has drawn and then fades away.
 - Tab overview: the Search Tabs bar and its X are now glass like the round buttons (the cards show through blurred with a bright edge) and the cards fade into the blur instead of blurring all at once.
