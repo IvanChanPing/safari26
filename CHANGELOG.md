@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- The first-start Strongest Protection sheet now tells you exactly where to change it later (Settings > Advanced > Advanced Tracking and Fingerprinting Protection > Strongest Protection), and its buttons read Enable Protection and Not Now.
 - Pictures drawn by websites (canvas and WebGL) now get small per-site changes from the browser engine in everyday protection, for both Safari and Firefox styles. Photo editing and QR codes keep working; the Safari-style picture add-on, which caused errors on some pages, is no longer used.
 - Safari-style audio protection now also covers frames a page creates and reads straight away, which could get the real audio reading before.
 - Turning Strongest Protection on or off now applies right away, including for video calls, with no restart.
