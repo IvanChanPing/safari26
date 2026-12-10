@@ -19,7 +19,10 @@ import java.util.UUID
  * Exceptions use Firefox's domain exclusion API (host and subdomains, runtime-wide). ALL exceptions are memory-only,
  * including Private Browsing: the runtime setter writes Gecko's default branch, never a user pref or SharedPreferences.
  * No URI/host is logged. A random single-use action is owned and invalidated by the failed session's navigation delegate.
- * Visual: existing Firefox full-page error layout, lock image, Try Again button and Continue Anyway button below the text.
+ * Visual: iOS Safari warning-page look (ios=true -> errorPageScripts.js applyIosLayout + error_style.css body.ios): grey
+ * gradient, red slashed lock (s26_lock_slash.svg) left of a bold title, short text, right-aligned underlined "Show Details"
+ * (grey) and "Try Again" (blue); Show Details opens the details under a hairline with the inline "visit this website"
+ * link (= Continue Anyway). Content centred above the floating bottom bar. Dark version in Private Browsing.
  * Verification: inspected 162 AAR RuntimeSettings.Pref.commit and GeckoViewStartup default-branch dispatch;
  * ErrorPages provider contract and Kotlin parser. Real Gecko navigation and DNS traffic require the CI-built app. */
 object Quad9Dns {
@@ -50,17 +53,21 @@ object Quad9Dns {
     }
 
     fun page(context: Context, warning: Warning): String {
+        val host = android.text.Html.escapeHtml(warning.host)   // goes into innerHTML
+        // iOS layout (user 2026-12-10 "make it iOS styl", sim shots 1942/1943): short text + Show Details / Try Again;
+        // the way past it ("visit this website") sits in the details like iOS. The <form> wraps the whole <p>: a <form>
+        // start tag inside an open <p> would close the paragraph in the HTML parser.
         val strings = object : ErrorStringsProvider by DefaultErrorStringsProvider() {
             override fun errorStringsFor(context: Context, errorType: ErrorType, uri: String?) = ErrorStrings(
-                title = "Encrypted DNS lookup failed",
-                message = "<p>Quad9 encrypted DNS could not look up this site. Quad9 may be unreachable on this network, or it may have refused the address.</p>" +
-                    "<p>Safari26 stopped instead of quietly using unprotected DNS that the network can read.</p>" +
-                    "<p>Continue Anyway lets the network see which site you visit and bypasses Quad9's blocking for this site and its subdomains, in all tabs until Safari26 restarts. This exception is kept only in memory, including in Private Browsing.</p>" +
-                    "<form action=\"${warning.action}\" method=\"get\" rel=\"noreferrer\"><button type=\"submit\" class=\"buttonSecondary\">Continue Anyway</button></form>",
-                refreshButton = "Try Again", imageName = "mozac_error_lock")
+                title = "Encrypted DNS Lookup Failed",
+                message = "<p>Safari26 couldn’t look up “$host” using Quad9 encrypted DNS. Quad9 may have blocked this website as dangerous, or it may be unreachable on this network.</p>" +
+                    "<div id=\"iosDetails\"><p>Safari26 stops here instead of quietly using unprotected DNS that the network can read.</p>" +
+                    "<form action=\"${warning.action}\" method=\"get\" rel=\"noreferrer\"><p>If you understand the risks involved, you can " +
+                    "<button type=\"submit\" class=\"iosLink\">visit this website</button>. The network will see that you visit “$host”, and Quad9’s blocking is skipped for this website and its subdomains in all tabs until Safari26 restarts. This exception is kept only in memory, including in Private Browsing.</p></form></div>",
+                refreshButton = "Try Again", imageName = null)
         }
         return ErrorPages.createUrlEncodedErrorPage(context, ErrorType.ERROR_UNKNOWN_HOST, warning.uri,
-            errorStringsProvider = strings, isPrivate = warning.private)
+            errorStringsProvider = strings, isPrivate = warning.private) + "&ios=true&detailsButton=" + Uri.encode("Show Details")
     }
 
     fun continueAnyway(runtime: GeckoRuntime, warning: Warning) {

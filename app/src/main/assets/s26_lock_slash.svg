@@ -1,0 +1,15 @@
+<!-- Safari26: our own slashed-lock glyph for the iOS-style Quad9 warning page (errorPageScripts.js applyIosLayout).
+     Colour #E5123B measured from the iOS 26 sim shot 1942. The mask cuts a gap around the slash so it reads on any background. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
+  <defs>
+    <mask id="gap">
+      <rect width="28" height="28" fill="#fff"/>
+      <line x1="3.5" y1="3" x2="25" y2="26" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <g mask="url(#gap)">
+    <path d="M9.5 12.5V9a4.5 4.5 0 0 1 9 0v3.5" fill="none" stroke="#E5123B" stroke-width="2.6"/>
+    <rect x="6" y="12" width="16" height="13" rx="2.6" fill="#E5123B"/>
+  </g>
+  <line x1="3.5" y1="3" x2="25" y2="26" stroke="#E5123B" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

@@ -163,3 +163,120 @@ button {
 #badCertAdvancedPanel {
   display: none;
 }
+
+/* Safari26 — iOS Safari warning-page look (body.ios, set by errorPageScripts.js applyIosLayout; Quad9 page only).
+ * Measured from iOS 26 sim shots 1942/1943 (3x): grey gradient #F7F7F9 -> #E3E3E3, red slashed lock #E5123B left of
+ * a bold #3A3A3C title, grey text, right-aligned underlined links (grey Show Details, blue #007AFF action), details
+ * under a 1 px #CACACC hairline. The page runs under Safari26's floating bottom bar (139 dp in the Bottom layout), so
+ * 160 px bottom padding + centring keep Try Again above the bar (user screenshot 2026-12-10: button under the bar). */
+body.ios {
+  height: auto;
+  min-height: 100%;
+  padding: 0 20px;
+  background-color: #e3e3e3;
+  background-image: linear-gradient(#f7f7f9, #e3e3e3);
+  background-size: auto;
+  background-repeat: no-repeat;
+  color: #3a3a3c;
+  font-family: system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 18px;
+  line-height: 1.38;
+}
+
+body.ios #errorPageContainer {
+  transform: none;
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 24px 0 160px;
+  justify-content: center;
+}
+
+body.ios #errorTitle {
+  display: flex;
+  align-items: flex-start;
+}
+
+body.ios #errorTitle::before {
+  content: "";
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 2px 17px 0 0;
+  background: url("s26_lock_slash.svg") no-repeat center / contain;
+}
+
+body.ios h1 {
+  padding: 0;
+  border: none;
+  color: #3a3a3c;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+body.ios #errorShortDesc {
+  margin: 14px 0 0;
+}
+
+body.ios p {
+  margin: 0 0 16px;
+}
+
+body.ios #iosLinks {
+  display: flex;
+  justify-content: flex-end;
+  gap: 32px;
+  margin: 12px 16px 0 0;
+}
+
+body.ios #iosLinks button,
+body.ios .iosLink {
+  display: inline;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+}
+
+body.ios #iosLinks #errorTryAgain {
+  /* 2-1-1: must outrank body.ios #iosLinks button (1-1-2, color: inherit) */
+  color: #007aff;
+}
+
+body.ios #iosDetails {
+  display: none;
+  margin: 28px -20px 0;
+  padding: 26px 20px 0;
+  border-top: 1px solid #cacacc;
+  font-size: 20px;
+}
+
+body.ios #iosDetails.open {
+  display: block;
+}
+
+/* Private Browsing: dark version, same layout */
+body.ios.iosPrivate {
+  background-color: #2c2c2e;
+  background-image: linear-gradient(#1c1c1e, #2c2c2e);
+  color: #d1d1d6;
+}
+
+body.ios.iosPrivate h1 {
+  color: #f2f2f7;
+}
+
+body.ios.iosPrivate #iosLinks #errorTryAgain {
+  color: #0a84ff;
+}
+
+body.ios.iosPrivate #iosDetails {
+  border-top-color: #48484a;
+}

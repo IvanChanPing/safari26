@@ -15,6 +15,40 @@ function parseQuery(queryString) {
   injectValues(query);
   updateShowSSL(query);
   updateShowHSTS(query);
+  applyIosLayout(query);
+}
+
+/**
+ * Safari26: iOS Safari warning-page layout (iOS 26 sim shots 1942/1943), used by the Quad9 page (Quad9Dns.page adds
+ * ios=true). Icon + bold title, short text, then a right-aligned row: "Show Details" (grey) and "Try Again" (blue).
+ * Show Details opens #iosDetails under a hairline and goes away, as on iOS. Every other error page keeps Firefox's layout.
+ * Runs before DOMContentLoaded, so the moved Try Again button still gets its reload listener below.
+ */
+function applyIosLayout(queryMap) {
+  if (queryMap.ios !== "true") {
+    return;
+  }
+  document.body.classList.add("ios");
+  if (queryMap.isPrivate === "true") {
+    document.body.classList.add("iosPrivate");
+  }
+  const details = document.getElementById("iosDetails");
+  const row = document.createElement("div");
+  row.id = "iosLinks";
+  if (details) {
+    const show = document.createElement("button");
+    show.id = "iosShowDetails";
+    show.textContent = queryMap.detailsButton || "Show Details";
+    show.addEventListener("click", () => {
+      details.classList.add("open");
+      show.remove();
+    });
+    row.appendChild(show);
+    details.before(row);
+  } else {
+    document.getElementById("errorShortDesc").after(row);
+  }
+  row.appendChild(document.getElementById("errorTryAgain"));
 }
 
 /**

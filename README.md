@@ -66,9 +66,9 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
 **Safety**
 - Fraudulent Website Warning: Google Safe Browsing warns about phishing and malware sites.
 - Block Dangerous Sites (Quad9): encrypted DNS through Quad9, which refuses known malware and phishing domains with no
-  Google involved. Failed lookups stop with a warning instead of silently falling back to network DNS. Try Again keeps protection;
-  Continue Anyway uses network DNS for that site and its subdomains in all tabs until restart, letting the network see the site's name.
-  Exceptions stay only in memory, including in Private Browsing. Changing the switch applies after reopening the app.
+  Google involved. Failed lookups stop with an iOS-style warning page instead of silently falling back to network DNS. Try Again keeps
+  protection; "visit this website" (under Show Details) uses network DNS for that site and its subdomains in all tabs until restart,
+  letting the network see the site's name. Exceptions stay only in memory, including in Private Browsing. Changing the switch applies right away.
 - Not Secure Connection Warning: HTTPS-Only mode, which asks before opening a page that isn't encrypted. By default,
   HTTPS-First already tries the secure version of every site.
 - Block Pop-ups: pop-ups a page opens on its own are blocked.
