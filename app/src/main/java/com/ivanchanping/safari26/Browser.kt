@@ -796,7 +796,7 @@ class Browser(val ctx: Context) {
                     GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> {
                         val host = hostOf(perm.uri)
                         val r = GeckoResult<Int>()
-                        decide(host, "location", "Location") { ok -> r.complete(if (ok) allow else deny) }
+                        decide(host, "location", "Location", t.private) { ok -> r.complete(if (ok) allow else deny) }
                         r
                     }
                     // autoPlay — Settings for Websites > Auto-Play (site value, else the default, else "stop" = Safari's
@@ -824,7 +824,7 @@ class Browser(val ctx: Context) {
                             else -> "xr" to "Virtual Reality"
                         }
                         val r = GeckoResult<Int>()
-                        decide(hostOf(perm.uri), key, label) { ok -> r.complete(if (ok) allow else deny) }
+                        decide(hostOf(perm.uri), key, label, t.private) { ok -> r.complete(if (ok) allow else deny) }
                         r
                     }
                     else -> GeckoResult.fromValue(deny)
@@ -843,7 +843,7 @@ class Browser(val ctx: Context) {
                 val host = hostOf(uri)
                 val v = video?.firstOrNull(); val a = audio?.firstOrNull()
                 val key = if (v != null) "camera" else "microphone"
-                decide(host, key, if (v != null) "Camera" else "Microphone") { ok -> if (ok) callback.grant(v, a) else callback.reject() }
+                decide(host, key, if (v != null) "Camera" else "Microphone", t.private) { ok -> if (ok) callback.grant(v, a) else callback.reject() }
             }
         })
     }
@@ -881,15 +881,27 @@ class Browser(val ctx: Context) {
         }
     }
 
-    private fun decide(host: String, key: String, label: String, done: (Boolean) -> Unit) {
+    /** decide — a site's saved answer, else the "Would Like to Use" alert, whose answer is now saved per website (user
+     *  2026-12-10: "things like this should save your choice per website"). Normal tabs write it to Website Settings
+     *  (prefs "site:<host>:<key>", listed under each permission's page in Settings); Private Browsing keeps it in memory
+     *  only until the app closes, as Firefox gives private-window permissions session expiry, so a private visit leaves
+     *  no website name on disk. The diag line names the permission and answer, never the website. */
+    private fun decide(host: String, key: String, label: String, inPrivate: Boolean, done: (Boolean) -> Unit) {
         main.post {
-            when (site(host, key)) {
+            when ((if (inPrivate) privateAnswers["$host:$key"] else null) ?: site(host, key)) {
                 "allow" -> done(true)
                 "deny" -> done(false)
-                else -> onPermissionAsk?.invoke(PermissionAsk(host, label, done)) ?: done(false)
+                else -> onPermissionAsk?.invoke(PermissionAsk(host, label) { ok ->
+                    val answer = if (ok) "allow" else "deny"
+                    if (inPrivate) privateAnswers["$host:$key"] = answer else setSite(host, key, answer)
+                    Diag.log("permission $key answered $answer, remembered ${if (inPrivate) "for this private session" else "in Website Settings"}")
+                    done(ok)
+                }) ?: done(false)
             }
         }
     }
+    /** privateAnswers — Private Browsing permission answers ("<host>:<key>" -> allow/deny), memory only. */
+    private val privateAnswers = HashMap<String, String>()
 
     fun setDesktop(t: Tab, on: Boolean) {
         t.desktop = on
