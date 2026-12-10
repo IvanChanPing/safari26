@@ -97,6 +97,12 @@ t_toplayout() {
   swipe 160 520 160 220 300; D wait --regex "." --secs 5 --name top-scrolled; shot top-long-scrolled-down
   swipe 160 200 160 600 300; swipe 160 200 160 600 300; swipe 160 200 160 600 300
   D wait --regex "." --secs 5 --name top-back; shot top-long-back-at-top
+  # a fresh slow pull-down at the top must bring the full gap back (the phone bug: pulls were blocked, 2026-12-10)
+  swipe 160 250 160 550 900; D wait --regex "." --secs 5 --name top-pulled; shot top-long-pulled
+  # the page from the user's screenshot: down, fling back, then a pull
+  open_url https://amiunique.org/; D wait --regex "[Uu]nique" --secs 60 --name top-ami; shot top-ami-at-top
+  swipe 160 520 160 220 300; swipe 160 200 160 600 150; D wait --regex "." --secs 5 --name top-ami-back; shot top-ami-back
+  swipe 160 250 160 550 900; D wait --regex "." --secs 5 --name top-ami-pulled; shot top-ami-pulled
   result REVIEW toplayout "screenshots top-*.png; DBG/topgap lines on the box"
 }
 
