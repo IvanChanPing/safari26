@@ -15,6 +15,13 @@ package com.ivanchanping.safari26
  * Known limits (Codex review 2026-12-09, from Mozilla source) -> 2026-12-10: half-open gap now snaps on lift (gapSnap);
  * re-opening uses Gecko's per-touch at-top answer (pageAtTop), the scroll callback only as fallback. Still:
  * multi-finger and text-selection drags are left to Gecko.
+ * 2026-12-10 (user: "the top of the page goes under the status bar and it's hard to see the top of the page"; phone Diag
+ * showed re-open drags of 13-35 px snapping shut, "topGap snap 35->0 of 288" ... "13->0", on a page too short to scroll):
+ *  - pageScrolls: an up-drag closes the gap only if the page can scroll (Mozilla EngineViewScrollingGesturesBehavior
+ *    .shouldScroll, GV 162 tree 28eab01: "We will do nothing if the website is not scrollable"; bug 876743).
+ *  - backToTop: when the page reaches its very top on its own (fling, scroll-to-top, the page itself) the gap re-opens,
+ *    like iOS's content inset where momentum stops with the content below the bar.
+ *  - a down-drag that re-opens the gap at the page top snaps fully open on lift instead of shut.
  * Status: compile/CI only, on-device feel UNVERIFIED.
  */
 
@@ -65,8 +72,23 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     private var height = 0          // full gap, px (status bar + pill space); 0 = no gap (Compact / Bottom layouts)
     private var visible = 0         // how much of the gap is showing now, px
     private var appliedHeight = -1
-    /** Page is scrolled to its very top (from GeckoSession.ScrollDelegate) — only then may a down-drag re-open the gap. */
+    /** Page is scrolled to its very top (from GeckoSession.ScrollDelegate) — only then may a down-drag re-open the gap.
+     *  backToTop: arriving at the top with no finger down re-opens the gap (see file header). */
     var rootAtTop = true
+        set(v) {
+            val arrived = v && !field
+            field = v
+            if (arrived && !dragging && height > 0 && visible < height) {
+                Diag.log("DBG/topgap backToTop visible=$visible -> $height")
+                snapAnim.cancel(); snapAnim.setIntValues(visible, height); snapAnim.start()
+            }
+        }
+    /** A nested scroll (finger drag) is in progress: between onNestedScrollAccepted and onStopNestedScroll. */
+    private var dragging = false
+    /** Gap showing when the current drag started (a drag that ends wider than this re-opened the gap). */
+    private var startVisible = 0
+    // DBG/topgap — per-drag counters for the one summary line logged on lift (remove once the phone confirms the fix)
+    private var dbgDownDy = 0; private var dbgUpDy = 0; private var dbgBlockedReopen = 0; private var dbgBlockedClose = 0
     /** Called with the visible gap (px) whenever it changes; BrowserScreen fades the top fade / group pill with it. */
     var onGap: (Int) -> Unit = {}
     // gapSnap — journal item 8: a gap left half-open when the finger lifts (or after a fling) snaps to the nearer edge,
@@ -88,6 +110,14 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     private fun pageAtTop(): Boolean {
         val d = page.inputResultDetail
         return if (d.isTouchHandlingUnknown()) rootAtTop else !d.canScrollToTop() && gestureOffset <= 0
+    }
+
+    /** pageScrolls — may an up-drag close the gap? Only if Gecko says the page can scroll (Mozilla's shouldScroll:
+     *  canScrollToBottom || canScrollToTop). While Gecko has not answered for this touch yet, allow it as before; the lift
+     *  then re-opens the gap if the answer turned out to be "cannot scroll". */
+    private fun pageScrolls(): Boolean {
+        val d = page.inputResultDetail
+        return d.isTouchHandlingUnknown() || d.canScrollToBottom() || d.canScrollToTop()
     }
 
     init { addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
@@ -114,24 +144,35 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     override fun onNestedScrollAccepted(child: View, target: View, axes: Int, type: Int) {
         helper.onNestedScrollAccepted(child, target, axes, type)
         snapAnim.cancel(); gestureOffset = 0; snapAfter = type == ViewCompat.TYPE_TOUCH
+        dragging = true; startVisible = visible
+        dbgDownDy = 0; dbgUpDy = 0; dbgBlockedReopen = 0; dbgBlockedClose = 0
     }
 
     override fun onStopNestedScroll(target: View, type: Int) {
         helper.onStopNestedScroll(target, type)
-        if ((snapAfter || type == ViewCompat.TYPE_NON_TOUCH) && height > 0 && visible in 1 until height) {
-            val to = if (visible >= height / 2f) height else 0
-            com.ivanchanping.safari26.Diag.log("topGap snap $visible->$to of $height")
-            snapAnim.setIntValues(visible, to); snapAnim.start()
+        if ((snapAfter || type == ViewCompat.TYPE_NON_TOUCH) && height > 0 && visible < height) {
+            val scrolls = pageScrolls()
+            val atTop = pageAtTop()
+            val reopening = visible > startVisible && atTop
+            // a page that cannot scroll keeps its content below the pill; a pull-down at the top ends fully open;
+            // otherwise the nearer edge, as before (Firefox ViewYTranslationStrategy.snapWithAnimation)
+            val to = if (!scrolls || reopening || visible >= height / 2f) height else 0
+            if (startVisible > 0 || visible > 0 || atTop || dbgBlockedClose > 0) Diag.log("DBG/topgap stop start=$startVisible visible=$visible scrolls=$scrolls atTop=$atTop reopening=$reopening down=$dbgDownDy up=$dbgUpDy blockedReopen=$dbgBlockedReopen blockedClose=$dbgBlockedClose -> $to")
+            if (to != visible) {
+                com.ivanchanping.safari26.Diag.log("topGap snap $visible->$to of $height")
+                snapAnim.setIntValues(visible, to); snapAnim.start()
+            }
         }
-        snapAfter = false
+        snapAfter = false; dragging = false
     }
 
     override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray, type: Int) {
         if (height <= 0 || target !== page || !page.singlePointer || page.shouldPinOnScreen()) return
+        if (dy > 0) dbgUpDy += dy else dbgDownDy -= dy
         val c = when {
-            dy > 0 -> minOf(dy, visible)                              // finger up: close the gap first
+            dy > 0 && pageScrolls() -> minOf(dy, visible)             // finger up: close the gap first (scrollable page only)
             dy < 0 && pageAtTop() -> maxOf(dy, visible - height)      // finger down at page top: re-open it
-            else -> 0
+            else -> { if (dy > 0) dbgBlockedClose++ else if (dy < 0) dbgBlockedReopen++; 0 }
         }
         gestureOffset += dy - c                                       // the rest of the movement scrolls the page
         if (c != 0) {
