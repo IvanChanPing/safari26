@@ -19,6 +19,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,15 +68,57 @@ object Ios {
 @Composable
 fun GlassPanel(modifier: Modifier = Modifier, radius: Dp = 26.dp, dark: Boolean = false, contentAlpha: (() -> Float)? = null,
                content: @Composable ColumnScope.() -> Unit) {
+    val tracker = remember { MenuTracker() }
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Column(
         modifier.shadow(18.dp, RoundedCornerShape(radius), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-            .clip(RoundedCornerShape(radius)).background(if (dark) Ios.GlassDark else Ios.Glass),
+            .clip(RoundedCornerShape(radius)).background(if (dark) Ios.GlassDark else Ios.Glass)
+            .onGloballyPositioned { origin = it.positionInWindow() }
+            .pointerInput(tracker) { menuSlideSelect(tracker) { origin } },
     ) {
         // contentAlpha — greys out only the rows while a submenu sits on top; the glass panel itself stays solid
         // (user video 14:03: dimming the whole panel made the parent menu's rows float over the tab cards)
-        if (contentAlpha == null) content() else Column(Modifier.fillMaxWidth().graphicsLayer { alpha = contentAlpha() }, content = content)
+        CompositionLocalProvider(LocalMenuTracker provides tracker) {
+            if (contentAlpha == null) content() else Column(Modifier.fillMaxWidth().graphicsLayer { alpha = contentAlpha() }, content = content)
+        }
     }
 }
+
+/** menuSlideSelect — press, slide and lift in a glass menu (journal item 9): the grey row highlight follows the finger
+ *  from row to row and lifting the finger on a row chooses it, wherever the press started. Rules copied from Android's own
+ *  drag-to-select menu, AndroidX DropDownListView.onForwardedEvent (read 2026-12-10): every move puts the pressed state on
+ *  the row under the finger, outside every row clears it, lifting clicks the pressed row, a cancel clears it; Material's
+ *  gesture spec says the same ("upon lift, the highlighted menu option is selected"). Read in the Final pass, never
+ *  consumed on the way down, so other clickables inside a panel keep working; if a scroll took the drag the gesture is
+ *  dropped (no click after scrolling a long menu). Rows join through LocalMenuTracker (iosPressRow). Phone UNVERIFIED. */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.menuSlideSelect(t: MenuTracker, origin: () -> androidx.compose.ui.geometry.Offset) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Final)
+        t.hot = t.at(origin() + down.position)
+        var live = true
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if (!c.pressed) {
+                val row = t.hot
+                if (live && row != null && !c.isConsumed) { c.consume(); Diag.log("menuSlideSelect pick"); row.onClick() }
+                break
+            }
+            if (c.isConsumed && c.position != c.previousPosition) { live = false; t.hot = null }    // a scroll owns this drag
+            else if (live) t.hot = t.at(origin() + c.position)
+        }
+        t.hot = null
+    }
+}
+
+/** menuTracker — the rows of one glass panel (window rectangle, enabled, action) and the row currently pressed. */
+class MenuTracker {
+    class Row { var rect = androidx.compose.ui.geometry.Rect.Zero; var enabled = true; var onClick: () -> Unit = {} }
+    val rows = mutableListOf<Row>()
+    var hot by mutableStateOf<Row?>(null)
+    fun at(p: androidx.compose.ui.geometry.Offset): Row? = rows.lastOrNull { it.rect.contains(p) }?.takeIf { it.enabled }
+}
+val LocalMenuTracker = staticCompositionLocalOf<MenuTracker?> { null }
 
 /** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search). */
 @Composable
@@ -98,6 +151,21 @@ fun BluePill(text: String, modifier: Modifier = Modifier, icon: ImageVector? = n
  *  Callers shrink their own horizontal padding by 8 dp so text stays where it was. */
 @Composable
 fun Modifier.iosPressRow(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    // inside a glass panel the panel's menuSlideSelect owns the finger: this row only reports where it is and draws the
+    // highlight while it is the pressed row (TalkBack still gets a normal click action through semantics)
+    val tracker = LocalMenuTracker.current
+    if (tracker != null) {
+        val row = remember { MenuTracker.Row() }
+        row.enabled = enabled; row.onClick = onClick
+        DisposableEffect(tracker, row) { tracker.rows.add(row); onDispose { tracker.rows.remove(row); if (tracker.hot === row) tracker.hot = null } }
+        return this.onGloballyPositioned { row.rect = it.boundsInWindow() }.padding(horizontal = 8.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .drawBehind { if (tracker.hot === row) drawRect(Color(0x1F000000)) }
+            .semantics(mergeDescendants = true) {
+                role = androidx.compose.ui.semantics.Role.Button
+                if (enabled) onClick { row.onClick(); true } else disabled()
+            }
+    }
     val src = remember { MutableInteractionSource() }
     val pressed = src.collectIsPressedAsState()
     return this.padding(horizontal = 8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
