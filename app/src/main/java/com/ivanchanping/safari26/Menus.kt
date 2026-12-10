@@ -36,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
@@ -349,6 +350,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     val ctx = LocalContext.current
     var showPreview by remember { mutableStateOf(!spec.isImage) }
     var groupsOpen by remember { mutableStateOf(false) }
+    var menuH by remember { mutableIntStateOf(0) }   // closed link-menu height in px (linkMenuHeightHold)
     val previewSession = remember {
         GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(spec.tab.private).build()).also { s ->
             // DBG/preview — user screenshot 2026-12-10 7:44: the preview card stayed blank white (hollandholsteinshow.nl).
@@ -388,7 +390,11 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
             Spacer(Modifier.height(12.dp))
         }
         // 250 pt wide like iOS (sim dump 1602: every link-menu row x16, w250, 42 pt; "Download Linked File" wraps, 62 pt)
-        GlassPanel(Modifier.width(250.dp).pop(TransformOrigin(0.2f, 0f)), radius = 26.dp) {
+        // linkMenuHeightHold — the menu keeps its closed height while Open in Tab Group is open, so the preview card above
+        // keeps its size (iOS, user screenshots 2026-12-10: preview and menu stay put, the group list opens over the rows).
+        // Phone log 00:21Z: the preview grew 756 -> 1056 px when the list opened and the user saw it blank.
+        Box(Modifier.heightIn(min = with(androidx.compose.ui.platform.LocalDensity.current) { menuH.toDp() })) {
+        GlassPanel(Modifier.width(250.dp).onSizeChanged { if (!groupsOpen) menuH = it.height }.pop(TransformOrigin(0.2f, 0f)), radius = 26.dp) {
             if (spec.isImage) {
                 MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
                 MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }
@@ -422,8 +428,10 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                         b.newTab(b.createGroup(name).id, spec.url)
                     }
                 }
-                (listOf(b.home) + b.groups.map { it.id }).forEach { s ->
-                    MenuRow(b.spaceName(s), if (s == b.home) Icons.Outlined.PhoneAndroid else Icons.Outlined.FilterNone) {
+                // only real tab groups: iOS (user screenshot 2026-12-10, no groups yet) lists just "New Tab Group", not the
+                // ungrouped "1 Tab" space (the user read that row as a second new-group option)
+                b.groups.map { it.id }.forEach { s ->
+                    MenuRow(b.spaceName(s), Icons.Outlined.FilterNone) {
                         val t = b.newTab(s, spec.url); ui.library = false; done()
                         Diag.log("linkMenu openInGroup space='${b.spaceName(s)}' url=${hostOf(spec.url)} tab=${t.id} current=${b.currentTab?.id == t.id}")
                     }
@@ -439,6 +447,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                 MenuRow("Copy Link", Icons.Outlined.ContentCopy) { b.copy(spec.url); done() }
                 MenuRow("Share…", Icons.Outlined.IosShare) { b.share(ctx, spec.title, spec.url); done() }
             }
+        }
         }
     }
 }
