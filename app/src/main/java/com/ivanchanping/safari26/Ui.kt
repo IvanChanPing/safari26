@@ -272,6 +272,30 @@ fun ConfirmAlert(title: String, message: String, no: String, yes: String, onNo: 
     }
 }
 
+/** stackedAlert — iOS alert with its buttons stacked full width (iOS stacks them once there are more than two): the
+ *  website permission prompt's Allow / Allow This Time / Don't Allow. [actions] top to bottom; the first is blue. */
+@Composable
+fun StackedAlert(title: String, message: String, actions: List<Pair<String, () -> Unit>>) {
+    Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.alertPop().width(300.dp), radius = 30.dp) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
+                if (message.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(message, style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center, color = Color(0xFF3C3C43)))
+                }
+                Spacer(Modifier.height(16.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    actions.forEachIndexed { i, (label, onClick) ->
+                        if (i == 0) BluePill(label, Modifier.fillMaxWidth(), onClick = onClick)
+                        else BluePill(label, Modifier.fillMaxWidth(), color = Ios.Fill, textColor = Color.Black, onClick = onClick)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** glassPullDown — iOS pull-down menu: white glass panel (26 dp corners) that grows out of the control that opened it
  *  (pop from its top corner) and shrinks back into it. Used for the website permission picker (Ask / Deny / Allow), the
  *  Reader font picker, Move to Tab Group and the bookmark long-press menu (user 2026-12-09: no Android-style dropdowns). */

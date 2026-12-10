@@ -223,8 +223,10 @@ val TRACKING_PARAMS = arrayOf("__hsfp", "__hssc", "__hstc", "__s", "_hsenc", "_o
     // also in Brave's query_filter list (brave-core read 2026-11-23): Google app/iOS, TikTok, X, Instagram click IDs
     "wbraid", "ttclid", "twclid", "igshid")
 
-/** A pending website permission question (Website Settings "Ask"). */
-class PermissionAsk(val host: String, val what: String, val answer: (Boolean) -> Unit)
+/** A pending website permission question (Website Settings "Ask"). [answer] gets ALLOW (saved for the website), ONCE
+ *  ("Allow This Time", user 2026-12-10: not saved, ends when the tab leaves the website) or DENY (saved). */
+class PermissionAsk(val host: String, val what: String, val answer: (PermAnswer) -> Unit)
+enum class PermAnswer { ALLOW, ONCE, DENY }
 
 fun hostOf(url: String?): String = try { Uri.parse(url ?: "").host?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
 
@@ -412,6 +414,7 @@ class Browser(val ctx: Context) {
         if (p.id.isEmpty()) return
         tabs.filter { it.groupId == "p:${p.id}" }.forEach { it.session?.close() }
         tabs.removeAll { it.groupId == "p:${p.id}" }
+        endOnce("profile deleted") { g -> tabs.none { it.id == g.tabId } }
         history.removeAll { it.profile == p.id }
         runtime.storageController.clearDataForSessionContext(p.id)
         profiles.remove(p)
@@ -466,6 +469,7 @@ class Browser(val ctx: Context) {
     var moreTipSeen by mutableStateOf(prefs.getBoolean("moreTipSeen", false))   // first-page-load "View Bookmarks, Share Menu, and Open Tabs" tip (Menus.kt MoreTip)
     init {
         load()
+        endOnceLeftovers()                                    // "Allow This Time" grants from before a restart end now
         runtime.setAutocompleteStorageDelegate(logins)   // saved passwords (encrypted on the phone)
         ReaderExt.install(runtime, this)                      // Firefox's reader view extension
         // Hide IP Address > Through Tor: start the built-in Tor (TorProxy.kt); Gecko already points at its SOCKS port
@@ -541,6 +545,7 @@ class Browser(val ctx: Context) {
         if (!t.private) io.execute { File(thumbDir, "${t.id}.jpg").delete() }
         val wasCurrent = currentTab === t
         tabs.remove(t)
+        endOnce("tab closed") { it.tabId == t.id }
         // closing the LAST tab of a named Tab Group deletes the whole group (user 2026-12-09: "Delete a tab group also by
         // just closing the last tab in it"); deleteGroup moves back to the normal tabs if this group was showing
         if (groupName(t.groupId) != null && tabsIn(t.groupId).isEmpty()) { deleteGroup(t.groupId); currentTab?.let { select(it) }; save(); return false }
@@ -573,6 +578,7 @@ class Browser(val ctx: Context) {
     fun deleteGroup(id: String) {
         tabsIn(id).forEach { it.session?.close() }
         tabs.removeAll { it.groupId == id }; groups.removeAll { it.id == id }
+        endOnce("tab group deleted") { g -> tabs.none { it.id == g.tabId } }
         if (space == id) { space = home; if (tabsIn(home).isEmpty()) newTab(home, null) }
         save()
     }
@@ -644,6 +650,8 @@ class Browser(val ctx: Context) {
                 t.reader = reader
                 val page = ReaderExt.articleUrl(url) ?: url       // Reader pages keep the article's address
                 val newHost = hostOf(page) != t.host
+                // "Allow This Time" lasts while the tab stays on that website (Chrome: until the page is navigated away from)
+                if (newHost) endOnce("tab left the website") { it.tabId == t.id && it.pageHost != hostOf(page) }
                 t.url = page
                 if (!reader) { t.readerable = false; t.blockedHosts.clear(); t.blocked = 0 }
                 // Website Settings > Request Desktop Website is per site: apply it whenever we arrive on that site.
@@ -798,7 +806,7 @@ class Browser(val ctx: Context) {
                     GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> {
                         val host = hostOf(perm.uri)
                         val r = GeckoResult<Int>()
-                        decide(host, "location", "Location", t.private) { ok -> r.complete(if (ok) allow else deny) }
+                        decide(t, host, "location", "Location", perm) { ok -> r.complete(if (ok) allow else deny) }
                         r
                     }
                     // autoPlay — Settings for Websites > Auto-Play (site value, else the default, else "stop" = Safari's
@@ -826,7 +834,7 @@ class Browser(val ctx: Context) {
                             else -> "xr" to "Virtual Reality"
                         }
                         val r = GeckoResult<Int>()
-                        decide(hostOf(perm.uri), key, label, t.private) { ok -> r.complete(if (ok) allow else deny) }
+                        decide(t, hostOf(perm.uri), key, label, perm) { ok -> r.complete(if (ok) allow else deny) }
                         r
                     }
                     else -> GeckoResult.fromValue(deny)
@@ -845,7 +853,7 @@ class Browser(val ctx: Context) {
                 val host = hostOf(uri)
                 val v = video?.firstOrNull(); val a = audio?.firstOrNull()
                 val key = if (v != null) "camera" else "microphone"
-                decide(host, key, if (v != null) "Camera" else "Microphone", t.private) { ok -> if (ok) callback.grant(v, a) else callback.reject() }
+                decide(t, host, key, if (v != null) "Camera" else "Microphone", null) { ok -> if (ok) callback.grant(v, a) else callback.reject() }
             }
         })
     }
@@ -888,22 +896,92 @@ class Browser(val ctx: Context) {
      *  (prefs "site:<host>:<key>", listed under each permission's page in Settings); Private Browsing keeps it in memory
      *  only until the app closes, as Firefox gives private-window permissions session expiry, so a private visit leaves
      *  no website name on disk. The diag line names the permission and answer, never the website. */
-    private fun decide(host: String, key: String, label: String, inPrivate: Boolean, done: (Boolean) -> Unit) {
+    private fun decide(t: Tab, host: String, key: String, label: String, perm: GeckoSession.PermissionDelegate.ContentPermission?, done: (Boolean) -> Unit) {
+        val inPrivate = t.private
         main.post {
+            // an "Allow This Time" grant still running in this tab answers yes without asking again (camera and microphone
+            // come here on every use; for the other kinds Gecko does not ask while its stored allow stands)
+            if (onceGrants.any { it.tabId == t.id && it.host == host && it.key == key }) { done(true); return@post }
             when ((if (inPrivate) privateAnswers["$host:$key"] else null) ?: site(host, key)) {
                 "allow" -> done(true)
                 "deny" -> done(false)
-                else -> onPermissionAsk?.invoke(PermissionAsk(host, label) { ok ->
-                    val answer = if (ok) "allow" else "deny"
-                    if (inPrivate) privateAnswers["$host:$key"] = answer else setSite(host, key, answer)
-                    Diag.log("permission $key answered $answer, remembered ${if (inPrivate) "for this private session" else "in Website Settings"}")
-                    done(ok)
+                else -> onPermissionAsk?.invoke(PermissionAsk(host, label) { a ->
+                    if (a == PermAnswer.ONCE) {
+                        // "Allow This Time": not saved in Website Settings; endOnce puts Gecko's own stored copy back to ask
+                        onceGrants.add(OnceGrant(t.id, t.host, host, key, perm?.permission ?: -1, perm?.uri ?: "", perm?.thirdPartyOrigin, inPrivate))
+                        saveOnce()
+                        Diag.log("permission $key allowed this time only, until the tab leaves the website or closes")
+                        done(true)
+                    } else {
+                        val ok = a == PermAnswer.ALLOW
+                        val answer = if (ok) "allow" else "deny"
+                        if (inPrivate) privateAnswers["$host:$key"] = answer else setSite(host, key, answer)
+                        Diag.log("permission $key answered $answer, remembered ${if (inPrivate) "for this private session" else "in Website Settings"}")
+                        done(ok)
+                    }
                 }) ?: done(false)
             }
         }
     }
     /** privateAnswers — Private Browsing permission answers ("<host>:<key>" -> allow/deny), memory only. */
     private val privateAnswers = HashMap<String, String>()
+
+    /** OnceGrant — one "Allow This Time" answer (user 2026-12-10 "can we also add allow this time"). It lasts while tab
+     *  [tabId] stays on [pageHost] and ends when that tab goes to another website or closes, or when the app restarts:
+     *  Chrome's one-time permission ends when the page is closed or navigated away from, "This includes closing Chrome"
+     *  (developer.chrome.com/blog/one-time-permissions). [permission]/[uri]/[thirdParty] come from Gecko's request;
+     *  -1 = camera/microphone, which Gecko does not store. */
+    private class OnceGrant(val tabId: Long, val pageHost: String, val host: String, val key: String,
+                            val permission: Int, val uri: String, val thirdParty: String?, val priv: Boolean) {
+        /** Gecko's stored entry for this grant: storage access is stored as "3rdPartyFrameStorage^<origin>" (GeckoView's
+         *  ContentPermission reads it back as STORAGE_ACCESS + thirdPartyOrigin), every other kind on the page address. */
+        fun matches(p: GeckoSession.PermissionDelegate.ContentPermission): Boolean =
+            p.permission == permission && p.privateMode == priv &&
+                (if (permission == GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS)
+                    thirdParty != null && (p.thirdPartyOrigin == thirdParty || hostOf(p.thirdPartyOrigin) == hostOf(thirdParty))
+                else hostOf(uri).isNotEmpty() && hostOf(p.uri) == hostOf(uri))
+    }
+    private val onceGrants = mutableListOf<OnceGrant>()
+
+    /** endOnce — ends the one-time grants [which] picks. GeckoViewPermission.sys.mjs stores every content-permission
+     *  answer with EXPIRE_NEVER, so the ended ones go back to "ask" (VALUE_PROMPT) in Gecko's store, as setSite does. */
+    private fun endOnce(why: String, which: (OnceGrant) -> Boolean) {
+        val gone = onceGrants.filter(which)
+        if (gone.isEmpty()) return
+        onceGrants.removeAll(gone); saveOnce()
+        Diag.log("permission one-time grants ended ($why): ${gone.joinToString { it.key }}")
+        resetGecko(gone, why)
+    }
+
+    /** resetGecko — puts Gecko's stored entries for [list] back to VALUE_PROMPT. getAllPermissions must run on the main
+     *  thread (StorageController @HandlerThread); events sent before Gecko is up are queued until it is. */
+    private fun resetGecko(list: List<OnceGrant>, why: String) {
+        val stored = list.filter { it.permission >= 0 }
+        if (stored.isEmpty()) return
+        runtime.storageController.allPermissions.accept({ all ->
+            val hits = all.orEmpty().filter { p -> stored.any { it.matches(p) } }
+            hits.forEach { runtime.storageController.setPermission(it, GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT) }
+            Diag.log("permission one-time reset ($why): ${hits.size} stored Gecko entries back to ask for ${stored.size} grant(s)")
+        }, { e -> Diag.log("permission one-time reset failed ($why): $e") })
+    }
+
+    /** saveOnce — normal-tab one-time grants are kept in prefs so that after the app was killed endOnceLeftovers can
+     *  still put them back to ask; private ones stay in memory only, like privateAnswers. */
+    private fun saveOnce() {
+        val a = JSONArray()
+        onceGrants.filter { !it.priv && it.permission >= 0 }.forEach { a.put(JSONObject().put("p", it.permission).put("u", it.uri).put("t", it.thirdParty ?: "")) }
+        prefs.edit().putString("onceGrants", a.toString()).apply()
+    }
+
+    /** endOnceLeftovers — at start-up, one-time grants still in prefs (app was closed or killed) end. */
+    private fun endOnceLeftovers() {
+        val s = prefs.getString("onceGrants", null) ?: return
+        prefs.edit().remove("onceGrants").apply()
+        val a = try { JSONArray(s) } catch (_: Exception) { return }
+        val left = (0 until a.length()).map { a.getJSONObject(it) }
+            .map { o -> OnceGrant(0, "", "", "", o.optInt("p", -1), o.optString("u"), o.optString("t").ifEmpty { null }, false) }
+        if (left.isNotEmpty()) resetGecko(left, "app restarted")
+    }
 
     fun setDesktop(t: Tab, on: Boolean) {
         t.desktop = on

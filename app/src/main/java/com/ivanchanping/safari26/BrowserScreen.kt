@@ -490,8 +490,10 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             ConfirmAlert(c.title, c.message, "Cancel", c.yes, onNo = { ui.confirm = null; c.onNo() }, onYes = { ui.confirm = null; c.onYes() }, destructive = c.destructive)
         }
         Overlay(ui.permission) { p ->
-            ConfirmAlert("“${p.host}” Would Like to Use Your ${p.what}", "You can change this in Website Settings in the page menu.", "Don’t Allow", "Allow",
-                onNo = { ui.permission = null; p.answer(false) }, onYes = { ui.permission = null; p.answer(true) })
+            StackedAlert("“${p.host}” Would Like to Use Your ${p.what}", "You can change this in Website Settings in the page menu.", listOf<Pair<String, () -> Unit>>(
+                "Allow" to { ui.permission = null; p.answer(PermAnswer.ALLOW) },
+                "Allow This Time" to { ui.permission = null; p.answer(PermAnswer.ONCE) },   // user 2026-12-10
+                "Don’t Allow" to { ui.permission = null; p.answer(PermAnswer.DENY) }))
         }
         Overlay(ui.webAlert) { WebAlert(it) }             // website alert / confirm / prompt / <select> / login (WebPrompts.kt)
         // toast — small dark capsule at the top
