@@ -115,6 +115,8 @@ def main():
     p.add_argument("--scroll", type=int, default=0)
     p.add_argument("--secs", type=int, default=30)
     p.add_argument("--long", action="store_true")
+    # --above: tap the clickable node just above the label (a tab card's thumbnail sits over its title row)
+    p.add_argument("--above", action="store_true")
     p.add_argument("--name", required=True)
     a = p.parse_args()
     what = a.text or a.desc or a.regex
@@ -136,6 +138,17 @@ def main():
         return 1
     root, node, (x1, y1, x2, y2) = hit
     cy = (y1 + y2) // 2
+    if a.cmd == "tap" and a.above:
+        cx, best = (x1 + x2) // 2, None
+        for n in root.iter("node"):
+            b = bounds(n)
+            if b and n.get("clickable") == "true" and b[0] <= cx <= b[2] and y1 - 60 <= b[3] <= y1 + 5:
+                if best is None or (b[2] - b[0]) * (b[3] - b[1]) < (best[2] - best[0]) * (best[3] - best[1]):
+                    best = b
+        tx, ty = ((best[0] + best[2]) // 2, (best[1] + best[3]) // 2) if best else (cx, y1 - 40)
+        tap(tx, ty)
+        print(f"{a.name}: tapped above {what!r} at {tx},{ty} ({'clickable found' if best else 'fallback 40px above'})")
+        return 0
     if a.cmd == "tap":
         tap((x1 + x2) // 2, cy, a.long)
         print(f"{a.name}: {'long-pressed' if a.long else 'tapped'} {what!r} at {(x1 + x2) // 2},{cy}")

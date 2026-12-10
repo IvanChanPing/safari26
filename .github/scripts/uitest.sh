@@ -123,8 +123,9 @@ t_tabback() {
   # the way a user does: ••• (Compact) or Tabs -> All Tabs -> the new tab's card (run 48630522048: source stayed in front)
   { D tap --desc More --name tb-more || D tap --desc Tabs --name tb-tabsbtn; } >/dev/null 2>&1 || true
   D tap --text "All Tabs" --name tb-alltabs >/dev/null 2>&1 || true
-  D tap --text "Tab back target" --name tb-pick || { shot tb-nocard; result FAIL tabback "new tab's card not found in All Tabs"; return; }
-  D wait --regex 'TABBACK TARGET PAGE' --secs 40 --name tb-target || { shot tb-notarget; result FAIL tabback "new tab never showed the target page"; return; }
+  # the card's tappable part is the thumbnail above its title (Tabs.kt); run 48634206407 tapped the title and stayed in All Tabs
+  D tap --text "Tab back target" --above --name tb-pick || { shot tb-nocard; D tap --desc Done --name tb-done >/dev/null 2>&1; result FAIL tabback "new tab's card not found in All Tabs"; return; }
+  D wait --regex 'TABBACK TARGET PAGE' --secs 40 --name tb-target || { shot tb-notarget; D tap --desc Done --name tb-done >/dev/null 2>&1; result FAIL tabback "new tab never showed the target page"; return; }
   D tap --text "GO DEEPER IN SAME TAB" --name tb-deeper-link || { result FAIL tabback "same-tab link not tappable"; return; }
   D wait --regex 'TABBACK DEEPER PAGE' --secs 40 --name tb-deeper || { shot tb-nodeeper; result FAIL tabback "second page in the new tab never loaded"; return; }
   shot tb-deeper; back
