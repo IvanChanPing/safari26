@@ -133,7 +133,7 @@ class Ui {
         when {
             webAlert != null -> webAlert?.onCancel?.invoke()
             alert != null -> alert = null
-            permission != null -> { permission?.answer?.invoke(false); permission = null }
+            permission != null -> { permission?.answer?.invoke(PermAnswer.DENY); permission = null }
             addBookmark != null -> addBookmark = null
             link != null -> { previewOpen?.releasePreview(); previewOpen = null; link = null }
             previewOpen != null -> { previewOpen?.releasePreview(); previewOpen = null }
