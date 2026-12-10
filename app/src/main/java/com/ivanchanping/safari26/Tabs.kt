@@ -217,8 +217,14 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 target = next
             }
             val fraction = if (segment == end) 1f else ((value - segment) / (end - segment)).coerceIn(0f, 1f)
-            capsuleRect = androidx.compose.ui.geometry.lerp(fromPill, target.first, fraction)
-            splitRect = androidx.compose.ui.geometry.lerp(fromX, target.second, fraction)
+            // sizeFirst (user 2026-12-10: "it could be fully expanded before it reached its final position"): on open the
+            // capsule's and the X's width, height and sideways place finish at SEARCH_SIZE_END of the move; only the up/down
+            // travel uses the whole move. Material's container transform does this with setScaleMaskProgressThresholds ("the
+            // sub-range ... between which the container will morph between the start and end View's dimensions"). Close keeps
+            // one shared progress.
+            val sized = if (searching) (fraction / SEARCH_SIZE_END).coerceAtMost(1f) else fraction
+            capsuleRect = sizeFirstLerp(fromPill, target.first, sized, fraction)
+            splitRect = sizeFirstLerp(fromX, target.second, sized, fraction)
         }
         Diag.log("searchMorph end capsule=$capsuleRect x=$splitRect imeTarget=${imeTarget.getBottom(searchDensity)}px")
     }
@@ -417,7 +423,6 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if ((searching || m > 0.001f) && barShown < 1f && cr != null && hr != null) {
                 val pr = pillRect ?: cr
                 val capsule = capsuleRect ?: cr; val split = splitRect ?: cr
-                fun mix(a: Float, z: Float) = a + (z - a) * m
                 val dens = LocalDensity.current
                 // searchMorphX — the round X is a second glass circle that splits off the magnifier circle and travels to its own
                 // place (Liquid Glass morph: glassEffectID elements "morph smoothly into each other instead of simply appearing or
@@ -431,8 +436,11 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     Icon(Icons.Filled.Close, null, tint = Color.Black, modifier = Modifier.size(xs * 0.46f).graphicsLayer { scaleX = k; scaleY = k })
                 }
                 val w = capsule.width; val h = capsule.height
-                val iconPx = with(dens) { (29f + (20f - 29f) * m).dp.toPx() }                  // 44 dp x 0.66 glyph -> 20 dp field icon
-                val iconStart = mix((cr.width - iconPx) / 2f, with(dens) { 14.dp.toPx() })
+                // sp — how far the capsule's own width has grown (0 circle .. 1 field); the glyph follows it, so it lands when
+                // the capsule is full width even though the capsule is still travelling (sizeFirst above)
+                val sp = if (pr.width - cr.width > 1f) ((w - cr.width) / (pr.width - cr.width)).coerceIn(0f, 1f) else m
+                val iconPx = with(dens) { (29f + (20f - 29f) * sp).dp.toPx() }                  // 44 dp x 0.66 glyph -> 20 dp field icon
+                val iconStart = (cr.width - iconPx) / 2f + (with(dens) { 14.dp.toPx() } - (cr.width - iconPx) / 2f) * sp
                 Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((capsule.left - hr.left).toInt(), (capsule.top - hr.top).toInt()) }
                     .size(with(dens) { w.toDp() }, with(dens) { h.toDp() })
                     .clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape),
@@ -443,7 +451,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     // so at the end the capsule and the real field are pixel-identical and the swap is invisible.
                     Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(with(dens) { pr.width.toDp() }).fillMaxHeight()
                         .padding(start = with(dens) { iconStart.toDp() }, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(MagnifierGlyph, null, tint = androidx.compose.ui.graphics.lerp(Color(0xFF17202C), Ios.Placeholder, m),
+                        Icon(MagnifierGlyph, null, tint = androidx.compose.ui.graphics.lerp(Color(0xFF17202C), Ios.Placeholder, sp),
                             modifier = Modifier.size(with(dens) { iconPx.toDp() }))
                         Spacer(Modifier.width(8.dp))
                         Text(query.ifEmpty { "Search Tabs" }, Modifier.weight(1f), maxLines = 1, softWrap = false,
@@ -931,4 +939,14 @@ private object GroupMenuPosition : androidx.compose.ui.window.PopupPositionProvi
         val y = (anchorBounds.center.y - popupContentSize.height / 2).coerceIn(8, (windowSize.height - popupContentSize.height - 8).coerceAtLeast(8))
         return androidx.compose.ui.unit.IntOffset(x, y)
     }
+}
+
+/** SEARCH_SIZE_END — fraction of the Search Tabs open move at which the capsule reaches full field size (sizeFirst). */
+private const val SEARCH_SIZE_END = 0.6f
+
+/** sizeFirstLerp — rectangle from [a] to [b]: width, height and horizontal centre follow [sized], vertical centre [travel]. */
+private fun sizeFirstLerp(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect, sized: Float, travel: Float): androidx.compose.ui.geometry.Rect {
+    val w = a.width + (b.width - a.width) * sized; val h = a.height + (b.height - a.height) * sized
+    val cx = a.center.x + (b.center.x - a.center.x) * sized; val cy = a.center.y + (b.center.y - a.center.y) * travel
+    return androidx.compose.ui.geometry.Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
 }
