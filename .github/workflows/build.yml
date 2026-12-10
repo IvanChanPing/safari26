@@ -2,13 +2,14 @@ name: build
 on:
   push:
     branches: [main]
-  # Final public release (user 2026-12-10 "The final releas yes"): run by hand with final=true. It is built WITHOUT the
-  # Diag host, so the app sends no logs (Diag.kt: blank host = nothing sent), and is released as v<versionName>.
-  # Every push build is a test build and keeps Diag.
+  # Every build makes TWO R8 packages from the same code (user 2026-12-10: "a normal R8 package and one test package with
+  # logging and the other one wouldn't"): safari26.apk = built without the Diag host, sends no logs (Diag.kt: blank host =
+  # nothing sent); safari26-test.apk = with the Diag host, for testing. Same app id and key, so either installs over the other.
+  # final=true only changes the release tag to v<versionName>.
   workflow_dispatch:
     inputs:
       final:
-        description: 'Final public release: no logs (Diag off), tag v<versionName>'
+        description: 'Final public release: tag v<versionName> (both packages are built either way)'
         type: boolean
         default: false
 permissions:
@@ -35,25 +36,31 @@ jobs:
           echo "SAFARI26_DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/safari26.keystore" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
       # release + R8 (user 2026-12-10 "stop the debug build, do R8"); signed with the restored fixed keystore above
-      - name: Build release APK (R8)
+      # test package first (Diag host set), then the normal one (blank host changes BuildConfig, so R8 runs again)
+      - name: Build test APK (R8, with logging)
         env:
-          DIAG: ${{ secrets.SAFARI26_DIAG_HOST }}
-          FINAL: ${{ inputs.final }}
+          SAFARI26_DIAG_HOST: ${{ secrets.SAFARI26_DIAG_HOST }}
         run: |
-          if [ "$FINAL" = "true" ]; then export SAFARI26_DIAG_HOST=""; echo "final build: Diag off"; else export SAFARI26_DIAG_HOST="$DIAG"; fi
+          test -n "$SAFARI26_DIAG_HOST" || { echo "missing secret SAFARI26_DIAG_HOST"; exit 1; }
           ./gradlew --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk safari26-test.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk safari26-test-x86_64.apk
+          cp app/build/outputs/mapping/release/mapping.txt safari26-test-mapping.txt
+      - name: Build normal APK (R8, no logging)
+        env:
+          SAFARI26_DIAG_HOST: ""
+        run: ./gradlew --no-daemon :app:assembleRelease
       - name: Check signer
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           ls -la app/build/outputs/apk/release/
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-arm64-v8a-release.apk | grep SHA-256
           cp app/build/outputs/apk/release/app-arm64-v8a-release.apk safari26.apk
           cp app/build/outputs/apk/release/app-x86_64-release.apk safari26-x86_64.apk
           cp app/build/outputs/mapping/release/mapping.txt safari26-mapping.txt   # R8 name map: decodes crash stack traces
+          for a in safari26.apk safari26-test.apk; do "$BT/apksigner" verify --print-certs "$a" | grep SHA-256; done
       # The log server's host name appears nowhere in the app's sources (checked 2026-12-10), only through DIAG_HOST,
-      # so a final APK that still contains it would send logs: fail the build instead.
-      - name: Final build carries no log address
-        if: ${{ inputs.final }}
+      # so a normal APK that contains it would send logs, and a test APK without it would not: fail the build instead.
+      - name: Normal packages carry no log address, test packages do
         env:
           DIAG: ${{ secrets.SAFARI26_DIAG_HOST }}
         run: |
@@ -62,7 +69,10 @@ jobs:
           for a in safari26.apk safari26-x86_64.apk; do
             if unzip -p "$a" 'classes*.dex' | grep -aqF "$H"; then echo "$a still contains the log address"; exit 1; fi
           done
-          echo "neither APK contains the log address"
+          for a in safari26-test.apk safari26-test-x86_64.apk; do
+            unzip -p "$a" 'classes*.dex' | grep -aqF "$H" || { echo "$a has no log address"; exit 1; }
+          done
+          echo "normal APKs: no log address; test APKs: log address present"
       - uses: actions/upload-artifact@v4
         with:
           name: safari26
@@ -70,6 +80,9 @@ jobs:
             safari26.apk
             safari26-x86_64.apk
             safari26-mapping.txt
+            safari26-test.apk
+            safari26-test-x86_64.apk
+            safari26-test-mapping.txt
   # Purpose: trial the actual R8 artifact before publishing it. Invocation: every successful apk job.
   # Contract: emulator lifetime owns evidence capture; script failures block release. Verification: CI smoke artifacts.
   smoke:
@@ -167,9 +180,10 @@ jobs:
           if [ "$FINAL" = "true" ]; then
             V=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
             TAG="v${V}"; TITLE="Safari26 ${V}"
-            printf '\nSafari26 %s, final release: sends no logs. Build %s (%s).\n' "$V" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" >> notes.md
+            printf '\nSafari26 %s, final release. Build %s (%s).\n' "$V" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" >> notes.md
           else
             TAG="build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"; TITLE="Safari26 build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
             printf '\nRelease build (R8) %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER" >> notes.md
           fi
-          gh release create "$TAG" safari26.apk safari26-x86_64.apk safari26-mapping.txt --title "$TITLE" --notes-file notes.md --latest
+          printf '\nsafari26.apk = normal (sends no logs). safari26-test.apk = test build (sends logs). Same app: either installs over the other.\n' >> notes.md
+          gh release create "$TAG" safari26.apk safari26-test.apk safari26-x86_64.apk safari26-test-x86_64.apk safari26-mapping.txt safari26-test-mapping.txt --title "$TITLE" --notes-file notes.md --latest

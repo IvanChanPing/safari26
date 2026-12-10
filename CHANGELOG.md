@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Every release now has two packages: safari26.apk (normal, sends no logs) and safari26-test.apk (test build, sends logs).
 - The Strongest Protection and Locked Private Browsing questions now scroll their text, so both buttons stay on screen on small phones.
 - Strongest Protection now also adds Tor Browser's settings: no WebGL2, no shared-memory timers, no video calls, camera or microphone on websites, Mozilla's per-site fixes off, and one emoji font for every Android phone. Applied right away (shared memory at the next start).
 - Top tab layout: after scrolling back to the top of a page, the page again starts below the address bar instead of staying under the status bar (pulling down at the top always brings the space back).

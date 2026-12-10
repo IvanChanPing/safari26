@@ -41,7 +41,7 @@ open_settings() {
 adb logcat -v threadtime > uitest/logcat.txt 2>&1 &
 logcat_pid=$!
 note "install"
-timeout 90s adb install -r safari26-x86_64.apk >> uitest/steps.txt 2>&1 || { result FAIL install; exit 1; }
+timeout 90s adb install -r safari26-test-x86_64.apk   # test package: its Diag replies are read on the box >> uitest/steps.txt 2>&1 || { result FAIL install; exit 1; }
 open_url https://example.com
 # first start: the Strongest Protection sheet; answer Not Now like a user who keeps the default
 D wait --text "Not Now" --secs 40 --name start-sheet && D tap --text "Not Now" --name start-notnow
