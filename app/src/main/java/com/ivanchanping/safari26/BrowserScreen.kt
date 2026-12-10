@@ -102,6 +102,7 @@ class Ui {
     var webAlert by mutableStateOf<WebAlertSpec?>(null)   // website prompt glass alert (WebPrompts.kt)
     var clearHistory by mutableStateOf(false)          // Clear History sheet (ClearHistory.kt)
     var link by mutableStateOf<LinkSpec?>(null)
+    var previewOpen by mutableStateOf<PreviewOpen?>(null)   // link preview growing into the page (Menus.kt PreviewExpand)
     var textPill by mutableStateOf(false)
     var hideToolbar by mutableStateOf(false)
     var security by mutableStateOf(false)
@@ -308,6 +309,17 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             val bg = if (private) Color(0xFF1C1C1E) else Color.White
             Box(Modifier.fillMaxWidth().height(with(dens) { statusPx.toDp() } + 34.dp).graphicsLayer { alpha = 1f - topShown }
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.85f), bg.copy(alpha = 0f)))))
+        }
+        // 1d. previewExpand — the tapped link preview growing into this page (Menus.kt PreviewExpand); drawn under the bars.
+        //     Dropped if the tab changes or the overview opens before it finishes.
+        ui.previewOpen?.let { po ->
+            if (po.tab === tab && !ui.overview) {
+                val pr = remember(po) {
+                    val loc = IntArray(2); pageView.getLocationInWindow(loc)
+                    androidx.compose.ui.geometry.Rect(loc[0].toFloat(), loc[1].toFloat(), (loc[0] + pageView.width).toFloat(), (loc[1] + pageView.height).toFloat())
+                }
+                PreviewExpand(ui, po, pr)
+            } else LaunchedEffect(po) { ui.previewOpen = null }
         }
         // 2. Start Page for an empty tab
         if (tab == null || tab.url == null) {

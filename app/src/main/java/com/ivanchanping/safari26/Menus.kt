@@ -52,6 +52,14 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import kotlin.concurrent.thread
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.flow.first
+import androidx.compose.animation.core.tween
 
 /**
  * Menus.kt — Safari's menus, rebuilt from the iOS 26.5 capture (NOTES.md shots 0099-0214, 0369-0374):
@@ -373,15 +381,37 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     }
     DisposableEffect(Unit) { onDispose { previewSession.close() } }
     fun done() { ui.link = null }
+    // previewTapExpand — tap the big preview: take a picture of it, then the card itself grows into the page (PreviewExpand,
+    // drawn by BrowserScreen under the bars) while the tab loads the link. Any failure falls back to the old plain load.
+    val geo = remember { object { var view: GeckoView? = null; var card: androidx.compose.ui.geometry.Rect? = null; var webTop = 0f; var handled = false } }
+    var opening by remember { mutableStateOf(false) }
+    fun openFromPreview() {
+        if (opening) return
+        fun finish(po: PreviewOpen?, why: String) {
+            if (geo.handled) return; geo.handled = true
+            Diag.log("previewOpen ${if (po != null) "expand" else "plain ($why)"} host=${hostOf(spec.url)}")
+            if (po != null) ui.previewOpen = po
+            b.load(spec.tab, spec.url); done()
+        }
+        val gv = geo.view; val card = geo.card
+        if (gv == null || card == null || spec.tab !== b.currentTab) return finish(null, "no view/rect or other tab")
+        opening = true
+        gv.capturePixels().accept({ bmp -> finish(bmp?.let { PreviewOpen(it.asImageBitmap(), card, geo.webTop, spec.tab, spec.tab.contentPaints) }, "no pixels") },
+            { e -> finish(null, "capture failed $e") })
+        gv.postDelayed({ finish(null, "capture timeout") }, 600)
+    }
     Scrim(Color(0x55000000), ::done)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
         if (showPreview) {
-            Column(Modifier.fillMaxWidth().weight(1f).pop(TransformOrigin(0.5f, 1f)).clip(RoundedCornerShape(24.dp)).background(Color.White).clickable { b.load(spec.tab, spec.url); done() }) {
+            // linkPreviewCard — white rounded card; hidden the moment it is tapped (its picture takes over in PreviewExpand)
+            Column(Modifier.fillMaxWidth().weight(1f).graphicsLayer { alpha = if (opening) 0f else 1f }.pop(TransformOrigin(0.5f, 1f))
+                .clip(RoundedCornerShape(24.dp)).background(Color.White).onGloballyPositioned { geo.card = it.boundsInWindow() }.clickable { openFromPreview() }) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(hostOf(spec.url), fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.weight(1f))
                     Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.clickable { showPreview = false })
                 }
                 AndroidView({ GeckoView(it).apply {
+                    geo.view = this
                     // previewTextureBackend — the preview is a 2nd GeckoView over the page's own SurfaceView, inside the scrim and
                     // the pop() graphicsLayer. A SurfaceView sits behind the window, peers with equal order have UNDEFINED order
                     // (Android SurfaceView reference) and it doesn't take part in graphicsLayer effects (Compose
@@ -394,7 +424,7 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                     addOnLayoutChangeListener { v, l, t, r, bt, _, _, _, _ ->
                         Diag.log("DBG/preview layout ${r - l}x${bt - t} child=${(v as? android.view.ViewGroup)?.getChildAt(0)?.javaClass?.simpleName} host=${hostOf(spec.url)}")
                     }
-                } }, Modifier.fillMaxSize())
+                } }, Modifier.fillMaxSize().onGloballyPositioned { geo.webTop = it.boundsInWindow().top })
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -499,3 +529,50 @@ fun CustomizeSheet(b: Browser, onClose: () -> Unit) {
 }
 
 @Suppress("unused") private val keepStar = Icons.Filled.Star
+
+/** previewOpen — what PreviewExpand needs: the preview's picture, the card's window rectangle, where the web picture starts
+ *  inside the card (below the domain / "Hide preview" row), the tab loading the link and its paint count before the load. */
+class PreviewOpen(val shot: androidx.compose.ui.graphics.ImageBitmap, val card: androidx.compose.ui.geometry.Rect, val webTop: Float,
+                  val tab: Tab, val paints0: Int, val t0: Long = android.os.SystemClock.uptimeMillis())
+
+private const val PREVIEW_OPEN_MS = 420
+
+/** previewExpand — tap the big link preview and the card itself grows into the full page (user 2026-12-10: "the preview would
+ *  expand to fill the screen and that would become the web page"; the iOS shrink-then-swap looked "ugly").
+ *  Built as Material's container transform (MaterialContainerTransform + FitModeEvaluators source, read 2026-12-10): one
+ *  white rounded container moves from the card's rectangle to the page's, its corners reach 0 by 75 % of the way (shape mask
+ *  0-0.75), and the picture inside is WIDTH-fit (keeps its aspect ratio at the container's current width, top aligned) while
+ *  the domain row above it collapses. The picture is a snapshot of the preview (GeckoView.capturePixels) because the tab
+ *  loads the link itself, so Back still returns to the old page. It stays until that tab's first contentful paint
+ *  (Tab.contentPaints, or 5 s), then fades, showing the live page underneath. Drawn under the bars (BrowserScreen 1d).
+ *  Status: compile-checked, phone UNVERIFIED; Diag log lines "previewOpen ..." show start, hand-over and timeouts. */
+@Composable
+fun PreviewExpand(ui: Ui, p: PreviewOpen, page: androidx.compose.ui.geometry.Rect) {
+    val grow = remember(p) { androidx.compose.animation.core.Animatable(0f) }
+    val shown = remember(p) { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(p) {
+        Diag.log("previewOpen start card=${p.card} page=$page shot=${p.shot.width}x${p.shot.height}")
+        grow.animateTo(1f, tween(PREVIEW_OPEN_MS, easing = SubEase))
+        val painted = kotlinx.coroutines.withTimeoutOrNull(5000) { snapshotFlow { p.tab.contentPaints > p.paints0 }.first { it } }
+        Diag.log("previewOpen handover ${if (painted == true) "painted" else "timeout"} +${android.os.SystemClock.uptimeMillis() - p.t0}ms")
+        shown.animateTo(0f, tween(Dur.FADE, easing = IosEase))
+        if (ui.previewOpen === p) ui.previewOpen = null
+    }
+    var root by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val dens = LocalDensity.current
+    Box(Modifier.fillMaxSize().onGloballyPositioned { root = it.boundsInWindow() }) {
+        val r = root ?: return@Box
+        val f = grow.value
+        fun mix(a: Float, z: Float) = a + (z - a) * f
+        val x = mix(p.card.left, page.left) - r.left; val y = mix(p.card.top, page.top) - r.top
+        val w = mix(p.card.width, page.width); val h = mix(p.card.height, page.height)
+        val head = (p.webTop - p.card.top).coerceAtLeast(0f) * (1f - f)      // the domain row collapses as the card grows
+        val corner = 24f * (1f - (f / 0.75f).coerceAtMost(1f))
+        // growingPreviewCard — white rounded rectangle carrying the preview's picture from the card's place to full page
+        Box(Modifier.absoluteOffset { IntOffset(x.toInt(), y.toInt()) }.size(with(dens) { w.toDp() }, with(dens) { h.toDp() })
+            .graphicsLayer { alpha = shown.value }.clip(RoundedCornerShape(corner.dp)).background(Color.White)) {
+            Image(p.shot, null, Modifier.fillMaxWidth().padding(top = with(dens) { head.toDp() }),
+                contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter)
+        }
+    }
+}

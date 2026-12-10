@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Link preview: tapping the big preview now grows the card into the full page instead of closing it. The picture of the preview stays until the page itself has drawn and then fades away.
 - Tab overview: the Search Tabs bar and its X are now glass like the round buttons (the cards show through blurred with a bright edge) and the cards fade into the blur instead of blurring all at once.
 - Link preview: the page inside the card is now drawn as part of the screen instead of on a separate layer behind it. This targets the card that stayed blank white after the page had loaded.
 - Settings > Downloads has Other… like Safari: pick any folder on the phone or a cloud drive and new downloads are saved there. The picked folder gets its own row with the check and tapping On My Phone switches back to Downloads. If the folder is moved or deleted the file goes to Downloads instead.

@@ -140,6 +140,9 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     var reader by mutableStateOf(false)
     var pinned by mutableStateOf(false)
     var thumb by mutableStateOf<ImageBitmap?>(null)
+    /** Count of ContentDelegate.onFirstContentfulPaint ("first content paint after a page has been loaded, or after a
+     *  onPaintStatusReset", GeckoSession.java 162) — the link-preview expand hands over to the live page when it rises. */
+    var contentPaints by mutableIntStateOf(0)
     var readerable by mutableStateOf(false)        // Firefox reader extension says this page can be shown in Reader
     var tint by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)   // Website Tinting colour (TintExt.kt)
     val blockedHosts = mutableStateListOf<String>() // tracker hosts blocked on the current page (Privacy Report)
@@ -698,6 +701,7 @@ class Browser(val ctx: Context) {
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { onFullScreen?.invoke(t, fullScreen) }
             // DBG/black: counted, not logged per call — phone log 17:01Z showed 30-60 calls/s while painting (flooded Diag)
             override fun onFirstComposite(session: GeckoSession) { firstComposites++ }
+            override fun onFirstContentfulPaint(session: GeckoSession) { t.contentPaints++ }
             override fun onPaintStatusReset(session: GeckoSession) { Diag.log("DBG/black paintReset ${t.host} cur=${t === currentTab}") }
             override fun onCrash(session: GeckoSession) { recover(t, "crash") }
             override fun onKill(session: GeckoSession) { recover(t, "kill") }
