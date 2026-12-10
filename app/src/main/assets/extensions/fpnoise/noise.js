@@ -90,7 +90,8 @@
   function noiseSamples(arr, sd) {   // arr = page Float32Array (via Xray); copy out, noise, copy back
     const a = Float32Array.from(arr), m = makeTable(sd);
     for (let i = 0; i < a.length; i++) if (a[i] !== 0) a[i] *= m(a[i]);
-    arr.set(a);
+    // The destination is page-owned; share the sample array into that realm.
+    arr.set(cloneInto(a, window));
   }
 
   const nodes = new WeakMap();      // context -> count of oscillator / compressor / biquad nodes
@@ -99,13 +100,16 @@
   for (const name of ["createOscillator", "createDynamicsCompressor", "createBiquadFilter", "createDelay", "createWaveShaper", "createIIRFilter"]) {
     const orig = BAC[name];
     if (typeof orig !== "function") continue;
-    exportFunction(function () { nodes.set(this, (nodes.get(this) || 0) + 1); return orig.apply(this, arguments); },
+    // Use this realm's intrinsic so page apply() never reads privileged arguments.length.
+    exportFunction(function () { nodes.set(this, (nodes.get(this) || 0) + 1); return Reflect.apply(orig, this, arguments); },
       BAC, { defineAs: name });
   }
   function noiseBuffer(ctx, buf) {
-    if (!buf || done.has(buf)) return; done.add(buf);
+    if (!buf || done.has(buf)) return;
     const sd = 0.001 + 0.01 * (nodes.get(ctx) || 0);
     for (let c = 0; c < buf.numberOfChannels; c++) noiseSamples(buf.getChannelData(c), sd);
+    // Both completion consumers share this buffer; mark it only after successful processing.
+    done.add(buf);
   }
   if (W.OfflineAudioContext) {
     const OP = W.OfflineAudioContext.prototype, start = OP.startRendering;
@@ -113,7 +117,7 @@
       const ctx = this;
       // capture listener: runs before the page's own oncomplete on the same target
       ctx.addEventListener("complete", exportFunction(e => noiseBuffer(ctx, e.renderedBuffer), window), { capture: true });
-      return start.apply(ctx, arguments).then(exportFunction(buf => { noiseBuffer(ctx, buf); return buf; }, window));
+      return Reflect.apply(start, ctx, arguments).then(exportFunction(buf => { noiseBuffer(ctx, buf); return buf; }, window));
     }, OP, { defineAs: "startRendering" });
   }
   if (W.AnalyserNode) {
