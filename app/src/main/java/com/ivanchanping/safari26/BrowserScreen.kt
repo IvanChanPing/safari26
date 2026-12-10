@@ -60,6 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.asAndroidBitmap
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
@@ -225,6 +229,14 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val swipeScope = rememberCoroutineScope()
     val swipe = remember { TabSwipe(b, swipeScope, ctx) { capture(b.currentTab) } }
     swipe.widthPx = widthPx; swipe.gapPx = with(LocalDensity.current) { 48.dp.toPx() }
+    // startPageShot — the Start Page is Compose, not Gecko, so capturePixels cannot picture it; with no picture the overview's
+    // page zoom (Tabs.kt flyingPage) had nothing to fly and the overview just appeared (user 2026-12-10: "the start page needs
+    // to be an image otherwise it didn't ani when you click the tab button"). The Start Page is recorded into this layer as it
+    // draws (developer.android.com "Write contents of a composable to a bitmap") and turned into a bitmap on demand; on API 28+
+    // that bitmap is HARDWARE (androidx LayerSnapshotV28 builds it via Bitmap.createBitmap(Picture)), so it is copied to
+    // ARGB_8888 before setThumb scales it and writes the JPEG. Diag "startPageShot" lines. Phone UNVERIFIED.
+    val startLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var startRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     // openOverview — take a FRESH page snapshot first, then open: the overview has no fade (user 2026-12-09 "No fad plz"),
     // so the snapshot zooming into its card must be the current page, not an old one. Never waits more than 250 ms.
     fun openOverview() {
@@ -232,6 +244,25 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         ui.pageRect = if (pageView.width > 0 && pageView.height > 0) androidx.compose.ui.geometry.Rect(loc[0].toFloat(), loc[1].toFloat(),
             (loc[0] + pageView.width).toFloat(), (loc[1] + pageView.height).toFloat()) else null
         val t = tab
+        if (t != null && t.url == null) {   // Start Page: picture the Compose page itself (startPageShot), same 250 ms cap
+            ui.pageRect = startRect ?: ui.pageRect
+            var done = false
+            val open: () -> Unit = { if (!done) { done = true; ui.overview = true } }
+            swipeScope.launch {
+                try {
+                    val shot = startLayer.toImageBitmap().asAndroidBitmap()
+                    val soft = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        if (shot.config == android.graphics.Bitmap.Config.HARDWARE) shot.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else shot
+                    }
+                    if (soft != null) b.setThumb(t, soft)
+                    Diag.log("startPageShot ${soft?.width}x${soft?.height}")
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { Diag.log("startPageShot failed $e") }
+                open()
+            }
+            pageView.postDelayed({ open() }, 250)
+            return
+        }
         if (t == null || t.url == null || pageView.session == null) { ui.overview = true; return }
         var done = false
         val open: () -> Unit = { if (!done) { done = true; ui.overview = true } }
@@ -322,7 +353,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // 2. Start Page for an empty tab
         if (tab == null || tab.url == null) {
             if (tab == null && private) PrivateEmpty(b, ui) else
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = swipe.x.value }) {   // moves with a bar swipe like the page
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = swipe.x.value }   // moves with a bar swipe like the page
+                .onGloballyPositioned { startRect = it.boundsInWindow() }
+                .drawWithContent { startLayer.record { this@drawWithContent.drawContent() }; drawLayer(startLayer) }) {   // startPageShot
             StartPage(b, private, onOpen = { url -> b.currentTab?.let { t -> b.load(t, url) } }, onCustomize = { ui.customize = true },
                 onLongPress = { bm -> b.currentTab?.let { t -> ui.link = LinkSpec(t, bm.url, bm.title, false, bm) } },
                 topInset = topOff)   // iOS shows no group pill over the Start Page (shot 0861): page starts under the status bar
