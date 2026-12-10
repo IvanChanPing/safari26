@@ -268,8 +268,8 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
             Icon(icon, desc, Modifier.size(size.dp), tint = if (enabled) ink else Ios.Disabled)
         }
     Row(modifier, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Btn(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", tab?.canBack == true, 22,
-            onLong = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
+        Btn(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", b.canGoBack(tab), 22,
+            onLong = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { b.goBack(tab) }
         Btn(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", tab?.canForward == true, 22) { tab?.session?.goForward() }
         Btn(Icons.Outlined.IosShare, "Share", onPage) { b.share(ctx, tab!!.title, tab.pageUrl!!) }
         Btn(Icons.AutoMirrored.Outlined.MenuBook, "Show Bookmarks", true) { ui.library = true }
@@ -428,8 +428,8 @@ internal fun LandscapeBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modif
             // 317.7 pt on the 874 pt iPhone; narrower only when the side groups (100 / 132 dp + 12 dp gaps) would not fit
             val pillW = minOf(318.dp, maxWidth - (132.dp + 12.dp) * 2)
             Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp, tint = ink, fill = fill, enabled = tab?.canBack == true,
-                    onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp, tint = ink, fill = fill, enabled = b.canGoBack(tab),
+                    onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { b.goBack(tab) }
                 CircleButton(Icons.AutoMirrored.Outlined.MenuBook, "Show Bookmarks", size = 44.dp, tint = ink, fill = fill) { ui.library = true }
             }
             Box(Modifier.align(Alignment.Center).width(pillW).fillMaxHeight().then(shadow).clip(CircleShape).background(fill)

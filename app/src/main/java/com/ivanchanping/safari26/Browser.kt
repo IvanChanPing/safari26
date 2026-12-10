@@ -128,6 +128,9 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     var desktop by mutableStateOf(false)
     var reader by mutableStateOf(false)
     var pinned by mutableStateOf(false)
+    /** Tab this one was opened from (a link opening a new tab, or Open in New Tab). Back with no history left closes
+     *  this tab and returns to that one, like iOS Safari (user 2026-12-10). Saved with the tabs. */
+    var openerId by mutableStateOf<Long?>(null)
     var thumb by mutableStateOf<ImageBitmap?>(null)
     /** Count of ContentDelegate.onFirstContentfulPaint ("first content paint after a page has been loaded, or after a
      *  onPaintStatusReset", GeckoSession.java 162) — the link-preview expand hands over to the live page when it rises. */
@@ -543,6 +546,7 @@ class Browser(val ctx: Context) {
 
     fun newTab(inSpace: String, url: String?, select: Boolean = true, opener: Tab? = null): Tab {
         val t = Tab(System.nanoTime(), inSpace, inSpace == SPACE_PRIVATE, null)
+        t.openerId = opener?.id
         addTab(t, opener)
         if (url != null) load(t, url)
         if (select) select(t)
@@ -581,6 +585,20 @@ class Browser(val ctx: Context) {
         }
         save()
         return refilled
+    }
+
+    /** Back (system Back and every on-screen Back button): page history first; with none left, a tab that was opened
+     *  from another still-open tab closes and that tab comes back (iOS Safari; user 2026-12-10 "back all the way out
+     *  past where it had history it should close the tab and go back to the tab that it was created from"). */
+    fun opener(t: Tab?): Tab? = t?.openerId?.let { id -> tabs.firstOrNull { it.id == id && it !== t } }
+    fun canGoBack(t: Tab?): Boolean = t != null && (t.canBack || opener(t) != null)
+    fun goBack(t: Tab?): Boolean {
+        if (t == null) return false
+        if (t.canBack) { t.session?.goBack(); return true }
+        val o = opener(t) ?: return false
+        Diag.log("back closes tab -> opener at=${tabs.indexOf(o)}")
+        closeTab(t); select(o); save()
+        return true
     }
 
     /** Swipe on the address bar: +1 = next tab, -1 = previous tab, within the current space. */
@@ -730,6 +748,7 @@ class Browser(val ctx: Context) {
                 // linkNewTab — placed right after this tab; Settings > Tabs > Open Links "In Background" keeps this tab
                 // showing and says so in a short toast (otherwise a tap on such a link would look like nothing happened).
                 val nt = Tab(System.nanoTime(), t.groupId, t.private, uri)
+                nt.openerId = t.id
                 addTab(nt, t)
                 val ns = ensureSession(nt, open = false)
                 val bg = openLinksInBackground
@@ -1291,7 +1310,7 @@ class Browser(val ctx: Context) {
         val o = JSONObject()
         o.put("tabs", JSONArray().apply {
             tabs.filter { !it.private }.forEach { t ->
-                put(JSONObject().put("id", t.id).put("url", t.url ?: "").put("title", t.title).put("group", t.groupId).put("pinned", t.pinned).put("used", t.lastUsed))
+                put(JSONObject().put("id", t.id).put("url", t.url ?: "").put("title", t.title).put("group", t.groupId).put("pinned", t.pinned).put("used", t.lastUsed).put("opener", t.openerId ?: 0L))
             }
         })
         o.put("groups", JSONArray().apply { groups.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } })
@@ -1332,6 +1351,7 @@ class Browser(val ctx: Context) {
                 for (i in 0 until a.length()) a.getJSONObject(i).let { j ->
                     val t = Tab(j.optLong("id", System.nanoTime() + i), j.optString("group"), false, j.optString("url").ifBlank { null })
                     t.title = j.optString("title"); t.pinned = j.optBoolean("pinned"); t.lastUsed = j.optLong("used", t.lastUsed)
+                    t.openerId = j.optLong("opener", 0L).takeIf { it != 0L }
                     if (t.groupId != SPACE_DEFAULT && !(t.groupId.startsWith("p:") && profiles.any { "p:" + it.id == t.groupId }) && groups.none { it.id == t.groupId }) t.groupId = SPACE_DEFAULT
                     tabs.add(t); ids.add(t.id)
                 }

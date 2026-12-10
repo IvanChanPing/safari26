@@ -83,6 +83,9 @@ const TOR_ADVANCED = {
   "media.navigator.enabled": false,
   "privacy.fingerprintingProtection.remoteOverrides.enabled": false,
   "font.name-list.emoji": "Noto Color Emoji, Noto Color Emoji Flags",
+  // Safari26 engine patch 0002 (tor-browser#30541): web content may not use WebGL readPixels.
+  // Only our own engine reads it; on Mozilla's published engine it is an unused pref.
+  "webgl.safari26.block-readpixels": true,
 };
 const TOR_ADVANCED_MARK = "safari26.torAdvanced.applied";
 const TOR_ADVANCED_RESTART = ["dom.postMessage.sharedArrayBuffer.withCOOP_COEP"];

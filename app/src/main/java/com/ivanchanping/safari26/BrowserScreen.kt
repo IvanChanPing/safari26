@@ -288,7 +288,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (ui.closeTop()) return@BackHandler
         when {
             t?.reader == true -> ReaderExt.hide(t)
-            t?.canBack == true -> t.session?.goBack()
+            b.goBack(t) -> Unit                    // page history, else close a tab opened from another and return to it
             else -> (ctx as? android.app.Activity)?.moveTaskToBack(true)
         }
     }
@@ -581,9 +581,9 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
                 Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).background(sideFill), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).combinedClickable(enabled = tab.canBack && m < 0.5f,
-                        onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { tab.session?.goBack() }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (tab.canBack) ink else Ios.Disabled)
+                    Box(Modifier.size(48.dp).combinedClickable(enabled = b.canGoBack(tab) && m < 0.5f,
+                        onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { b.goBack(tab) }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (b.canGoBack(tab)) ink else Ios.Disabled)
                     }
                     Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { tab.session?.goForward() }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", Modifier.size(20.dp), tint = ink)
@@ -592,8 +592,8 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             } else {
                 // backCircle — disabled grey chevron on the Start Page / first page
                 CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
-                    fill = sideFill, elevation = 12.dp * glass, tint = ink, enabled = tab?.canBack == true && m < 0.5f,
-                    onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { tab?.session?.goBack() }
+                    fill = sideFill, elevation = 12.dp * glass, tint = ink, enabled = b.canGoBack(tab) && m < 0.5f,
+                    onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { b.goBack(tab) }
             }
             // addressCapsule — lifts while the long-press menu is open (iOS 1481→1483: up ~23 pt, ~12 % bigger)
             Box(

@@ -12,6 +12,7 @@
 #                'fpnoise bg: {type:libreWolf ...}' is read on the box
 #   toplayout  - Settings > tab layout Top, then a short page and a long page with screenshots before/after scrolling
 #                (REVIEW = screenshots for a person to look at; the DBG/topgap Diag lines go to the box)
+#   tabback    - /fp/tabback.html link opens a new tab; Back with no history closes it and the source tab shows again
 #   strongest  - Settings > Advanced > Advanced Tracking and Fingerprinting Protection > Strongest Protection on; webrtc.html
 #                must say 'WEBRTC unavailable' (Tor Browser prefs: no RTCPeerConnection); then off again
 #   tor        - Settings > Hide IP Address > Through Tor, check.torproject.org says Congratulations; then Off and it
@@ -108,6 +109,17 @@ t_toplayout() {
   result REVIEW toplayout "screenshots top-*.png; DBG/topgap lines on the box"
 }
 
+t_tabback() {
+  # a link opening a new tab, then Back with no history: the new tab closes and its opener shows again (iOS Safari)
+  open_url "https://204-168-163-118.sslip.io/fp/tabback.html?ci=${GITHUB_RUN_NUMBER:-local}"
+  D wait --text "OPEN TARGET IN NEW TAB" --secs 40 --name tb-src || { shot tb-nosrc; result FAIL tabback "source page never loaded"; return; }
+  D tap --text "OPEN TARGET IN NEW TAB" --name tb-link || { result FAIL tabback "link not tappable"; return; }
+  D wait --regex 'TABBACK TARGET PAGE' --secs 40 --name tb-target || { shot tb-notarget; result FAIL tabback "new tab never showed the target page"; return; }
+  shot tb-target; back
+  if D wait --regex 'TABBACK SOURCE PAGE' --secs 20 --name tb-back; then shot tb-back; result PASS tabback "Back closed the new tab and showed the tab it came from"
+  else shot tb-back; result FAIL tabback "after Back the source tab was not showing"; fi
+}
+
 strongest_toggle() {
   open_settings "$1" && D tap --text "Advanced" --scroll 15 --name "$1-adv" && D tap --text "Advanced Tracking and Fingerprinting Protection" --name "$1-fp" \
     && D toggle --text "Strongest Protection" --scroll 6 --name "$1-toggle" || return 1
@@ -143,7 +155,7 @@ t_tor() {
 }
 
 # toplayout last: after it there is no ••• button (open_settings falls back to the Tabs long-press anyway)
-for t in t_blocklist t_webrtc t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
+for t in t_blocklist t_webrtc t_tabback t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
 kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null
 note "done"; cat uitest/results.txt
 ! grep -q '^FAIL' uitest/results.txt
