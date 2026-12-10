@@ -28,13 +28,16 @@ data class UserScript(val id: String, val name: String, val description: String,
  *    in a page (Browser.onLoadRequest -> fetchAndOffer -> "Add “name”?" confirm).
  *  - Running: built-in extension assets/extensions/userscripts/ gets the enabled list over native port "safari26US"
  *    (only while the master switch "set:userScripts" is on) and registers one content script per user script.
- *  - Supported helpers: GM_info, GM_addStyle, GM_getValue / GM_setValue / GM_deleteValue / GM_listValues and GM.*.
- *    Not supported: GM_xmlhttpRequest, @require, @resource, regex @include rules (skipped).
+ *  - Supported helpers: unsafeWindow, GM_info, GM_addStyle, GM_getValue / GM_setValue / GM_deleteValue / GM_listValues and GM.*.
+ *    The built-in AdGuard engine resolves its pinned Preact @require locally; arbitrary @require, GM_xmlhttpRequest,
+ *    @resource and regex @include rules are not supported.
  * Diag lines "userscripts ...". Status: compile-checked; phone UNVERIFIED.
  */
 object UserScripts {
     val list = mutableStateListOf<UserScript>()
     val master = mutableStateOf(false)
+    val status = mutableStateOf("Starting…")
+    private var adguard = false
     private var port: WebExtension.Port? = null
     private lateinit var file: File
     private lateinit var appCtx: Context
@@ -48,19 +51,31 @@ object UserScripts {
         val c = runtime.webExtensionController
         c.ensureBuiltIn("resource://android/assets/extensions/userscripts/", "userscripts@safari26").accept({ e ->
             if (e == null) { Diag.log("userscripts: null extension"); return@accept }
-            c.setAllowedInPrivateBrowsing(e, true).accept({ }, { err -> Diag.log("userscripts private allow: $err") })
-            e.setMessageDelegate(object : WebExtension.MessageDelegate {
+            c.setAllowedInPrivateBrowsing(e, true).accept({ allowed ->
+            (allowed ?: e).setMessageDelegate(object : WebExtension.MessageDelegate {
                 override fun onConnect(p: WebExtension.Port) {
                     port = p
                     p.setDelegate(object : WebExtension.PortDelegate {
-                        override fun onPortMessage(message: Any, p: WebExtension.Port) { Diag.log("userscripts bg: $message") }
-                        override fun onDisconnect(p: WebExtension.Port) { if (port === p) port = null }
+                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                            val m = message as? JSONObject
+                            if (m?.has("error") == true) status.value = "Error: ${m.optString("error")}"
+                            else if (m?.has("ready") == true) status.value = "Ready (reload open pages)"
+                            Diag.log("userscripts bg: $message")
+                        }
+                        override fun onDisconnect(p: WebExtension.Port) { if (port === p) { port = null; status.value = "Disconnected" } }
                     })
                     push()
                 }
             }, "safari26US")
-        }, { err -> Diag.log("userscripts install failed: $err") })
+            }, { err -> status.value = "Private permission error"; Diag.log("userscripts private allow: $err") })
+        }, { err -> status.value = "Install error"; Diag.log("userscripts install failed: $err") })
     }
+
+    /** Purpose: select the bundled AdGuard script without modifying the user's installed script list.
+     * Invocation: Browser.applyEngineSettings, including startup before install initializes appCtx.
+     * Contract: push only a boolean; the extension loads local assets. Master switch controls user scripts only.
+     * Verification: desktop registration tests and lab injection; Android compilation delegated by the task spec. */
+    fun configure(policy: FingerprintPolicy.Resolved) { adguard = policy.engine == FingerprintPolicy.Engine.ADGUARD; push() }
 
     fun setMaster(on: Boolean) {
         master.value = on
@@ -129,7 +144,8 @@ object UserScripts {
                 .put("matches", JSONArray(s.matches)).put("includes", JSONArray(s.includes)).put("excludes", JSONArray(s.excludes))
                 .put("excludeMatches", JSONArray(s.excludeMatches)).put("runAt", s.runAt).put("noframes", s.noframes))
         }
-        p.postMessage(JSONObject().put("scripts", arr))
+        status.value = "Applying…"
+        p.postMessage(JSONObject().put("scripts", arr).put("adguard", adguard))
         Diag.log("userscripts push ${arr.length()} master=${master.value}")
     }
 

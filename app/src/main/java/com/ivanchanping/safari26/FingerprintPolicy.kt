@@ -4,20 +4,22 @@ package com.ivanchanping.safari26
  * FingerprintPolicy.kt — the ONE place that decides fingerprinting behaviour (package A of the peer design
  * agent-work/Codex/2026-10-29-read-this-chat-gpt-ses-https/docs/SAFARI_FP_IMPLEMENTATION_DESIGN.md §3).
  * Inputs: Settings > Advanced Tracking and Fingerprinting Protection scope (Off / Private Browsing / All Browsing),
- * Noise Engine (Safari / Firefox) and Strongest Protection. Output: an immutable ResolvedPolicy that Browser
+ * Noise Engine (Safari / Firefox / AdGuard) and Strongest Protection. Output: an immutable ResolvedPolicy that Browser
  * .applyEngineSettings (engine), FpNoiseExt (extension) and Settings (status text) all read, so they cannot disagree.
  *  - Off means the advanced protection is off; Gecko's baseline protection stays on (baselineEnabled is always true).
- *  - Exactly one noise owner per readout: canvasOwner GECKO (Gecko Canvas/EfficientCanvas/WebGL randomization) or
- *    SAFARI_PREVIEW (WebKit's algorithm in the fpnoise extension, page scope only, Gecko canvas targets removed).
- *  - Strongest = "+AllTargets" in every context; canvas stays with Gecko; Safari audio preview may still run.
+ *  - Exactly one noise owner per readout: GECKO, SAFARI_PREVIEW or ADGUARD (both script engines cover pages only).
+ *  - Strongest = "+AllTargets" in every context; canvas stays with Gecko except when AdGuard explicitly owns it.
  *  - Safari mode here is a PREVIEW (page world only, no workers, no native graph); capabilityStatus says so.
- * Pure Kotlin (no Android types) so tools/FingerprintPolicyCheck.kt can check all 24 combinations with kotlinc.
+ * Purpose: AdGuard owns page canvas/audio in all scopes, including Strongest; no Safari noise or Gecko canvas noise.
+ * Invocation: Noise Engine > AdGuard, consumed by Browser and UserScripts.
+ * Contract: Strongest keeps AllTargets with explicit canvas exclusions; baseline excludes the same targets.
+ * Verification: tools/FingerprintPolicyCheck.kt covers all 36 engine/scope/Strongest/context combinations.
  */
 object FingerprintPolicy {
     enum class Scope { OFF, PRIVATE, ALL }
-    enum class Engine { FIREFOX, SAFARI }
-    enum class CanvasOwner { GECKO, SAFARI_PREVIEW }
-    enum class AudioOwner { GECKO_STANDARDIZED, SAFARI_PREVIEW }
+    enum class Engine { FIREFOX, SAFARI, ADGUARD }
+    enum class CanvasOwner { GECKO, SAFARI_PREVIEW, ADGUARD }
+    enum class AudioOwner { GECKO_STANDARDIZED, SAFARI_PREVIEW, ADGUARD }
     enum class ExtensionMode(val wire: String) { OFF("off"), PRIVATE_AUDIO("private-audio"), ALL_AUDIO("all-audio"),
         PRIVATE_PREVIEW("private-preview"), ALL_PREVIEW("all-preview") }
     enum class Capability { READY, PARTIAL_PREVIEW }
@@ -36,35 +38,39 @@ object FingerprintPolicy {
     val GECKO_CANVAS_OFF = listOf("CanvasRandomization", "EfficientCanvasRandomization")
 
     fun scopeOf(pref: String?) = when (pref) { "All Browsing" -> Scope.ALL; "Off" -> Scope.OFF; else -> Scope.PRIVATE }
-    fun engineOf(pref: String?) = if (pref == "Firefox") Engine.FIREFOX else Engine.SAFARI
+    fun engineOf(pref: String?) = when (pref) { "Firefox" -> Engine.FIREFOX; "AdGuard" -> Engine.ADGUARD; else -> Engine.SAFARI }
 
     fun resolve(scope: Scope, engine: Engine, strongest: Boolean, generation: Int): Resolved {
         val fullNormal = strongest || scope == Scope.ALL
         val fullPrivate = strongest || scope != Scope.OFF
-        val canvas = if (engine == Engine.FIREFOX || strongest) CanvasOwner.GECKO else CanvasOwner.SAFARI_PREVIEW
-        val audio = if (engine == Engine.SAFARI) AudioOwner.SAFARI_PREVIEW else AudioOwner.GECKO_STANDARDIZED
+        val adguard = engine == Engine.ADGUARD
+        val canvas = if (adguard) CanvasOwner.ADGUARD else if (engine == Engine.FIREFOX || strongest) CanvasOwner.GECKO else CanvasOwner.SAFARI_PREVIEW
+        val audio = if (adguard) AudioOwner.ADGUARD else if (engine == Engine.SAFARI) AudioOwner.SAFARI_PREVIEW else AudioOwner.GECKO_STANDARDIZED
         val ext = when {
-            engine == Engine.FIREFOX -> ExtensionMode.OFF
+            engine != Engine.SAFARI -> ExtensionMode.OFF
             strongest -> ExtensionMode.ALL_AUDIO
             scope == Scope.OFF -> ExtensionMode.OFF
             scope == Scope.PRIVATE -> ExtensionMode.PRIVATE_PREVIEW
             else -> ExtensionMode.ALL_PREVIEW
         }
         val full = when {
+            adguard -> ((if (strongest) listOf("+AllTargets") else COMMON.map { "+$it" }) + GECKO_CANVAS.map { "-$it" }).joinToString(",")
             strongest -> "+AllTargets"
             canvas == CanvasOwner.GECKO -> (COMMON + GECKO_CANVAS).joinToString(",") { "+$it" }
             else -> (COMMON.map { "+$it" } + GECKO_CANVAS_OFF.map { "-$it" }).joinToString(",")
         }
         // baseline: Gecko's own default set, except that where the Safari preview canvas runs in EVERY tab (All Browsing)
         // the baseline canvas randomization is removed too, so a normal tab never has two canvas noise owners.
-        val baseline = if (ext == ExtensionMode.ALL_PREVIEW) GECKO_CANVAS_OFF.joinToString(",") { "-$it" } else ""
+        val baseline = if (adguard) GECKO_CANVAS.joinToString(",") { "-$it" }
+            else if (ext == ExtensionMode.ALL_PREVIEW) GECKO_CANVAS_OFF.joinToString(",") { "-$it" } else ""
         return Resolved(generation, scope, engine, strongest, fullNormal, fullPrivate, true, full, baseline, canvas, audio, ext,
             // any active Safari preview (canvas or audio-only under Strongest) is page-world only, so never "READY" (review 2026-12-09)
-            if (ext != ExtensionMode.OFF) Capability.PARTIAL_PREVIEW else Capability.READY)
+            if (adguard || ext != ExtensionMode.OFF) Capability.PARTIAL_PREVIEW else Capability.READY)
     }
 
     /** Which noise owners are active for one browsing context (false = normal tab, true = private tab). */
     fun activeIn(p: Resolved, private: Boolean): Pair<String, String> {
+        if (p.engine == Engine.ADGUARD) return "adguard" to "adguard"
         val full = if (private) p.fullPrivate else p.fullNormal
         val extHere = when (p.extensionMode) {
             ExtensionMode.OFF -> false

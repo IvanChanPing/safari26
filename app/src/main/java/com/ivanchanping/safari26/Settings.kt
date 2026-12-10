@@ -840,12 +840,16 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
         }
     }
     // noiseEngineGroup — Android-only (user 2026-12-09 "a comparison between Gecko's noise and Safari… maybe a switch"):
-    // two check rows; Browser.applyEngineSettings swaps the noise (docs/NOISE_COMPARISON.md)
+    // Purpose: choose the exclusive noise owner through Browser.applyEngineSettings.
+    // Invocation/Visual: three white check rows Safari / Firefox / AdGuard, blue check beside selection.
+    // Contract: AdGuard runs in all pages/frames, disables our noise, and shows registration errors in this footer.
+    // Verification: resolver and desktop lab; Compose screen is not exercised by the desktop rig.
     var engine by remember { mutableStateOf(prefs.getString("set:noiseEngine", "Safari") ?: "Safari") }
     Group("Noise Engine", footer = (if (engine == "Safari") "Safari: pixels get a tiny change of up to 3 steps worked out from their colour and a secret key for each site (flat areas stay as they are). Audio readings get Safari's small random changes. This is a preview that runs in web pages only, not in background workers. Status: ${FpNoiseExt.status.value}."
+        else if (engine == "AdGuard") "AdGuard FingerprintingBlocker (LGPL-3.0): fakes canvas readings in all pages and frames (its audio faking did not change our test page's audio reading), with a key per domain renewed after 24 hours. Notifications are off. Safari noise and Firefox canvas randomization are off, including under Strongest. Page scripts only; workers are not covered. Status: ${UserScripts.status.value}."
         else "Firefox: 20 to 255 single bits are flipped in random pixels from a key that lasts the whole browsing session and depends on the picture. Audio uses Firefox's fixed maths instead of random changes.") + " Changes apply to pages you open or reload.") {
-        listOf("Safari", "Firefox").forEachIndexed { i, name ->
-            SRow(name, chevron = false, divider = i == 0,
+        listOf("Safari", "Firefox", "AdGuard").forEachIndexed { i, name ->
+            SRow(name, chevron = false, divider = i < 2,
                 trailing = { if (engine == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
                 engine = name; prefs.edit().putString("set:noiseEngine", name).commit(); b.applyEngineSettings()
                 Diag.log("noiseEngine -> $name")

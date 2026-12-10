@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- New Noise Engine choice in Settings > Advanced: AdGuard. It runs AdGuard's open-source FingerprintingBlocker on every page and frame, with notifications off and a key per website renewed every day; Safari and Firefox canvas noise turn off while it is chosen.
 - When a website asks to use your camera, microphone, location, protected media or similar, your answer is now remembered for that website and shows up in Website Settings, so it isn't asked again. In Private Browsing the answer is only kept until the app closes.
 - Phone builds are now optimised release builds instead of debug builds: the app's code is optimised and precompiled ahead of time, built the same way as Firefox for Android. Signed with the same key, so it installs over the current app.
 - Search Tabs: the magnifier flies straight into the field again instead of jumping sideways and turning grey early; the smoother ease-in/ease-out stays.

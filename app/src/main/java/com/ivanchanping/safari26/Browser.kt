@@ -345,6 +345,8 @@ class Browser(val ctx: Context) {
         s.setFingerprintingProtectionOverrides(pol.fullOverrides)
         s.setBaselineFingerprintingProtectionOverrides(pol.baselineOverrides)
         FpNoiseExt.configure(pol)
+        // AdGuard uses the existing userscript engine independently of the optional User Scripts master switch.
+        UserScripts.configure(pol)
         Diag.log("fpPolicy gen=${pol.generation} scope=${pol.scope} engine=${pol.engine} strongest=${pol.strongest} canvas=${pol.canvasOwner} ext=${pol.extensionMode.wire}")
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
