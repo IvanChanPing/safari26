@@ -383,19 +383,20 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
     fun done() { ui.link = null }
     // previewTapExpand — tap the big preview: take a picture of it, then the card itself grows into the page (PreviewExpand,
     // drawn by BrowserScreen under the bars) while the tab loads the link. Any failure falls back to the old plain load.
-    val geo = remember { object { var view: GeckoView? = null; var card: androidx.compose.ui.geometry.Rect? = null; var webTop = 0f; var handled = false } }
+    val geo = remember { object { var view: GeckoView? = null; var card: androidx.compose.ui.geometry.Rect? = null; var webTop = 0f; var handled = false; var tapped = false } }
     var opening by remember { mutableStateOf(false) }
     fun openFromPreview() {
-        if (opening) return
+        if (geo.tapped) return; geo.tapped = true
         fun finish(po: PreviewOpen?, why: String) {
             if (geo.handled) return; geo.handled = true
             Diag.log("previewOpen ${if (po != null) "expand" else "plain ($why)"} host=${hostOf(spec.url)}")
-            if (po != null) ui.previewOpen = po
+            // the card hides in the SAME frame the growing picture appears (user video 21:25:56: hiding it at the tap left
+            // the old page showing through for ~0.2 s while the picture was being taken)
+            if (po != null) { ui.previewOpen = po; opening = true }
             b.load(spec.tab, spec.url); done()
         }
         val gv = geo.view; val card = geo.card
         if (gv == null || card == null || spec.tab !== b.currentTab) return finish(null, "no view/rect or other tab")
-        opening = true
         gv.capturePixels().accept({ bmp -> finish(bmp?.let { PreviewOpen(it.asImageBitmap(), card, geo.webTop, spec.tab, spec.tab.contentPaints) }, "no pixels") },
             { e -> finish(null, "capture failed $e") })
         gv.postDelayed({ finish(null, "capture timeout") }, 600)
@@ -564,8 +565,11 @@ fun PreviewExpand(ui: Ui, p: PreviewOpen, page: androidx.compose.ui.geometry.Rec
         val r = root ?: return@Box
         val f = grow.value
         fun mix(a: Float, z: Float) = a + (z - a) * f
-        val x = mix(p.card.left, page.left) - r.left; val y = mix(p.card.top, page.top) - r.top
-        val w = mix(p.card.width, page.width); val h = mix(p.card.height, page.height)
+        // pageToBottom — grow to the bottom of the page box, not just the GeckoView's own rectangle (phone log 01:25Z:
+        // page=0..2148 px while the screen goes lower; user video 21:25:56 showed the old page in a strip below the bar)
+        val tgt = androidx.compose.ui.geometry.Rect(page.left, page.top, page.right, maxOf(page.bottom, r.bottom))
+        val x = mix(p.card.left, tgt.left) - r.left; val y = mix(p.card.top, tgt.top) - r.top
+        val w = mix(p.card.width, tgt.width); val h = mix(p.card.height, tgt.height)
         val head = (p.webTop - p.card.top).coerceAtLeast(0f) * (1f - f)      // the domain row collapses as the card grows
         val corner = 24f * (1f - (f / 0.75f).coerceAtMost(1f))
         // growingPreviewCard — white rounded rectangle carrying the preview's picture from the card's place to full page

@@ -166,7 +166,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     var circleRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }   // magnifier circle, window px
     var pillRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }     // Search Tabs field, window px (moves with the keyboard)
     var chromeRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }   // overviewChrome box, window px
-    val barShown = ((morph.value - 0.8f) / 0.2f).coerceIn(0f, 1f)                            // real bar takes over at the end
+    // the real field takes over only once the capsule sits exactly on it (user video 21:25:14: at 80 % the half-faded field and
+    // the still-travelling capsule showed as two pills while the keyboard pushed the field up); the round X fades in at the end
+    val barShown = if (morph.value >= 0.999f) 1f else 0f
+    val xShown = ((morph.value - 0.7f) / 0.3f).coerceIn(0f, 1f)
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = (list.indexOf(b.currentTab).coerceAtLeast(0) +
         (if (b.space != b.home && b.space != SPACE_PRIVATE) 1 else 0) + (if (b.space != SPACE_PRIVATE && !tipSeen) 1 else 0)))
     // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
@@ -362,8 +365,20 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     .size(with(dens) { w.toDp() }, with(dens) { h.toDp() }).graphicsLayer { alpha = 1f - barShown }
                     .clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape),
                     contentAlignment = Alignment.CenterStart) {
-                    Icon(MagnifierGlyph, null, tint = androidx.compose.ui.graphics.lerp(Color(0xFF17202C), Ios.Placeholder, m),
-                        modifier = Modifier.padding(start = with(dens) { iconStart.toDp() }).size(with(dens) { iconPx.toDp() }))
+                    // capsuleBecomesField — the field's own look is drawn INSIDE the travelling capsule (MaterialContainerTransform:
+                    // "the start and end View's are drawn inside the masking container and faded"), so the swap to the real
+                    // field at the end changes nothing on screen: dark circle glyph -> grey field magnifier, then the grey
+                    // "Search Tabs" placeholder and mic fade in over the second half of the trip.
+                    val g = ((m - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                    Row(Modifier.fillMaxSize().padding(start = with(dens) { iconStart.toDp() }, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(with(dens) { iconPx.toDp() })) {
+                            Icon(MagnifierGlyph, null, tint = Color(0xFF17202C), modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - g })
+                            Icon(Icons.Filled.Search, null, tint = Ios.Placeholder, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = g })
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text("Search Tabs", Modifier.weight(1f).graphicsLayer { alpha = g }, style = TextStyle(fontSize = 17.sp, color = Ios.Placeholder), maxLines = 1, softWrap = false)
+                        Icon(Icons.Filled.Mic, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp).graphicsLayer { alpha = g })
+                    }
                 }
             }
         }
@@ -394,7 +409,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     else Icon(Icons.Filled.Mic, "Dictate", tint = Ios.Placeholder,
                         modifier = Modifier.size(20.dp).clip(CircleShape).clickable { b.voiceInto = { query = it }; b.onVoiceSearch?.invoke() })
                 }
-                CircleButton(Icons.Filled.Close, "Close search", Modifier.graphicsLayer { alpha = barShown }, size = 45.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { if (query.isNotEmpty()) query = "" else searching = false }
+                CircleButton(Icons.Filled.Close, "Close search", Modifier.graphicsLayer { alpha = xShown }, size = 45.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { if (query.isNotEmpty()) query = "" else searching = false }
             }
             LaunchedEffect(Unit) { fr.requestFocus() }
         } else {
