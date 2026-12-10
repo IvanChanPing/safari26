@@ -46,6 +46,48 @@ jobs:
             safari26.apk
             safari26-x86_64.apk
             safari26-mapping.txt
+  # Purpose: trial the actual R8 artifact before publishing it. Invocation: every successful apk job.
+  # Contract: emulator lifetime owns evidence capture; script failures block release. Verification: CI smoke artifacts.
+  smoke:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: safari26
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare smoke evidence directory
+        run: mkdir -p smoke
+      - name: Open example.com in the R8 APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The action executes each input line as a new sh; one script keeps its EXIT trap and logcat PID together.
+          script: bash .github/scripts/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari26-smoke
+          path: smoke/
+  release:
+    needs: smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: safari26
       - name: Publish a new release for this build (never replaces older ones)
         env:
           GH_TOKEN: ${{ github.token }}

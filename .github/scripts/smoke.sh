@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Purpose: run the signed R8 APK through real page startup before a release is published.
+# Invocation: build.yml's emulator-runner script; all checks stay within this one shell.
+# Contract: stream logcat before install; allow at most 120 seconds for example.com's actual body in the UI.
+# EXIT always collects evidence before the action kills the emulator; any missing evidence, page,
+# app/content process or listed runtime error fails the job. All ADB calls have host deadlines.
+# Verification: bash syntax/static workflow checks locally; actual emulator execution is GitHub-only.
+set -euo pipefail
+mkdir -p smoke
+
+capture() {
+  result=$?
+  trap - EXIT
+  set +e
+  timeout 15s adb shell ps -A > smoke/processes.txt 2>&1 || result=1
+  timeout 15s adb exec-out screencap -p > smoke/screen.png 2> smoke/screencap-error.txt || result=1
+  timeout 15s adb logcat -d -v threadtime > smoke/logcat-final.txt 2>&1 || result=1
+  if [ -n "${logcat_pid:-}" ]; then kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null; fi
+  if grep -E 'FATAL EXCEPTION|ClassNotFoundException|NoClassDefFoundError|NoSuchMethodError|NoSuchFieldError|AbstractMethodError|UnsatisfiedLinkError' smoke/logcat*.txt > smoke/runtime-errors.txt; then result=1; fi
+  test -s smoke/logcat-live.txt && test -s smoke/logcat-final.txt && test -s smoke/screen.png || result=1
+  awk '$NF == "com.ivanchanping.safari26" { found=1 } END { exit !found }' smoke/processes.txt || result=1
+  # Names verified in GeckoView 162's manifest; a GPU/crash helper alone is not a content process.
+  awk '$NF ~ /^com\.ivanchanping\.safari26:(sandboxed_tab|isolatedTab|zygoteTab)_disable_art_image_/ { found=1 } END { exit !found }' smoke/processes.txt || result=1
+  printf 'smoke exit=%s\n' "$result" | tee smoke/result.txt
+  exit "$result"
+}
+trap capture EXIT
+
+adb logcat -v threadtime > smoke/logcat-live.txt 2>&1 &
+logcat_pid=$!
+timeout 60s adb install -r safari26-x86_64.apk
+timeout 20s adb shell am start -W -a android.intent.action.VIEW -d https://example.com -p com.ivanchanping.safari26 > smoke/launch.txt
+# Each iteration performs a real accessibility inspection; UIAutomator itself waits for UI idle.
+# Delete the previous device dump so a failed inspection cannot reuse stale page evidence.
+timeout 120s bash -c '
+  while true; do
+    timeout 5s adb shell rm -f /sdcard/safari26-smoke.xml || exit 1
+    if timeout 15s adb shell uiautomator dump /sdcard/safari26-smoke.xml > smoke/uiautomator.txt 2>&1 && timeout 5s adb exec-out cat /sdcard/safari26-smoke.xml > smoke/ui.xml && grep -q "This domain is for use in documentation examples without needing permission" smoke/ui.xml; then exit 0; fi
+  done
+'
