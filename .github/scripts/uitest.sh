@@ -119,6 +119,11 @@ t_tabback() {
   open_url "https://204-168-163-118.sslip.io/fp/tabback.html?ci=${GITHUB_RUN_NUMBER:-local}"
   D wait --text "OPEN TARGET IN NEW TAB" --secs 40 --name tb-src || { shot tb-nosrc; result FAIL tabback "source page never loaded"; return; }
   D tap --text "OPEN TARGET IN NEW TAB" --name tb-link || { result FAIL tabback "link not tappable"; return; }
+  # default Settings > Open Links = In Background: the link opens behind ("Opened in a new tab" toast), so go to that tab
+  # the way a user does: ••• (Compact) or Tabs -> All Tabs -> the new tab's card (run 48630522048: source stayed in front)
+  { D tap --desc More --name tb-more || D tap --desc Tabs --name tb-tabsbtn; } >/dev/null 2>&1 || true
+  D tap --text "All Tabs" --name tb-alltabs >/dev/null 2>&1 || true
+  D tap --text "Tab back target" --name tb-pick || { shot tb-nocard; result FAIL tabback "new tab's card not found in All Tabs"; return; }
   D wait --regex 'TABBACK TARGET PAGE' --secs 40 --name tb-target || { shot tb-notarget; result FAIL tabback "new tab never showed the target page"; return; }
   D tap --text "GO DEEPER IN SAME TAB" --name tb-deeper-link || { result FAIL tabback "same-tab link not tappable"; return; }
   D wait --regex 'TABBACK DEEPER PAGE' --secs 40 --name tb-deeper || { shot tb-nodeeper; result FAIL tabback "second page in the new tab never loaded"; return; }
