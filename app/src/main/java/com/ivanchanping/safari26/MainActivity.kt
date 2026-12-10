@@ -63,7 +63,9 @@ class MainActivity : ComponentActivity() {
         browser = Browser(this).apply {
             onLinkLongPress = { tab, el ->
                 val isImage = el.linkUri == null
-                ui.link = LinkSpec(tab, (el.linkUri ?: el.srcUri ?: "").toString(), (el.title ?: el.linkText ?: "").toString(), isImage)
+                ui.link = LinkSpec(tab, (el.linkUri ?: el.srcUri ?: "").toString(), (el.title ?: el.linkText ?: "").toString(), isImage,
+                    fromRight = browser.lastTouchFrac > 0.5f)
+                Diag.log("linkMenu side=${if (browser.lastTouchFrac > 0.5f) "right" else "left"} x=${"%.2f".format(browser.lastTouchFrac)}")
             }
             onPermissionAsk = { ui.permission = it }
             prompt.show = { ui.webAlert = it }

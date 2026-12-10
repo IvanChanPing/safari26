@@ -31,8 +31,12 @@ class InsetGeckoView(context: Context) : NestedGeckoView(context) {
     var singlePointer = true
         private set
 
+    /** onDown — finger-down x as a 0..1 fraction of the page width (the link menu opens on that side, iOS 1794/1602). */
+    var onDown: ((Float) -> Unit)? = null
+
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         singlePointer = ev.pointerCount == 1
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && width > 0) onDown?.invoke(ev.x / width)
         return super.onTouchEvent(ev)
     }
 

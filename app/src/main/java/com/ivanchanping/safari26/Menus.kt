@@ -398,9 +398,12 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
         // page"; iOS screenshot the same day: preview and menu stay put, the list opens over the rows.
         val groupsDim = menuDim(groupsOpen)
         var groupsRow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }   // tapped row y + height
-        // the submenu panel is 8 dp wider each side, so the stack starts 8 dp left of the menu's x16 (same as the tab menu)
-        androidx.compose.animation.SharedTransitionLayout(Modifier.offset(x = (-8).dp)) { Box {
-        GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(TransformOrigin(0.2f, 0f)), radius = 26.dp, contentAlpha = { groupsDim }) {
+        // the submenu panel is 8 dp wider each side, so the stack starts 8 dp outside the menu's 16 dp margin (same as the tab
+        // menu). linkMenuSide — iOS opens the menu on the side the link was pressed: 1794 link on the right -> menu x136..386,
+        // 1602 link on the left -> menu x16 (sim dumps 2026-12-10).
+        val right = spec.fromRight
+        androidx.compose.animation.SharedTransitionLayout(Modifier.align(if (right) Alignment.End else Alignment.Start).offset(x = if (right) 8.dp else (-8).dp)) { Box {
+        GlassPanel(Modifier.padding(horizontal = 8.dp).width(250.dp).pop(TransformOrigin(if (right) 0.8f else 0.2f, 0f)), radius = 26.dp, contentAlpha = { groupsDim }) {
             if (spec.isImage) {
                 MenuRow("Open Image in New Tab", Icons.Outlined.Image) { b.newTab(spec.tab.groupId, spec.url); done() }
                 MenuRow("Download Image", Icons.Outlined.Download) { b.downloadLink(spec.url); done() }

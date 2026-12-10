@@ -146,7 +146,8 @@ class Ui {
 data class AlertSpec(val title: String, val message: String?, val initial: String = "", val ok: String = "OK", val onOk: (String) -> Unit)
 /** confirmSpec — two-button glass alert (Cancel | action). destructive = red action text on grey pill (iOS capture 0543, delete tab group). */
 data class ConfirmSpec(val title: String, val message: String, val yes: String, val destructive: Boolean = false, val onNo: () -> Unit = {}, val onYes: () -> Unit)
-data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean, val bookmark: Bookmark? = null, val shareRow: Boolean = true)
+data class LinkSpec(val tab: Tab, val url: String, val title: String, val isImage: Boolean, val bookmark: Bookmark? = null, val shareRow: Boolean = true,
+                    val fromRight: Boolean = false)   // fromRight — pressed on the right half: the menu opens on the right (iOS 1794)
 data class BookmarkDraft(val title: String, val url: String, val editing: Bookmark? = null)
 
 private val iosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)   // CAMediaTimingFunction default
@@ -159,7 +160,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // and it takes partial alpha (API 34+), so the tab-swipe slide and the Reader cross-fade still work. TextureView only on
     // older phones: phone trace 2026-12-09 13:20 showed TextureView#draw() on the UI thread for every Gecko frame
     // (1174 draws, 6.9 s of 38 s, up to 35 ms each) — the scroll jank.
-    val pageView = remember { InsetGeckoView(ctx).apply { if (android.os.Build.VERSION.SDK_INT < 34) setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } }
+    val pageView = remember { InsetGeckoView(ctx).apply { if (android.os.Build.VERSION.SDK_INT < 34) setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW); onDown = { b.lastTouchFrac = it } } }
     // pageHost — parent that owns the Top layout's top gap (TopGapHost.kt); topGapPx = how much of it shows right now
     LaunchedEffect(b.androidAutofill) { pageView.setAutofillEnabled(b.androidAutofill); Diag.log("androidAutofill ${b.androidAutofill}") }
     var topGapPx by remember { mutableIntStateOf(0) }

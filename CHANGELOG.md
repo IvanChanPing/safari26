@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- The menu you get by holding a link now opens on the side of the screen where you pressed like Safari (a link on the right gets the menu on the right).
 - Link menu: Open in Tab Group now opens the same stacked submenu as the tab page. The row grows into the header of a second glass panel and the rest of the menu stays behind it greyed out.
 - With 3-button navigation the page now ends above Android's back / home / recents buttons so boxes a site pins to the bottom (like Google's Ask a follow-up) are no longer covered. Gesture navigation keeps the full-height page like Chrome.
 - Link menu: Open in Tab Group lists only New Tab Group and your tab groups like Safari (no extra row for your normal tabs). The preview card keeps its size when that list opens.

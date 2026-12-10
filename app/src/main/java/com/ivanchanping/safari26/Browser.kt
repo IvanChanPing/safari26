@@ -437,6 +437,8 @@ class Browser(val ctx: Context) {
 
     /** UI hooks, set by BrowserScreen. */
     var onLinkLongPress: ((Tab, GeckoSession.ContentDelegate.ContextElement) -> Unit)? = null
+    /** lastTouchFrac — where the last finger went down on the page, 0 = left edge .. 1 = right edge (set by the page view). */
+    var lastTouchFrac = 0f
     var onPermissionAsk: ((PermissionAsk) -> Unit)? = null
     var onAndroidPermissions: ((Array<String>, (Boolean) -> Unit) -> Unit)? = null
     var onToast: ((String) -> Unit)? = null
