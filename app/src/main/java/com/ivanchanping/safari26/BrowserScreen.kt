@@ -275,11 +275,23 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // back on a scroll event (no mini pill in landscape), so a page that cannot scroll would leave it hidden for good
     val stripOn = landscape && b.landscapeTabBar && !ui.fullscreen && !topLayout && !ui.overview
     val stripH = if (stripOn) 40.dp else 0.dp
+    // pageInset log — values read in composition (WindowInsets.* getters are @Composable; the first pass may read 0 and the
+    // effect re-runs when the real value arrives)
+    val tapBottom = WindowInsets.tappableElement.getBottom(dens)
+    val navBottom = WindowInsets.navigationBars.getBottom(dens)
+    LaunchedEffect(tapBottom, navBottom) { Diag.log("pageInset tappableBottom=${tapBottom}px navBottom=${navBottom}px") }
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         // 1. pageView
         AndroidView(
             factory = { pageHost },
-            modifier = Modifier.fillMaxSize().background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding()).padding(top = stripH)
+            // pageAboveNavButtons — with 3-button navigation the page ends above the ◁ ▢ ☰ bar, so a site's bottom-pinned box
+            // (user 2026-12-10: Google's "Ask a follow-up") is not covered by the buttons. Same as Chrome: it extends the page
+            // only into the GESTURE bar area (Chrome blog "edge-to-edge"; Chromium 073687e: tappableElements() insets always
+            // applied). Android: tappable-element insets shrink when the bar lets taps through (gesture bar), so gesture-nav
+            // phones keep the full-height page. Full-screen video keeps the whole screen.
+            modifier = Modifier.fillMaxSize()
+                .then(if (ui.fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
+                .background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding()).padding(top = stripH)
                 // no TabGroupBanner band any more (user 2026-12-09 "Tab group pill should not have a bar"): page runs under the pill
                 .graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
         )
