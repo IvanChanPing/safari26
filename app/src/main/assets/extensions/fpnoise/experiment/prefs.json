@@ -1,0 +1,20 @@
+[
+  {
+    "namespace": "safari26Prefs",
+    "description": "Safari26 private API: applies the app's Strongest Protection WebRTC choice without a restart.",
+    "functions": [
+      {
+        "name": "setRelayOnly",
+        "type": "function",
+        "description": "Sets media.peerconnection.ice.relay_only and returns the value read back.",
+        "parameters": [
+          {
+            "type": "boolean",
+            "name": "value"
+          }
+        ],
+        "async": true
+      }
+    ]
+  }
+]

@@ -43,100 +43,197 @@
   const canvasOn = typeof S26_FP_CANVAS === "undefined" || S26_FP_CANVAS;
   if (canvasOn) {
   const HC = HTMLCanvasElement.prototype, toDataURL = HC.toDataURL, toBlob = HC.toBlob;
-  exportFunction(function () {
+  exportMethod(function () {
     let c = null; try { c = noisedCopy(this); } catch (e) {}   // tainted (cross-origin) canvas: let the real call throw
     return toDataURL.apply(c || this, arguments);
-  }, W.HTMLCanvasElement.prototype, { defineAs: "toDataURL" });
-  exportFunction(function () {
+  }, W.HTMLCanvasElement.prototype, "toDataURL", toDataURL);
+  exportMethod(function () {
     let c = null; try { c = noisedCopy(this); } catch (e) {}
     return toBlob.apply(c || this, arguments);
-  }, W.HTMLCanvasElement.prototype, { defineAs: "toBlob" });
+  }, W.HTMLCanvasElement.prototype, "toBlob", toBlob);
   const getImageData = CanvasRenderingContext2D.prototype.getImageData;
-  exportFunction(function () {
+  exportMethod(function () {
     const img = getImageData.apply(this, arguments);
     if (salt) noiseRGBA(img.data, img.width, img.height);
     return img;
-  }, W.CanvasRenderingContext2D.prototype, { defineAs: "getImageData" });
+  }, W.CanvasRenderingContext2D.prototype, "getImageData", getImageData);
   if (W.OffscreenCanvas && typeof OffscreenCanvas !== "undefined") {
     const convertToBlob = OffscreenCanvas.prototype.convertToBlob;
-    exportFunction(function () {
+    exportMethod(function () {
       let c = null; try { c = noisedCopy(this); } catch (e) {}
       if (!c) return convertToBlob.apply(this, arguments);
       const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d").drawImage(c, 0, 0);
       return convertToBlob.apply(o, arguments);
-    }, W.OffscreenCanvas.prototype, { defineAs: "convertToBlob" });
+    }, W.OffscreenCanvas.prototype, "convertToBlob", convertToBlob);
   }
   }   // canvasOn
 
-  /* ---- AudioContext.outputLatency: WebKit AudioContext.cpp:222-231 returns 0 when not playing, else 512/sampleRate ---- */
-  if (W.AudioContext) {
-    const d = Object.getOwnPropertyDescriptor(AudioContext.prototype, "outputLatency");
-    if (d && d.get) Object.defineProperty(W.AudioContext.prototype, "outputLatency", { configurable: true, enumerable: true,
-      get: exportFunction(function () { return this.state === "running" ? 512 / this.sampleRate : 0; }, window) });
+  /* ---- Frames (2026-12-10 fix): a same-origin about:blank frame is usable by the page before Firefox injects this
+   * script into it (bug 1415539 / 1424176), so its first OfflineAudioContext read was un-noised (box RUN 12). The
+   * parent therefore applies the audio noise to every same-origin child window itself, synchronously, when the page
+   * reaches it: iframe/frame/object contentWindow + contentDocument, and window[i] after any DOM insertion. The
+   * child's own copy of this script still runs later and re-wraps the same natives (last one wins, no double noise).
+   * Same mechanism as CanvasBlocker lib/iframeProtection.js (MPL-2.0); write/MutationObserver/open parts ported from it. */
+  // accessor that reads like the native one: name "get x"/"set x", source "function x() { [native code] }"
+  function exportAccessor(fn, win, prop, kind) {
+    const f = exportFunction(fn, cloneInto({}, win), { defineAs: prop });
+    try { Object.defineProperty(XPCNativeWrapper.unwrap(f), "name", { value: kind + " " + prop, configurable: true }); } catch (e) {}
+    return f;
   }
-  if (!W.BaseAudioContext) return;
+  function exportMethod(fn, target, name, native) {
+    const f = exportFunction(fn, target, { defineAs: name });
+    try { Object.defineProperty(XPCNativeWrapper.unwrap(f), "length", { value: native.length, configurable: true }); } catch (e) {}
+    return f;
+  }
+  function protectAudio(win) {
+    const W = win.wrappedJSObject;
+    if (!W) return;
+    /* ---- AudioContext.outputLatency: WebKit AudioContext.cpp:222-231 returns 0 when not playing, else 512/sampleRate ---- */
+    if (W.AudioContext) {
+      const d = Object.getOwnPropertyDescriptor(win.AudioContext.prototype, "outputLatency");
+      if (d && d.get) Object.defineProperty(W.AudioContext.prototype, "outputLatency", { configurable: true, enumerable: true,
+        get: exportAccessor(function () { return this.state === "running" ? 512 / this.sampleRate : 0; }, win, "outputLatency", "get") });
+    }
+    if (!W.BaseAudioContext) return;
 
-  function gauss(mean, sd) {       // Box-Muller, like std::normal_distribution<float>(mean, sd)
-    let u = 0; while (u === 0) u = Math.random();
-    return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
-  }
-  const f64 = new Float64Array(1), u32 = new Uint32Array(f64.buffer);
-  function makeTable(sd) {
-    const size = 2048 - (Math.floor(Math.random() * 4294967296) & 0x3ff);
-    const cells = new Float64Array(size), filled = new Uint8Array(size);
-    return v => { f64[0] = v; const k = ((u32[0] ^ Math.imul(u32[1], 2654435761)) >>> 0) % size;
-      if (!filled[k]) { cells[k] = gauss(1, sd); filled[k] = 1; } return cells[k]; };
-  }
-  function noiseSamples(arr, sd) {   // arr = page Float32Array (via Xray); copy out, noise, copy back
-    const a = Float32Array.from(arr), m = makeTable(sd);
-    for (let i = 0; i < a.length; i++) if (a[i] !== 0) a[i] *= m(a[i]);
-    // The destination is page-owned; share the sample array into that realm.
-    arr.set(cloneInto(a, window));
-  }
+    function gauss(mean, sd) {       // Box-Muller, like std::normal_distribution<float>(mean, sd)
+      let u = 0; while (u === 0) u = Math.random();
+      return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
+    }
+    const f64 = new Float64Array(1), u32 = new Uint32Array(f64.buffer);
+    function makeTable(sd) {
+      const size = 2048 - (Math.floor(Math.random() * 4294967296) & 0x3ff);
+      const cells = new Float64Array(size), filled = new Uint8Array(size);
+      return v => { f64[0] = v; const k = ((u32[0] ^ Math.imul(u32[1], 2654435761)) >>> 0) % size;
+        if (!filled[k]) { cells[k] = gauss(1, sd); filled[k] = 1; } return cells[k]; };
+    }
+    function noiseSamples(arr, sd) {   // arr = page Float32Array (via Xray); copy out, noise, copy back
+      const a = Float32Array.from(arr), m = makeTable(sd);
+      for (let i = 0; i < a.length; i++) if (a[i] !== 0) a[i] *= m(a[i]);
+      // The destination is page-owned; share the sample array into that realm.
+      arr.set(cloneInto(a, win));
+    }
 
-  const nodes = new WeakMap();      // context -> count of oscillator / compressor / biquad nodes
-  const done = new WeakSet();       // buffers already noised (WebKit clears the pending multiplier after one pass)
-  const BAC = W.BaseAudioContext.prototype;
-  for (const name of ["createOscillator", "createDynamicsCompressor", "createBiquadFilter", "createDelay", "createWaveShaper", "createIIRFilter"]) {
-    const orig = BAC[name];
-    if (typeof orig !== "function") continue;
-    // Use this realm's intrinsic so page apply() never reads privileged arguments.length.
-    exportFunction(function () { nodes.set(this, (nodes.get(this) || 0) + 1); return Reflect.apply(orig, this, arguments); },
-      BAC, { defineAs: name });
+    const nodes = new WeakMap();      // context -> count of oscillator / compressor / biquad nodes
+    const done = new WeakSet();       // buffers already noised (WebKit clears the pending multiplier after one pass)
+    const BAC = W.BaseAudioContext.prototype;
+    for (const name of ["createOscillator", "createDynamicsCompressor", "createBiquadFilter", "createDelay", "createWaveShaper", "createIIRFilter"]) {
+      const orig = win.BaseAudioContext.prototype[name];
+      if (typeof orig !== "function") continue;
+      // Use this realm's intrinsic so page apply() never reads privileged arguments.length.
+      exportMethod(function () { nodes.set(this, (nodes.get(this) || 0) + 1); return Reflect.apply(orig, this, arguments); },
+        BAC, name, orig);
+    }
+    function noiseBuffer(ctx, buf) {
+      if (!buf || done.has(buf)) return;
+      const sd = 0.001 + 0.01 * (nodes.get(ctx) || 0);
+      for (let c = 0; c < buf.numberOfChannels; c++) noiseSamples(buf.getChannelData(c), sd);
+      // Both completion consumers share this buffer; mark it only after successful processing.
+      done.add(buf);
+    }
+    if (W.OfflineAudioContext) {
+      const OP = W.OfflineAudioContext.prototype, start = win.OfflineAudioContext.prototype.startRendering;
+      exportMethod(function () {
+        const ctx = this;
+        // capture listener: runs before the page's own oncomplete on the same target
+        ctx.addEventListener("complete", exportFunction(e => noiseBuffer(ctx, e.renderedBuffer), win), { capture: true });
+        return Reflect.apply(start, ctx, arguments).then(exportFunction(buf => { noiseBuffer(ctx, buf); return buf; }, win));
+      }, OP, "startRendering", start);
+    }
+    if (W.AnalyserNode) {
+      // WebKit RealtimeAnalyser.cpp:175-230: N(1, 0.25) noise on the smoothed LINEAR FFT magnitudes, then the dB (float) or
+      // byte conversion. Here: read the native dB values once, go back to linear, noise with one table keyed by the
+      // magnitude itself, convert again: byte = clamp(255 * (dB - minDecibels) / (maxDecibels - minDecibels)).
+      const AP = win.AnalyserNode.prototype, gf = AP.getFloatFrequencyData;
+      const noisedDb = node => {
+        const f = new Float32Array(node.frequencyBinCount); gf.call(node, f); const m = makeTable(0.25);
+        for (let i = 0; i < f.length; i++) { const mag = Math.pow(10, f[i] / 20); f[i] = 20 * Math.log10(mag * m(mag)); }
+        return f;
+      };
+      exportMethod(function (arr) {
+        const f = noisedDb(this), n = Math.min(arr.length, f.length);
+        for (let i = 0; i < n; i++) arr[i] = f[i];
+      }, W.AnalyserNode.prototype, "getFloatFrequencyData", gf);
+      exportMethod(function (arr) {
+        const f = noisedDb(this), n = Math.min(arr.length, f.length), lo = this.minDecibels, range = this.maxDecibels - lo;
+        for (let i = 0; i < n; i++) { let v = 255 * (f[i] - lo) / range; if (!(v > 0)) v = 0; if (v > 255) v = 255; arr[i] = v | 0; }
+      }, W.AnalyserNode.prototype, "getByteFrequencyData", AP.getByteFrequencyData);
+    }
   }
-  function noiseBuffer(ctx, buf) {
-    if (!buf || done.has(buf)) return;
-    const sd = 0.001 + 0.01 * (nodes.get(ctx) || 0);
-    for (let c = 0; c < buf.numberOfChannels; c++) noiseSamples(buf.getChannelData(c), sd);
-    // Both completion consumers share this buffer; mark it only after successful processing.
-    done.add(buf);
+  const patchedDocs = new WeakSet();
+  const failedDocs = new WeakMap();   // doc -> { tries, error } for same-origin installs that threw (retried, max 3)
+  function protectWindow(win) {    // win = Xray of a window; skip cross-origin and already-protected documents
+    let doc; try { doc = win.document; } catch (e) { return; }   // cross-origin: its own copy of this script covers it
+    if (!doc || patchedDocs.has(doc)) return;
+    const f = failedDocs.get(doc);
+    if (f && f.tries >= 3) return;
+    // re-running is safe: both installers read the natives from the Xray, so a retry replaces, never stacks, wrappers
+    try { protectAudio(win); protectFrames(win); patchedDocs.add(doc); failedDocs.delete(doc); }
+    catch (e) { failedDocs.set(doc, { tries: (f ? f.tries : 0) + 1, error: String(e) }); }   // NOT marked: next access retries
   }
-  if (W.OfflineAudioContext) {
-    const OP = W.OfflineAudioContext.prototype, start = OP.startRendering;
-    exportFunction(function () {
-      const ctx = this;
-      // capture listener: runs before the page's own oncomplete on the same target
-      ctx.addEventListener("complete", exportFunction(e => noiseBuffer(ctx, e.renderedBuffer), window), { capture: true });
-      return Reflect.apply(start, ctx, arguments).then(exportFunction(buf => { noiseBuffer(ctx, buf); return buf; }, window));
-    }, OP, { defineAs: "startRendering" });
+  function scanFrames(win) { let n = 0; try { n = win.length; } catch (e) { return; } for (let i = 0; i < n; i++) { let c; try { c = win[i]; } catch (e) { continue; } if (c) protectWindow(c); } }
+  function protectFrames(win) {
+    const W = win.wrappedJSObject;
+    for (const cls of ["HTMLIFrameElement", "HTMLFrameElement", "HTMLObjectElement"]) {
+      if (!W[cls] || !win[cls]) continue;
+      for (const prop of ["contentWindow", "contentDocument"]) {
+        const d = Object.getOwnPropertyDescriptor(win[cls].prototype, prop);
+        if (!d || !d.get) continue;
+        const get = d.get;
+        Object.defineProperty(W[cls].prototype, prop, { configurable: true, enumerable: d.enumerable,
+          get: exportAccessor(function () { const v = Reflect.apply(get, this, []);
+            if (v) { try { protectWindow(prop === "contentWindow" ? v : v.defaultView); } catch (e) {} }
+            return v; }, win, prop, "get") });
+      }
+    }
+    // window[i] / frames[i] cannot be intercepted, so check the child frames right after anything that can insert one
+    const after = (cls, name) => { if (!W[cls] || !win[cls]) return; const f = Object.getOwnPropertyDescriptor(win[cls].prototype, name);
+      if (!f || typeof f.value !== "function") return; const orig = f.value;
+      exportMethod(function () { const r = Reflect.apply(orig, this, arguments); scanFrames(win); return r; },
+        W[cls].prototype, name, orig); };
+    // every DOM method that can connect a frame (Node / ParentNode / ChildNode / Element / ShadowRoot / Range / Document)
+    for (const n of ["appendChild", "insertBefore", "replaceChild"]) after("Node", n);
+    for (const n of ["append", "prepend", "replaceChildren", "moveBefore", "after", "before", "replaceWith", "insertAdjacentElement", "insertAdjacentHTML", "insertAdjacentText", "setHTMLUnsafe"]) after("Element", n);
+    for (const n of ["append", "prepend", "replaceChildren", "moveBefore"]) after("Document", n);
+    for (const n of ["append", "prepend", "replaceChildren", "moveBefore", "setHTMLUnsafe"]) after("ShadowRoot", n);
+    for (const n of ["insertNode", "surroundContents"]) after("Range", n);
+    // document.write / writeln: written piece by piece with a frame check after each piece, so a frame written early in
+    // the string is protected before a script later in the same string runs (ported from CanvasBlocker
+    // lib/iframeProtection.js protectDocumentWrite, MPL-2.0)
+    for (const n of ["write", "writeln"]) {
+      const cls = W.HTMLDocument && Object.getOwnPropertyDescriptor(win.HTMLDocument.prototype, n) ? "HTMLDocument" : "Document";
+      const f = Object.getOwnPropertyDescriptor(win[cls].prototype, n), write = Object.getOwnPropertyDescriptor(win[cls].prototype, "write").value;
+      if (!f || typeof f.value !== "function") continue;
+      exportMethod(function () {
+        for (let i = 0; i < arguments.length; i++) {
+          const str = "" + arguments[i];
+          const parts = n === "write" && /^\s*<!doctype/i.test(str) && !/frame/i.test(str) ? [str] : str.split(/(?=<)/);
+          for (const part of parts) { Reflect.apply(write, this, [part]); scanFrames(win); }
+        }
+        if (n === "writeln") Reflect.apply(write, this, ["\n"]);
+      }, W[cls].prototype, n, f.value);
+    }
+    // frames the HTML parser creates while the page loads (CanvasBlocker enableMutationObserver: until DOMContentLoaded)
+    try {
+      const mo = new win.MutationObserver(exportFunction(() => scanFrames(win), win));
+      mo.observe(win.document, { subtree: true, childList: true });
+      win.document.addEventListener("DOMContentLoaded", exportFunction(() => mo.disconnect(), win), { once: true });
+    } catch (e) {}
+    // window.open: a same-origin popup (e.g. about:blank) is usable before its own script runs (CanvasBlocker protectWindowOpen)
+    // call the PAGE's open (the content-script one gives the page a cross-origin-looking window, box RUN 15), then reach
+    // the new window through the Xray document getter, exactly like CanvasBlocker
+    { const f = Object.getOwnPropertyDescriptor(W, "open"), getDocument = (Object.getOwnPropertyDescriptor(win, "document") || {}).get;
+      if (f && typeof f.value === "function" && getDocument) { const open = f.value;
+        exportMethod(function () { const nw = Reflect.apply(open, this, arguments);
+          if (nw) { try { protectWindow(getDocument.call(nw).defaultView); } catch (e) {} } return nw; },
+          W, "open", open); } }
+    for (const [cls, prop] of [["Element", "innerHTML"], ["Element", "outerHTML"], ["ShadowRoot", "innerHTML"]]) {
+      if (!W[cls] || !win[cls]) continue;
+      const d = Object.getOwnPropertyDescriptor(win[cls].prototype, prop);
+      if (!d || !d.set) continue; const set = d.set;
+      Object.defineProperty(W[cls].prototype, prop, { configurable: true, enumerable: d.enumerable, get: d.get && exportAccessor(function () { return Reflect.apply(d.get, this, []); }, win, prop, "get"),
+        set: exportAccessor(function (v) { Reflect.apply(set, this, [v]); scanFrames(win); }, win, prop, "set") });
+    }
   }
-  if (W.AnalyserNode) {
-    // WebKit RealtimeAnalyser.cpp:175-230: N(1, 0.25) noise on the smoothed LINEAR FFT magnitudes, then the dB (float) or
-    // byte conversion. Here: read the native dB values once, go back to linear, noise with one table keyed by the
-    // magnitude itself, convert again: byte = clamp(255 * (dB - minDecibels) / (maxDecibels - minDecibels)).
-    const AP = AnalyserNode.prototype, gf = AP.getFloatFrequencyData;
-    const noisedDb = node => {
-      const f = new Float32Array(node.frequencyBinCount); gf.call(node, f); const m = makeTable(0.25);
-      for (let i = 0; i < f.length; i++) { const mag = Math.pow(10, f[i] / 20); f[i] = 20 * Math.log10(mag * m(mag)); }
-      return f;
-    };
-    exportFunction(function (arr) {
-      const f = noisedDb(this), n = Math.min(arr.length, f.length);
-      for (let i = 0; i < n; i++) arr[i] = f[i];
-    }, W.AnalyserNode.prototype, { defineAs: "getFloatFrequencyData" });
-    exportFunction(function (arr) {
-      const f = noisedDb(this), n = Math.min(arr.length, f.length), lo = this.minDecibels, range = this.maxDecibels - lo;
-      for (let i = 0; i < n; i++) { let v = 255 * (f[i] - lo) / range; if (!(v > 0)) v = 0; if (v > 255) v = 255; arr[i] = v | 0; }
-    }, W.AnalyserNode.prototype, { defineAs: "getByteFrequencyData" });
-  }
+  protectWindow(window);
 })();

@@ -490,7 +490,7 @@ class Browser(val ctx: Context) {
             main.post { onToast?.invoke(when (s) { "ON" -> "Connected to Tor"; "STARTING" -> "Connecting to Tor…"; else -> "Tor: $s" }) }
         }
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
-        FpNoiseExt.install(runtime, fpPolicy)                 // Safari noise preview (canvas + Web Audio), FpNoiseExt.kt
+        FpNoiseExt.install(runtime, fpPolicy)                 // Safari audio noise + Strongest WebRTC relay (live), FpNoiseExt.kt
         UserScripts.install(runtime, ctx)                     // Settings > User Scripts engine (UserScripts.kt)
         SiteSearchExt.install(runtime) { host, tmpl -> main.post { learnSiteTemplate(host, tmpl) } }   // Quick Website Search (OpenSearch)
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list

@@ -293,7 +293,7 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         SRow("New Profile", chevron = false, color = Ios.Blue, divider = false) { open("newprofile") }
     }
     // Quad9's restart/consent boundary uses the standard grey group footer beside the existing privacy link.
-    Group("Privacy & Security", footer = "Quad9 uses encrypted DNS only. If a lookup fails, a warning lets you try again or continue using network DNS for that site and its subdomains in all tabs until restart. Continuing lets the network see the site's name. Reopen Safari26 after changing this switch.",
+    Group("Privacy & Security", footer = "Quad9 uses encrypted DNS only. If a lookup fails, a warning lets you try again or continue using network DNS for that site and its subdomains in all tabs until restart. Continuing lets the network see the site's name.",
         link = "About Safari & Privacy…", onLink = { open("about") }) {
         Flag(prefs, "Prevent Cross-Site Tracking", "preventTracking", true) { b.applyEngineSettings() }
         // deAmpRow — Android-only (user 2026-12-09 "AMP redirect should be optional"): Google AMP links open the publisher page
@@ -317,7 +317,9 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         Flag(prefs, "Fraudulent Website Warning", "fraudWarning", true) { b.applyEngineSettings() }
         // quad9Row — Android-only (user 2026-12-09 "is there a better service"): Quad9 encrypted DNS blocks malware/phishing
         // domains without Google; read at engine start (startupNetPrefs)
-        Flag(prefs, "Block Dangerous Sites (Quad9)", "quad9", false) { ui.toast = "Reopen Safari26 to apply" }
+        // applied live (user 2026-12-10 "The user should not have to fix anything themselves"): Quad9Dns.configure sets the
+        // runtime TRR mode/URI through GeckoRuntimeSettings; the startup YAML keeps the same choice for the next launch
+        Flag(prefs, "Block Dangerous Sites (Quad9)", "quad9", false) { Quad9Dns.configure(b.runtime, it); Diag.log("quad9 switch on=$it applied live") }
         Flag(prefs, "Not Secure Connection Warning", "insecureWarning", false) { b.applyEngineSettings() }
         Flag(prefs, "Highlights", "highlights", false, divider = false)
     }
@@ -853,8 +855,9 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     var engine by remember { mutableStateOf(prefs.getString("set:noiseEngine", "Safari") ?: "Safari") }
     var adguard by remember { mutableStateOf(prefs.getBoolean("set:adguardFp", false)) }
     Group("Noise Engine", footer = (if (adguard) "AdGuard Fingerprint Blocker is on, so it handles page canvas and audio instead of the engine chosen here. " else "") +
-        (if (engine == "Safari") "Safari is a page-only preview of Safari-style canvas and audio changes; background workers and some audio processing are not covered. With Strongest on, Firefox owns canvas and this preview adds audio changes only. Safari-style canvas under Strongest is still planned. Status: ${FpNoiseExt.status.value}."
-        else "Firefox uses its native canvas and WebGL protection and standardized audio. Strongest may block canvas readback instead of adding small changes.") + " Changes apply to pages you open or reload.") {
+        "Canvas and WebGL pictures get small per-site changes from the browser engine, so photos and QR codes keep working. " +
+        (if (engine == "Safari") "Safari adds Safari-style changes to audio readings in pages and their frames; background workers and some audio processing are not covered. Status: ${FpNoiseExt.status.value}."
+        else "Firefox uses standardized audio.") + " With Strongest on, canvas reads return random data instead. Changes apply to pages you open or reload.") {
         listOf("Safari", "Firefox").forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < 1,
                 trailing = { if (engine == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
@@ -875,7 +878,7 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection"); OFF by default since
     // 2026-12-10 (user: everyday protection that keeps sites working by default, the real strongest as an opt-in; asked once
     // at first start by Tabs.kt StrongestAskSheet). Supersedes "Make Strongest on by default" from earlier the same day.
-    Group(footer = "Off by default. When on, every fingerprinting protection in the browser engine applies in all browsing, overriding the choices above. It hides more but does not make everyone look alike. Some websites may look or work differently, and after a restart video calls need relay servers supplied by the calling website. Safari-style screen sizes and Safari canvas under Strongest are still planned.") {
+    Group(footer = "Off by default. When on, every fingerprinting protection in the browser engine applies in all browsing, overriding the choices above. It hides more but does not make everyone look alike. Some websites may look or work differently, such as photo editors and some video calls. Changes apply right away. Safari-style screen sizes are still planned.") {
         Flag(prefs, "Strongest Protection", "strongestFp", false, divider = false) { b.applyEngineSettings() }
     }
 }

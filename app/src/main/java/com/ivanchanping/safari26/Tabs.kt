@@ -933,7 +933,7 @@ fun StrongestAskSheet(b: Browser, answer: (Boolean) -> Unit) {
             Spacer(Modifier.height(12.dp))
             listOf(
                 "Safari26 already hides many details that websites use to recognise your phone.",
-                "Strongest Protection hides more by turning on every fingerprinting protection in the browser engine for all browsing. Some websites may look or work differently, and after a restart video calls need relay servers.",
+                "Strongest Protection hides more by turning on every fingerprinting protection in the browser engine for all browsing. Some websites may look or work differently, such as photo editors and some video calls.",
                 "You can change this later in Settings."
             ).forEach { Text(it, style = TextStyle(fontSize = 15.sp, color = if (dark) Color(0xFFD1D1D6) else Color(0xFF3C3C43), textAlign = TextAlign.Center), modifier = Modifier.padding(bottom = 10.dp)) }
             Spacer(Modifier.weight(1f, fill = false).height(24.dp))

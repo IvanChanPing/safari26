@@ -16,7 +16,9 @@ fun main() {
         if (!r.baselineEnabled) problems += "baseline off"
         if (e == P.Engine.FIREFOX && (canvas == "safari-preview" || audio == "safari-preview")) problems += "safari noise in firefox mode"
         if (st && canvas == "safari-preview") problems += "extension canvas under Strongest"
-        if (e == P.Engine.SAFARI && !st && fullHere && canvas != "safari-preview") problems += "safari canvas missing where full applies"
+        if (e != P.Engine.ADGUARD && canvas == "safari-preview") problems += "extension canvas (threw page errors, canvas-tests M3)"
+        if (e != P.Engine.ADGUARD && fullHere && canvas != "gecko") problems += "engine canvas missing where full applies"
+        if (e != P.Engine.ADGUARD && !st && !r.fullOverrides.split(',').contains("-EfficientCanvasRandomization")) problems += "efficient mode masks pixel noise"
         if (e == P.Engine.ADGUARD) {
             if (canvas != "adguard" || audio != "adguard") problems += "AdGuard missing"
             if (r.extensionMode != P.ExtensionMode.OFF) problems += "Safari noise overlaps AdGuard"
@@ -29,12 +31,12 @@ fun main() {
         println("%-7s %-7s strongest=%-5s private=%-5s full=%-5s canvas=%-22s audio=%-18s ext=%s %s".format(
             e, s, st, priv, fullHere, canvas, audio, r.extensionMode.wire, if (problems.isEmpty()) "OK" else "FAIL " + problems))
         // independent expectations (written from the design table, not from resolve()):
-        val expExt = when { e != P.Engine.SAFARI -> "off"; st -> "all-audio"; s == P.Scope.OFF -> "off"; s == P.Scope.PRIVATE -> "private-preview"; else -> "all-preview" }
+        val expExt = when { e != P.Engine.SAFARI -> "off"; st -> "all-audio"; s == P.Scope.OFF -> "off"; s == P.Scope.PRIVATE -> "private-audio"; else -> "all-audio" }
         if (r.extensionMode.wire != expExt) problems += "ext=${r.extensionMode.wire} expected $expExt"
         val expCap = if (expExt == "off" && e != P.Engine.ADGUARD) P.Capability.READY else P.Capability.PARTIAL_PREVIEW
         if (r.capability != expCap) problems += "capability=${r.capability} expected $expCap"
         val expBase = if (e == P.Engine.ADGUARD) "-CanvasRandomization,-EfficientCanvasRandomization,-WebGLRandomization"
-            else if (expExt == "all-preview") "-CanvasRandomization,-EfficientCanvasRandomization" else ""
+            else ""
         if (r.baselineOverrides != expBase) problems += "baseline=${r.baselineOverrides} expected $expBase"
         if (problems.isNotEmpty()) fails++
     }

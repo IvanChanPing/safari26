@@ -10,7 +10,9 @@ import org.mozilla.geckoview.WebExtension
  * Web Audio noise, page world only). Follows FingerprintPolicy (package A of the peer design SAFARI_FP_IMPLEMENTATION_DESIGN.md §4):
  *  UNINITIALIZED -> INSTALLING -> PRIVATE_PERMISSION_READY -> PORT_CONNECTED -> CONFIG_SENT(gen) -> READY(gen)
  *  disconnect -> NOT_READY (desired policy kept; reconnect re-sends it; an old acknowledgement can't make READY).
- * Port "safari26Fp" messages: app -> {"type":"configure","generation","mode","canvasOwner","schema":1};
+ * Port "safari26Fp" messages: app -> {"type":"configure","generation","mode","canvasOwner","relayOnly","schema":1};
+ * relayOnly = Strongest's WebRTC relay-only choice, applied live by the add-on's privileged experiment API
+ * (experiment/prefs.js); the add-on answers {"type":"relayOnly","requested","value"|"error"} (logged as "fpnoise bg:").
  * extension -> {"type":"ready","generation","capabilities","extensionVersion"} or {"type":"error","generation","stage","code"}.
  * "ready" only means the content scripts are registered; pages already open keep their old policy until they reload.
  * [status] is shown under Settings > ... > Noise Engine. Diag lines "fpnoise ...". Status: compile-checked; phone UNVERIFIED.
@@ -64,7 +66,7 @@ object FpNoiseExt {
     private fun send() {
         val p = port ?: return; val d = desired ?: return
         p.postMessage(JSONObject().put("type", "configure").put("generation", d.generation).put("mode", d.extensionMode.wire)
-            .put("canvasOwner", d.canvasOwner.name.lowercase()).put("schema", 1))
+            .put("canvasOwner", d.canvasOwner.name.lowercase()).put("relayOnly", d.strongest).put("schema", 1))
         state = State.CONFIG_SENT; status.value = "Applying…"
         Diag.log("fpnoise configure gen=${d.generation} mode=${d.extensionMode.wire}")
     }

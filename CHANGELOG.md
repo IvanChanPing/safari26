@@ -9,6 +9,10 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Pictures drawn by websites (canvas and WebGL) now get small per-site changes from the browser engine in everyday protection, for both Safari and Firefox styles. Photo editing and QR codes keep working; the Safari-style picture add-on, which caused errors on some pages, is no longer used.
+- Safari-style audio protection now also covers frames a page creates and reads straight away, which could get the real audio reading before.
+- Turning Strongest Protection on or off now applies right away, including for video calls, with no restart.
+- The Quad9 switch now applies right away instead of asking you to reopen the app.
 - Strongest Protection is now off by default. Safari26 asks once, in an iOS-style sheet at first start, whether you want to turn it on.
 - AdGuard's fingerprint blocker is now its own switch under Advanced Tracking and Fingerprinting Protection instead of a Noise Engine choice. If you had picked AdGuard, the switch is turned on for you.
 - The privacy explanation no longer says Strongest makes everyone look the same.

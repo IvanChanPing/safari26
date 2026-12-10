@@ -6,7 +6,7 @@
     }
   },
   "name": "Safari26 Web Audio noise",
-  "version": "2.2",
+  "version": "2.3",
   "background": {
     "scripts": [
       "background.js"
@@ -16,5 +16,21 @@
     "geckoViewAddons",
     "nativeMessaging",
     "<all_urls>"
-  ]
+  ],
+  "experiment_apis": {
+    "safari26Prefs": {
+      "schema": "experiment/prefs.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "script": "experiment/prefs.js",
+        "paths": [
+          [
+            "safari26Prefs"
+          ]
+        ]
+      }
+    }
+  }
 }

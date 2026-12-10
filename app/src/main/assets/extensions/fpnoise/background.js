@@ -3,7 +3,10 @@
  * acknowledged with its generation ("ready" or "error"), so an old answer can never mark a newer policy ready.
  * Modes: off | private-audio | all-audio | private-preview | all-preview ("all" = every tab; "private" = noise.js only
  * acts in Private Browsing; "preview" = canvas + audio, "audio" = audio only because Gecko owns canvas (Strongest)).
- * Registration affects NEW documents only; open pages keep the policy they started with. */
+ * Registration affects NEW documents only; open pages keep the policy they started with.
+ * relayOnly (Strongest): set live through the add-on's own privileged experiment API (experiment/prefs.js, built-in
+ * add-ons are privileged: Extension.sys.mjs getIsPrivileged builtIn). PeerConnection.sys.mjs reads the pref for every
+ * new RTCPeerConnection, so new calls follow it at once; the result goes back to the app as {type:"relayOnly"}. */
 const SECRET = Array.from(crypto.getRandomValues(new Uint32Array(4)));
 const VERSION = browser.runtime.getManifest().version;
 let desired = null, applied = null, failed = null, blocked = null, reg = null, running = false, port = null, retry = 0;
@@ -50,8 +53,16 @@ async function reconcile() {
     }
   } finally { running = false; }
 }
+let relaySet = null;
+async function applyRelay(v) {
+  relaySet = v;
+  if (!browser.safari26Prefs) { relaySet = null; send({ type: "relayOnly", requested: v, error: "privileged API unavailable" }); return; }
+  try { send({ type: "relayOnly", requested: v, value: await browser.safari26Prefs.setRelayOnly(v) }); }
+  catch (e) { relaySet = null; send({ type: "relayOnly", requested: v, error: String(e) }); }
+}
 function onConfigure(m) {
   if (!m || m.type !== "configure" || typeof m.generation !== "number") return;
+  if (typeof m.relayOnly === "boolean" && m.relayOnly !== relaySet) applyRelay(m.relayOnly);
   const mode = String(m.mode || "off");
   if (blocked) { nack({ generation: m.generation }, "unregister", "UNREGISTER_FAILED", blocked.detail); return; }
   if (applied && applied.generation === m.generation && applied.mode === mode) { ack(applied); return; }   // re-send after reconnect

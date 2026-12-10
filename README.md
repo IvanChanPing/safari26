@@ -25,14 +25,15 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
   This does not catch every fingerprinting script, including copies served by the site itself.
 - Advanced Tracking and Fingerprinting Protection (Settings > Advanced): Off / Private Browsing / All Browsing (default).
   Where it applies, Gecko limits reported screen/window details, processor count, speech voices and the graphics chip name.
-  Noise Engine offers Firefox's native canvas/WebGL protection and standardized audio, or a page-only Safari preview. A separate
-  AdGuard Fingerprint Blocker switch hands page canvas and audio to AdGuard's page-only blocker instead.
-  Safari's preview uses Safari-style canvas and audio changes, but does not cover workers or all audio processing.
-  With Strongest on, Safari mode keeps Gecko canvas protection and adds preview audio only; AdGuard owns page canvas when its switch is on.
+  Canvas and WebGL pictures get small per-site changes from the browser engine (photos and QR codes stay usable). Noise Engine
+  picks the audio side: Firefox's standardized audio, or Safari-style audio changes in pages. A separate AdGuard Fingerprint
+  Blocker switch hands page canvas and audio to AdGuard's page-only blocker instead.
+  Safari-style audio changes cover pages and the frames inside them, but not background workers or all audio processing.
+  With Strongest on, canvas reads return random data instead; AdGuard owns page canvas when its switch is on.
   The browser selects your main device language; this does not make every language-related signal identical.
 - Strongest Protection (same page, off by default; Safari26 asks once at first start) enables Gecko's broad protections in all browsing, overriding the advanced scope.
-  It reduces identifying details but does not make everyone look alike. Safari-style screen sizes and Safari canvas under Strongest
-  are still planned. Video calls require relay servers supplied by the calling website after an app restart.
+  It reduces identifying details but does not make everyone look alike. Safari-style screen sizes are still planned. Turning it
+  on or off applies right away; with it on, video calls only use the calling website's relay servers.
 - Video-call code (WebRTC) never sees your local IP address, and stays inside a proxy when you use one.
 - Fonts installed on the phone are hidden from websites where fingerprinting protection applies.
 - Extra Hardening (LibreWolf), off by default: no link prefetching or early connections, other sites only get the site name of the page you came from, no TLS early data, stricter certificate checks, lookalike web addresses shown in their real letters (punycode), no scripts in PDFs, no WebGPU, and pages can't move or resize the window (settings from LibreWolf's librewolf.cfg).
