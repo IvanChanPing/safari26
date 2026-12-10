@@ -794,16 +794,25 @@ class Browser(val ctx: Context) {
                         decide(host, "location", "Location") { ok -> r.complete(if (ok) allow else deny) }
                         r
                     }
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> GeckoResult.fromValue(allow)
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> GeckoResult.fromValue(deny)
+                    // autoPlay — Settings for Websites > Auto-Play (site value, else the default, else "stop" = Safari's
+                    // "Stop Media with Sound": silent video may play, video with sound may not)
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE ->
+                        GeckoResult.fromValue(if (site(hostOf(perm.uri), "autoplay", "stop") == "never") deny else allow)
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ->
+                        GeckoResult.fromValue(if (site(hostOf(perm.uri), "autoplay", "stop") == "all") allow else deny)
                     // The remaining types as geckoview_example's ExamplePermissionDelegate: ask the user for storage,
                     // cross-site cookie access, protected-video (DRM) and VR; anything else is denied.
                     // Site notifications stay off: iOS Safari only allows them for Home Screen web apps.
                     GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE,
                     GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS,
                     GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS,
-                    GeckoSession.PermissionDelegate.PERMISSION_XR -> {
+                    GeckoSession.PermissionDelegate.PERMISSION_XR,
+                    GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS,
+                    GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS -> {
                         val (key, label) = when (perm.permission) {
+                            // GeckoView docs: LOCAL_NETWORK = devices on your network; LOCAL_DEVICE = loopback (this phone)
+                            GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS -> "localnet" to "Local Network"
+                            GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS -> "loopback" to "Apps on This Phone"
                             GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> "storage" to "Device Storage"
                             GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS -> "cookies" to "Cookies and Website Data"
                             GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> "drm" to "Protected Media Playback"

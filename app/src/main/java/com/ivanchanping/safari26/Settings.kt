@@ -469,8 +469,14 @@ private fun WebsiteDataPage(b: Browser, ui: Ui, editing: Boolean) {
 }
 
 /** Settings for Websites rows: title -> key used by Browser.site() ("zoom" is the global text/page zoom instead). */
+// siteSettingsMore — Android-only rows after iOS's six (user 2026-12-10: the Chrome site settings, "I just want those
+// settings", not Chrome's look). Only what GeckoView 162 can ask about (GeckoSession.PermissionDelegate PERMISSION_*):
+// Auto-Play (Safari for Mac's three choices), DRM, VR, storage, cross-site cookies, local network, loopback ("apps on
+// this phone"). Chrome's NFC / USB / Serial / motion sensors / file editing have no GeckoView permission.
 private val WEB_SETTINGS = listOf("Page Zoom" to "zoom", "Request Desktop Website" to "desktop", "Reader" to "reader",
-    "Camera" to "camera", "Microphone" to "microphone", "Location" to "location")
+    "Camera" to "camera", "Microphone" to "microphone", "Location" to "location",
+    "Auto-Play" to "autoplay", "Protected Media Playback" to "drm", "Virtual Reality" to "xr", "Device Storage" to "storage",
+    "Cookies and Website Data" to "cookies", "Local Network" to "localnet", "Apps on This Phone" to "loopback")
 
 /** webDefaultPage — the default for ALL websites, iOS dumps safrc-1031..1056: Page Zoom "Page Zoom On All Websites"
  *  50%..300% (check on the chosen one; ours = Browser.setTextSize, the same zoom the page "A 100% A" control uses);
@@ -504,6 +510,18 @@ private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String, ed
                 IosToggle(on) { on = it; prefs.edit().putString("siteDefault:$key", if (it) "yes" else "no").apply() }
             })
         }
+        // autoPlayPage — Safari for Mac Websites > Auto-Play (Apple Safari User Guide): Allow All Auto-Play / Stop Media
+        // with Sound (default, what we always did) / Never Auto-Play. Read by Browser (PERMISSION_AUTOPLAY_*).
+        "autoplay" -> Group("Auto-Play On All Websites") {
+            val opts = listOf("Allow All Auto-Play" to "all", "Stop Media with Sound" to "stop", "Never Auto-Play" to "never")
+            var sel by remember { mutableStateOf(prefs.getString("siteDefault:autoplay", "stop") ?: "stop") }
+            opts.forEachIndexed { i, (label, v) ->
+                SRow(label, chevron = false, divider = i < opts.lastIndex,
+                    trailing = { if (sel == v) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
+                    sel = v; prefs.edit().putString("siteDefault:autoplay", v).apply()
+                }
+            }
+        }
         else -> Group("$title Access On All Websites") {
             val opts = listOf("Ask" to "ask", "Deny" to "deny", "Allow" to "allow")
             var sel by remember { mutableStateOf(prefs.getString("siteDefault:$key", "ask") ?: "ask") }
@@ -523,8 +541,9 @@ private fun WebDefaultPage(b: Browser, prefs: SharedPreferences, key: String, ed
  *  the site's own setting so it follows the default again. Values live in prefs "site:<host>:<key>" (Browser.site). */
 @Composable
 private fun SiteList(b: Browser, prefs: SharedPreferences, key: String, editing: Boolean) {
-    val opts = if (key == "desktop" || key == "reader") listOf("yes", "no") else listOf("ask", "deny", "allow")
-    fun label(v: String) = when (v) { "yes" -> "On"; "no" -> "Off"; else -> v.replaceFirstChar { it.uppercase() } }
+    val opts = when (key) { "desktop", "reader" -> listOf("yes", "no"); "autoplay" -> listOf("all", "stop", "never"); else -> listOf("ask", "deny", "allow") }
+    fun label(v: String) = when (v) { "yes" -> "On"; "no" -> "Off"; "all" -> "Allow All"; "stop" -> "Stop Media with Sound"; "never" -> "Never"
+        else -> v.replaceFirstChar { it.uppercase() } }
     val sites = remember(key) {
         mutableStateListOf<Pair<String, String>>().apply {
             prefs.all.forEach { (k, v) -> if (k.startsWith("site:") && k.endsWith(":$key") && v is String) add(k.removePrefix("site:").removeSuffix(":$key") to v) }
