@@ -130,8 +130,14 @@ fun SettingsScreen(b: Browser, ui: Ui) {
         // out to the right, like an iPhone navigation push (user 2026-12-09: every menu must animate)
         androidx.compose.animation.AnimatedContent(page, transitionSpec = {
             val fwd = parentOf(targetState) == initialState || (initialState == "main" && targetState != "main")
-            androidx.compose.animation.slideInHorizontally(tween(350, easing = IosEase)) { if (fwd) it else -it / 3 } togetherWith
-                androidx.compose.animation.slideOutHorizontally(tween(350, easing = IosEase)) { if (fwd) -it / 3 else it }
+            // settingsPageZ — the deeper page is always drawn on top, forward AND back (user video 2026-12-10: on Back the
+            // Safari page slid in OVER AutoFill). AnimatedContent puts the incoming page on top when z-indexes match
+            // (ContentTransform.targetContentZIndex doc), so each page gets its depth: main 0, Safari's pages 1, AutoFill's 2.
+            // A fixed -1 on Back would tie on a second Back in a row and put the parent on top again.
+            fun depth(p: String): Int { var d = 0; var q: String? = p; while (q != null && q != "main") { q = parentOf(q); d++ }; return d }
+            (androidx.compose.animation.slideInHorizontally(tween(350, easing = IosEase)) { if (fwd) it else -it / 3 } togetherWith
+                androidx.compose.animation.slideOutHorizontally(tween(350, easing = IosEase)) { if (fwd) -it / 3 else it })
+                .apply { targetContentZIndex = depth(targetState).toFloat() }
         }, label = "settingsPush") { p ->
             Column(Modifier.fillMaxSize().background(Ios.PageBg).verticalScroll(scrolls.getOrPut(p) { androidx.compose.foundation.ScrollState(0) })
                 .navigationBarsPadding().padding(bottom = 40.dp)) {
