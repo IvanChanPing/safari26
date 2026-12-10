@@ -60,6 +60,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.Cancel
@@ -224,6 +226,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             splitRect = androidx.compose.ui.geometry.lerp(fromX, target.second, fraction)
         }
         Diag.log("searchMorph end capsule=$capsuleRect x=$splitRect imeTarget=${imeTarget.getBottom(searchDensity)}px")
+        if (!searching) Diag.log("searchMorph closeEnd m=${morph.value} capsule=$capsuleRect circle=$circleRect x=$splitRect")
     }
     // the real field takes over only once the capsule sits exactly on it (user video 21:25:14: at 80 % the half-faded field and
     // the still-travelling capsule showed as two pills while the keyboard pushed the field up); the round X fades in at the end
@@ -233,6 +236,11 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // field": no fades left. The real X takes over in the same frame as the field; on the way it is its own travelling glass
     // circle (searchMorphX below).
     val xShown = barShown
+    // Purpose/Visual: hand the closing top-right magnifier back without a blank frame or two glass layers.
+    // Invocation: Search Tabs X closes the field. Contract: composition owns BOTH visibility decisions;
+    // the draw-layer alpha must not read a newer morph value before composition removes the overlay.
+    // Verification: check (0, 0.001] and zero ownership; compare the closeEnd upload with phone frames.
+    val searchCircleShown = !searching && morph.value == 0f
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = (list.indexOf(b.currentTab).coerceAtLeast(0) +
         (if (b.space != b.home && b.space != SPACE_PRIVATE) 1 else 0) + (if (b.space != SPACE_PRIVATE && !tipSeen) 1 else 0)))
     // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
@@ -339,7 +347,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (!searching && b.profiles.isNotEmpty() && b.space != SPACE_PRIVATE) ProfilePill(b) }
                 // searchCircle — round glass magnifier, top right; hidden while its capsule travels to / from the bar
                 if (!searching) CircleButton(MagnifierGlyph, "Search Tabs", size = 44.dp,
-                    modifier = Modifier.onGloballyPositioned { circleRect = it.boundsInWindow() }.graphicsLayer { alpha = if (morph.value > 0f) 0f else 1f }, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, iconScale = 0.66f, tint = Color(0xFF17202C), backdrop = glass, onLongClick = { searching = true }) { searching = true }
+                    modifier = Modifier.onGloballyPositioned { circleRect = it.boundsInWindow() }.graphicsLayer { alpha = if (searchCircleShown) 1f else 0f }, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, iconScale = 0.66f, tint = Color(0xFF17202C), backdrop = glass, onLongClick = { searching = true }) { searching = true }
             }
             if (b.space == SPACE_PRIVATE && list.isEmpty()) Box(Modifier.fillMaxSize().padding(top = topInset)) { PrivateEmptyBody() }
             // singleCard — one tab in the plain tab list = one big card centred (capture 0529: 268x400pt at x67 on 402pt).
@@ -417,7 +425,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // centre to the field's left inset; the X splits off as its own circle. No fades (user 2026-12-10). Phone UNVERIFIED.
         run {
             val m = morph.value; val cr = circleRect; val hr = chromeRect
-            if ((searching || m > 0.001f) && barShown < 1f && cr != null && hr != null) {
+            if (!searchCircleShown && barShown < 1f && cr != null && hr != null) {
                 val pr = pillRect ?: cr
                 val capsule = capsuleRect ?: cr; val split = splitRect ?: cr
                 fun mix(a: Float, z: Float) = a + (z - a) * m
@@ -428,7 +436,23 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // out from under the capsule (the haze glass only blurs the cards, so a glyph under it could show through gaps).
                 val xs = with(dens) { split.width.toDp() }
                 Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((split.left - hr.left).toInt(), (split.top - hr.top).toInt()) }
-                    .size(xs).clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape),
+                    .size(xs).drawWithContent {
+                        // Purpose/Visual: the closing X lobe merges into ONE translucent magnifier surface.
+                        // Contract: subtract the capsule from the lower lobe on close only; preserve open drawing.
+                        // Use the same integer placement and rounded size as layout, so the mask meets its edge.
+                        // Verification: at coincident endpoint rectangles no X glass remains under the capsule.
+                        if (searching) drawContent() else {
+                            val left = (capsule.left - hr.left).toInt() - (split.left - hr.left).toInt()
+                            val top = (capsule.top - hr.top).toInt() - (split.top - hr.top).toInt()
+                            val w = with(dens) { capsule.width.toDp().roundToPx() }.toFloat()
+                            val h = with(dens) { capsule.height.toDp().roundToPx() }.toFloat()
+                            val path = androidx.compose.ui.graphics.Path().apply {
+                                addRoundRect(androidx.compose.ui.geometry.RoundRect(
+                                    androidx.compose.ui.geometry.Rect(left.toFloat(), top.toFloat(), left + w, top + h), h / 2f, h / 2f))
+                            }
+                            clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
+                        }
+                    }.clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape),
                     contentAlignment = Alignment.Center) {
                     val k = IosEaseOut.transform(((m - 0.4f) / 0.6f).coerceIn(0f, 1f))
                     Icon(Icons.Filled.Close, null, tint = Color.Black, modifier = Modifier.size(xs * 0.46f).graphicsLayer { scaleX = k; scaleY = k })
@@ -436,7 +460,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 val w = capsule.width; val h = capsule.height
                 // magnifierFlightGlyph — dark central ring becomes the grey left-inset field icon over the whole flight,
                 // using cc7bc80's progress rather than accelerated measured width; no early tint/size snap.
-                val iconPx = with(dens) { (29f + (20f - 29f) * m).dp.toPx() }                  // 44 dp x 0.66 glyph -> 20 dp field icon
+                // Close lands at CircleButton's exact 44 dp * 0.66 glyph size; keep the liked open interpolation.
+                val circleIcon = if (searching) 29f else 44f * 0.66f
+                val iconPx = with(dens) { (circleIcon + (20f - circleIcon) * m).dp.toPx() }
                 val iconStart = mix((cr.width - iconPx) / 2f, with(dens) { 14.dp.toPx() })
                 Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((capsule.left - hr.left).toInt(), (capsule.top - hr.top).toInt()) }
                     .size(with(dens) { w.toDp() }, with(dens) { h.toDp() })
