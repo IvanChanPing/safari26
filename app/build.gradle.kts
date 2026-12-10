@@ -49,7 +49,18 @@ android {
         }
     }
 
-    buildTypes { release { isMinifyEnabled = false } }
+    // release = the build the phone runs (user 2026-12-10 "stop the debug build, do R8"). R8 shrinks + optimizes the app's own
+    // code (developer.android.com Compose performance guide: "Build in Release Mode with R8"; debug mode "imposes a performance
+    // cost"). Compatibility mode, not full mode (gradle.properties android.enableR8.fullMode=false), exactly like Firefox for
+    // Android: R8 full mode crashed Fenix's GeckoView child-process start (Mozilla bug 1909511, still reopened). Signed with
+    // the same fixed key as every earlier build so it installs over them. No resource shrinking (size only, not speed).
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -141,6 +152,10 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.geckoview)
+    // Baseline Profile installer: app/src/main/baseline-prof.txt precompiles the app's own code so the first scrolls/animations
+    // don't run interpreted/JIT (developer.android.com Baseline Profiles overview: ~30 % faster from first launch; installed for
+    // non-debuggable builds only, hence the release switch above).
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Hide IP Address > Through Tor: Tor inside the app (Guardian Project, Maven Central) — TorProxy.kt
     implementation("info.guardianproject:tor-android:0.4.9.18.1")
     // Reader view = Firefox's own readerview web extension (app/src/main/assets/extensions/readerview, MPL 2.0).

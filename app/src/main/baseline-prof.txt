@@ -1,0 +1,4 @@
+HSPLcom/ivanchanping/safari26/**->**(**)**
+Lcom/ivanchanping/safari26/**;
+HSPLmozilla/components/browser/engine/gecko/**->**(**)**
+Lmozilla/components/browser/engine/gecko/**;

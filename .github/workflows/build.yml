@@ -26,23 +26,26 @@ jobs:
           echo "$KS" | base64 -d > "$RUNNER_TEMP/safari26.keystore"
           echo "SAFARI26_DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/safari26.keystore" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+      # release + R8 (user 2026-12-10 "stop the debug build, do R8"); signed with the restored fixed keystore above
+      - name: Build release APK (R8)
         env:
           SAFARI26_DIAG_HOST: ${{ secrets.SAFARI26_DIAG_HOST }}
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: ./gradlew --no-daemon :app:assembleRelease
       - name: Check signer
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          ls -la app/build/outputs/apk/debug/
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/debug/app-arm64-v8a-debug.apk | grep SHA-256
-          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk safari26-debug.apk
-          cp app/build/outputs/apk/debug/app-x86_64-debug.apk safari26-x86_64-debug.apk
+          ls -la app/build/outputs/apk/release/
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-arm64-v8a-release.apk | grep SHA-256
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk safari26.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk safari26-x86_64.apk
+          cp app/build/outputs/mapping/release/mapping.txt safari26-mapping.txt   # R8 name map: decodes crash stack traces
       - uses: actions/upload-artifact@v4
         with:
-          name: safari26-debug
+          name: safari26
           path: |
-            safari26-debug.apk
-            safari26-x86_64-debug.apk
+            safari26.apk
+            safari26-x86_64.apk
+            safari26-mapping.txt
       - name: Publish a new release for this build (never replaces older ones)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,6 +61,6 @@ jobs:
           else
             awk '/^## /{n++} n==1' CHANGELOG.md > notes.md   # first release: newest version section
           fi
-          printf '\nDebug build %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER" >> notes.md
-          gh release create "build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" safari26-debug.apk safari26-x86_64-debug.apk \
+          printf '\nRelease build (R8) %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER" >> notes.md
+          gh release create "build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" safari26.apk safari26-x86_64.apk safari26-mapping.txt \
             --title "Safari26 build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" --notes-file notes.md --latest

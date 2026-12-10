@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Phone builds are now optimised release builds instead of debug builds: the app's code is optimised and precompiled ahead of time, built the same way as Firefox for Android. Signed with the same key, so it installs over the current app.
 - Search Tabs: the magnifier flies straight into the field again instead of jumping sideways and turning grey early; the smoother ease-in/ease-out stays.
 - Tab button on the Start Page: the Start Page now shrinks into its card like a web page does (it is pictured first), and its card shows the real Start Page.
 - Search Tabs: the magnifier now reaches its full field size early and then glides the rest of the way into place, instead of growing and moving in lockstep.
