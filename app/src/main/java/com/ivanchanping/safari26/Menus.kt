@@ -382,6 +382,13 @@ fun LinkMenu(b: Browser, ui: Ui, spec: LinkSpec) {
                     Text("Hide preview", fontSize = 12.sp, color = Ios.Secondary, modifier = Modifier.clickable { showPreview = false })
                 }
                 AndroidView({ GeckoView(it).apply {
+                    // previewTextureBackend — the preview is a 2nd GeckoView over the page's own SurfaceView, inside the scrim and
+                    // the pop() graphicsLayer. A SurfaceView sits behind the window, peers with equal order have UNDEFINED order
+                    // (Android SurfaceView reference) and it doesn't take part in graphicsLayer effects (Compose
+                    // AndroidEmbeddedExternalSurface reference); the blank-white card logged firstComposite +118 ms with a
+                    // MagnifiableSurfaceView child, i.e. Gecko painted but the picture wasn't seen. TextureView draws inside the
+                    // view tree, so clip/scale/scrim order apply (Mozilla bug 1549943 points to the same backend).
+                    setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
                     setSession(previewSession)
                     // DBG/preview — size the preview view really got + which surface child GeckoView made
                     addOnLayoutChangeListener { v, l, t, r, bt, _, _, _, _ ->

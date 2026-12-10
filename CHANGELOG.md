@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Link preview: the page inside the card is now drawn as part of the screen instead of on a separate layer behind it. This targets the card that stayed blank white after the page had loaded.
 - Settings > Downloads has Other… like Safari: pick any folder on the phone or a cloud drive and new downloads are saved there. The picked folder gets its own row with the check and tapping On My Phone switches back to Downloads. If the folder is moved or deleted the file goes to Downloads instead.
 - Settings for Websites has more rows in Safari's style: Auto-Play (Allow All / Stop Media with Sound / Never like Safari for Mac) and Ask / Deny / Allow for Protected Media Playback / Virtual Reality / Device Storage / Cookies and Website Data / Local Network / Apps on This Phone. Local network requests now ask instead of being refused.
 - The menu you get by holding a link now opens on the side of the screen where you pressed like Safari (a link on the right gets the menu on the right).
