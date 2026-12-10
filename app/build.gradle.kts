@@ -152,9 +152,9 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.geckoview)
-    // Baseline Profile installer: app/src/main/baseline-prof.txt precompiles the app's own code so the first scrolls/animations
-    // don't run interpreted/JIT (developer.android.com Baseline Profiles overview: ~30 % faster from first launch; installed for
-    // non-debuggable builds only, hence the release switch above).
+    // Package app/src/main/baseline-prof.txt for ART profile-guided compilation in release builds.
+    // On APK sideloads, ProfileInstaller schedules profile installation after the first frame; ART compilation can follow later.
+    // Check device compilation state before attributing first-scroll performance to the profile.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Hide IP Address > Through Tor: Tor inside the app (Guardian Project, Maven Central) — TorProxy.kt
     implementation("info.guardianproject:tor-android:0.4.9.18.1")

@@ -10,6 +10,16 @@
 -dontwarn org.mozilla.geckoview.**
 -keep class org.mozilla.gecko.util.DebugConfig { *; }
 
-# Tor (info.guardianproject:tor-android) ships no consumer keep rules (its AAR has only R.txt); keep its JNI package whole so
-# the native libtor finds every Java class, method and field name it was built against.
--keep class org.torproject.jni.** { *; }
+# tor-android 0.4.9.18.1 JNI: exported methods plus fields looked up with GetFieldID.
+# The manifest owns the service entry point; the other JNI lookups target Android framework classes.
+-keep class org.torproject.jni.TorService {
+    public <init>();
+    private long torConfiguration;
+    private int torControlFd;
+    private native boolean createTorConfiguration();
+    private native void mainConfigurationFree();
+    private static native java.io.FileDescriptor prepareFileDescriptor(java.lang.String);
+    private native boolean mainConfigurationSetCommandLine(java.lang.String[]);
+    private native boolean mainConfigurationSetupControlSocket();
+    private native int runMain();
+}
