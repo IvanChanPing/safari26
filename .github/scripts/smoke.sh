@@ -12,9 +12,19 @@ capture() {
   result=$?
   trap - EXIT
   set +e
-  timeout 15s adb shell ps -A > smoke/processes.txt 2>&1 || result=1
-  timeout 15s adb exec-out screencap -p > smoke/screen.png 2> smoke/screencap-error.txt || result=1
-  timeout 15s adb logcat -d -v threadtime > smoke/logcat-final.txt 2>&1 || result=1
+  # smoke/steps.txt records the main body's exit status and each capture step's, so a failure names its step.
+  printf 'main exit=%s\n' "$result" > smoke/steps.txt
+  timeout 15s adb shell ps -A > smoke/processes.txt 2>&1; rc=$?; printf 'ps exit=%s\n' "$rc" >> smoke/steps.txt; [ "$rc" = 0 ] || result=1
+  timeout 15s adb exec-out screencap -p > smoke/screen.png 2> smoke/screencap-error.txt; rc=$?; printf 'screencap exit=%s\n' "$rc" >> smoke/steps.txt; [ "$rc" = 0 ] || result=1
+  # Build 186 (2026-12-10): the final dump stopped after about 1 s at a 4096-byte boundary (last entry 15:09:49 of a log
+  # running to 15:10:06) while the emulator's lowmemorykiller was killing apps, and the job failed with no other fault.
+  # One retry, as Mozilla's mozdevice retries getLogcat once for intermittent logcat failures (bugzilla 1156422).
+  for try in 1 2; do
+    timeout 15s adb logcat -d -v threadtime > smoke/logcat-final.txt 2>&1; rc=$?
+    printf 'logcat-d try%s exit=%s\n' "$try" "$rc" >> smoke/steps.txt
+    [ "$rc" = 0 ] && break
+  done
+  [ "$rc" = 0 ] || result=1
   if [ -n "${logcat_pid:-}" ]; then kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null; fi
   # Runtime errors count only from Safari26's own processes, found the way pidcat does it: `ps` plus ActivityManager
   # "Start proc <pid>:<package>" lines (catches processes that already died). Build 181 (2026-12-10) failed on the
@@ -28,6 +38,7 @@ capture() {
   awk '$NF == "com.ivanchanping.safari26" { found=1 } END { exit !found }' smoke/processes.txt || result=1
   # Names verified in GeckoView 162's manifest; a GPU/crash helper alone is not a content process.
   awk '$NF ~ /^com\.ivanchanping\.safari26:(sandboxed_tab|isolatedTab|zygoteTab)_disable_art_image_/ { found=1 } END { exit !found }' smoke/processes.txt || result=1
+  cat smoke/steps.txt
   printf 'smoke exit=%s\n' "$result" | tee smoke/result.txt
   exit "$result"
 }
