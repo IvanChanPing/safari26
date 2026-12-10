@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -115,14 +117,24 @@ fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomiz
                 Spacer(Modifier.height(30.dp))
             }
             if (!private && b.showRecentlyClosed && b.recentlyClosed.isNotEmpty()) {
+                // recentlyClosedShowAll — journal item 4, iOS 26 sim shots 1882/1916/1936/1937 (2026-12-10): the section lists 3 tabs;
+                // with MORE than 3 a blue "Show All ›" sits 8 pt right of "Clear All" (the bold header then wraps to two lines) and
+                // expands the list IN PLACE (no new screen, newest first); it then reads "Show Less ⌄" and folds back to 3.
+                var showAllClosed by remember { mutableStateOf(false) }
+                val many = b.recentlyClosed.size > 3
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Recently Closed Tabs", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink), modifier = Modifier.weight(1f))
                     Text("Clear All", style = TextStyle(fontSize = 17.sp, color = SafariColors.Blue), modifier = Modifier.clickable { b.recentlyClosed.clear(); b.save() })
+                    if (many) Row(Modifier.padding(start = 8.dp).clickable { showAllClosed = !showAllClosed }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (showAllClosed) "Show Less" else "Show All", style = TextStyle(fontSize = 17.sp, color = SafariColors.Blue))
+                        Icon(Icons.Filled.KeyboardArrowDown, null, tint = SafariColors.Blue,
+                            modifier = Modifier.size(20.dp).rotate(if (showAllClosed) 0f else -90f))
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 // iOS 26.5 (sim shot 0966): every closed tab is its OWN white rounded row (~47 pt tall, 9 pt gaps), title only, no icon
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    b.recentlyClosed.take(5).forEach { r ->
+                    b.recentlyClosed.take(if (showAllClosed && many) b.recentlyClosed.size else 3).forEach { r ->
                         Row(Modifier.fillMaxWidth().height(47.dp).clip(RoundedCornerShape(24.dp)).background(card).clickable { onOpen(r.url) }
                             .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(r.title, style = TextStyle(fontSize = 17.sp, color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
