@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Settings pages remember how far you scrolled: going Back puts you where you were instead of at the top.
 - Extra Hardening (LibreWolf) now also turns on more of LibreWolf's settings: no early connections or TLS early data / stricter certificates / real letters for lookalike web addresses / no PDF scripts or WebGPU.
 - Search Tabs now has Safari's microphone in the empty field: what you say fills the search instead of opening a page. The field and its close button are Safari's size.
 - The menu you get by holding a link is now the same width as Safari's.

@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -101,6 +100,16 @@ fun SettingsScreen(b: Browser, ui: Ui) {
     fun parentOf(p: String) = when (p) { "myinfo", "cards" -> "autofill"; "dlexpire" -> "downloads"; "fp", "webdata" -> "advanced"; "userscripts" -> "main"; "usadd" -> "userscripts"; "main" -> null; else -> "main" }
     val back: () -> Unit = { if (page != "main") { page = parentOf(page) ?: "main" } else { ui.settings = false } }
     BackHandler(onBack = back)
+    // settingsScrollMemory — every page keeps its scroll position while Settings is open, so Back lands where you were
+    // (user video 2026-12-10 19:57: Safari page jumped to the top after AutoFill > Back, and again after Advanced > Back).
+    // The per-page state used to live inside AnimatedContent and died with the outgoing page. A page opened FORWARD starts
+    // at the top (iOS pushes a fresh page). shownPage is a plain holder (no state write during composition).
+    val scrolls = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
+    val shownPage = remember { arrayOf(page) }
+    if (shownPage[0] != page) {
+        if (parentOf(page) == shownPage[0] || (shownPage[0] == "main" && page != "main")) scrolls.remove(page)
+        shownPage[0] = page
+    }
     Column(Modifier.fillMaxSize().sheet().background(Ios.PageBg).statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.CenterStart).padding(start = 16.dp), size = 44.dp, onClick = back)
@@ -124,7 +133,8 @@ fun SettingsScreen(b: Browser, ui: Ui) {
             androidx.compose.animation.slideInHorizontally(tween(350, easing = IosEase)) { if (fwd) it else -it / 3 } togetherWith
                 androidx.compose.animation.slideOutHorizontally(tween(350, easing = IosEase)) { if (fwd) -it / 3 else it }
         }, label = "settingsPush") { p ->
-            Column(Modifier.fillMaxSize().background(Ios.PageBg).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 40.dp)) {
+            Column(Modifier.fillMaxSize().background(Ios.PageBg).verticalScroll(scrolls.getOrPut(p) { androidx.compose.foundation.ScrollState(0) })
+                .navigationBarsPadding().padding(bottom = 40.dp)) {
                 when (p) {
                     "engine" -> EnginePage(prefs)
                     "privengine" -> EnginePage(prefs, "privateSearchEngine", "DuckDuckGo")
