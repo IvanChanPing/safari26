@@ -112,10 +112,8 @@ t_toplayout() {
 
 t_tabback() {
   # A link opens a new tab; one more page in that tab; Back = previous page (tab stays); Back again (no history left) =
-  # the new tab closes and its opener shows. The app's own Diag lines on the box prove a NEW tab opened and was CLOSED
+  # the new tab closes and its opener shows. All Tabs is checked afterwards: the new tab's card must be gone
   # (page text alone cannot tell closing from same-tab navigation; Codex review 2026-12-10).
-  local log="https://204-168-163-118.sslip.io/imelog/" o0 c0 o1 c1 k
-  o0=$(curl -s -m 30 "$log" | grep -c 'link newTab' || true); c0=$(curl -s -m 30 "$log" | grep -c 'back closed tab: .*childGone=true openerSelected=true' || true)
   open_url "https://204-168-163-118.sslip.io/fp/tabback.html?ci=${GITHUB_RUN_NUMBER:-local}"
   D wait --text "OPEN TARGET IN NEW TAB" --secs 40 --name tb-src || { shot tb-nosrc; result FAIL tabback "source page never loaded"; return; }
   D tap --text "OPEN TARGET IN NEW TAB" --name tb-link || { result FAIL tabback "link not tappable"; return; }
@@ -133,13 +131,44 @@ t_tabback() {
   shot tb-hist; back
   D wait --regex 'TABBACK SOURCE PAGE' --secs 20 --name tb-back || { shot tb-back; result FAIL tabback "after the last Back the source tab was not showing"; return; }
   shot tb-back
-  for k in 1 2 3 4 5 6 7 8 9 10; do   # Diag uploads on a background thread
-    o1=$(curl -s -m 30 "$log" | grep -c 'link newTab' || true); c1=$(curl -s -m 30 "$log" | grep -c 'back closed tab: .*childGone=true openerSelected=true' || true)
-    [ "$o1" -gt "$o0" ] && [ "$c1" -gt "$c0" ] && break; sleep 3
-  done
-  note "tabback Diag: link newTab $o0->$o1, back closed tab (childGone+openerSelected) $c0->$c1"
-  if [ "$o1" -gt "$o0" ] && [ "$c1" -gt "$c0" ]; then result PASS tabback "new tab opened, Back went one page back, then closed the tab and showed its opener (Diag after the close: child gone, opener selected)"
-  else result FAIL tabback "pages looked right but Diag did not show a new tab opening and closing (newTab $o0->$o1, closed $c0->$c1)"; fi
+  # Page text alone cannot tell "tab closed" from "same-tab navigation", so check the tab list itself: in All Tabs the
+  # source card ("Tab back source") must be there and the new tab's card ("Tab back target") must be gone. The runner
+  # cannot read the app's Diag lines (the box log endpoint is POST-only); those are an extra, manual check on the box.
+  { D tap --desc More --name tb-more2 || D tap --desc Tabs --name tb-tabsbtn2; } >/dev/null 2>&1 || true
+  D tap --text "All Tabs" --name tb-alltabs2 >/dev/null 2>&1 || true
+  # Wait for something only the All Tabs screen has: its "<N> Tabs" counter (run 4c3808d tb-pick.xml: '6 Tabs' next to
+  # 'Done'). "Tab back source" alone is NOT enough: the open page's own root node carries that title (tb-back.xml, bounds
+  # [0,24][320,640]), so the normal page would match it (Codex review 2026-12-10).
+  D wait --regex '^[0-9]+ Tabs$' --secs 15 --name tb-grid || { shot tb-nogrid; result FAIL tabback "after the last Back, All Tabs did not open"; return; }
+  shot tb-grid
+  # In the grid dump: the "<N> Tabs" counter must be one lower than in the tb-pick dump (taken in All Tabs before the
+  # close), the source must have a small card caption (not the full-screen page root), and no node may be "Tab back target".
+  why=$(python3 - "$(ls -t uitest/tb-grid*.xml | head -1)" uitest/tb-pick.xml <<'PY'
+import re, sys
+def nodes(f):
+    out = []
+    for n in re.findall(r'<node [^>]*>', open(f, encoding="utf-8", errors="replace").read()):
+        t = re.search(r' text="([^"]*)"', n); b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        out.append((t.group(1) if t else "", tuple(map(int, b.groups())) if b else (0, 0, 0, 0)))
+    return out
+def count(ns):
+    c = [int(m.group(1)) for t, _ in ns for m in [re.fullmatch(r"(\d+) Tabs", t)] if m]
+    return c[0] if c else None
+after, before = nodes(sys.argv[1]), nodes(sys.argv[2])
+na, nb = count(after), count(before)
+if na is None or nb is None: print(f"no tab counter (before={nb} after={na})"); sys.exit()
+if na != nb - 1: print(f"tab count {nb}->{na}, expected {nb - 1}"); sys.exit()
+if any(t == "Tab back target" for t, _ in after): print("new tab's card still listed"); sys.exit()
+if not any(t == "Tab back source" and b[3] - b[1] < 100 for t, b in after): print("no source card caption"); sys.exit()
+print("OK", nb, na)
+PY
+)
+  note "tabback grid check: $why"
+  case "$why" in
+    OK*) D tap --desc Done --name tb-done2 >/dev/null 2>&1
+         result PASS tabback "new tab opened, Back went one page back, last Back closed it (All Tabs ${why#OK }, its card gone, source card listed)" ;;
+    *)   D tap --desc Done --name tb-done2 >/dev/null 2>&1; result FAIL tabback "All Tabs after the last Back: $why" ;;
+  esac
 }
 
 strongest_toggle() {
