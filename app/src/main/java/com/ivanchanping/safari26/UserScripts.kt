@@ -75,7 +75,7 @@ object UserScripts {
      * Invocation: Browser.applyEngineSettings, including startup before install initializes appCtx.
      * Contract: push only a boolean; the extension loads local assets. Master switch controls user scripts only.
      * Verification: desktop registration tests and lab injection; Android compilation delegated by the task spec. */
-    fun configure(policy: FingerprintPolicy.Resolved) { adguard = policy.engine == FingerprintPolicy.Engine.ADGUARD; push() }
+    fun configure(policy: FingerprintPolicy.Resolved) { adguard = policy.adguard; push() }
 
     fun setMaster(on: Boolean) {
         master.value = on

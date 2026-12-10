@@ -27,11 +27,12 @@ Everything below is built in. The Safari-named switches are in **Settings**, lai
   Where it applies, Gecko limits reported screen/window details, processor count, speech voices and the graphics chip name.
   Canvas and WebGL pictures get small per-site changes from the browser engine (photos and QR codes stay usable). Noise Engine
   picks the audio side: Firefox's standardized audio, or Safari-style audio changes in pages. A separate AdGuard Fingerprint
-  Blocker switch hands page canvas and audio to AdGuard's page-only blocker instead.
+  Blocker switch adds AdGuard's page-only blocker on top of this (it also takes over page audio).
   Safari-style audio changes cover pages and the frames inside them, but not background workers or all audio processing.
-  With Strongest on, canvas reads return random data instead; AdGuard owns page canvas when its switch is on.
+  With Strongest on, Firefox returns random data for canvas reads (like Tor Browser); Safari keeps small per-site changes.
   The browser selects your main device language; this does not make every language-related signal identical.
-- Strongest Protection (same page, off by default; Safari26 asks once at first start) enables Gecko's broad protections in all browsing, overriding the advanced scope.
+- Strongest Protection (same page, off by default; Safari26 asks once at first start) enables Gecko's broad protections in all browsing, overriding the advanced scope, in the chosen Noise Engine's style
+  (Firefox: canvas filler like Tor Browser; Safari: small per-site canvas changes, third-party canvas reads blocked).
   It reduces identifying details but does not make everyone look alike. Safari-style screen sizes are still planned. Turning it
   on or off applies right away; with it on, video calls only use the calling website's relay servers.
 - Video-call code (WebRTC) never sees your local IP address, and stays inside a proxy when you use one.

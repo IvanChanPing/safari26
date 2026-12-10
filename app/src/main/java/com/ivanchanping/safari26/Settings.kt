@@ -848,16 +848,17 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
         }
     }
     // noiseEngineGroup — Android-only (user 2026-12-09 "a comparison between Gecko's noise and Safari… maybe a switch"):
-    // Purpose: choose the exclusive noise owner through Browser.applyEngineSettings.
-    // Invocation/Visual: three white check rows Safari / Firefox / AdGuard, blue check beside selection.
-    // Contract: AdGuard runs in all pages/frames, disables our noise, and shows registration errors in this footer.
+    // Purpose: choose whose style the protection follows (Safari / Firefox), also for Strongest, via Browser.applyEngineSettings.
+    // Invocation/Visual: two white check rows Safari / Firefox, blue check beside selection.
+    // Contract: the AdGuard switch below ADDS to the engine chosen here (user 2026-12-10); only Safari audio pauses for it.
     // Verification: resolver and desktop lab; Compose screen is not exercised by the desktop rig.
     var engine by remember { mutableStateOf(prefs.getString("set:noiseEngine", "Safari") ?: "Safari") }
     var adguard by remember { mutableStateOf(prefs.getBoolean("set:adguardFp", false)) }
-    Group("Noise Engine", footer = (if (adguard) "AdGuard Fingerprint Blocker is on, so it handles page canvas and audio instead of the engine chosen here. " else "") +
+    Group("Noise Engine", footer = (if (adguard) "AdGuard Fingerprint Blocker is on: it adds its own canvas changes on top of the engine chosen here and handles page audio. " else "") +
         "Canvas and WebGL pictures get small per-site changes from the browser engine, so photos and QR codes keep working. " +
-        (if (engine == "Safari") "Safari adds Safari-style changes to audio readings in pages and their frames; background workers and some audio processing are not covered. Status: ${FpNoiseExt.status.value}."
-        else "Firefox uses standardized audio.") + " With Strongest on, canvas reads return random data instead. Changes apply to pages you open or reload.") {
+        (if (engine == "Safari" && adguard) "Safari's audio changes are paused while AdGuard runs."
+        else if (engine == "Safari") "Safari adds Safari-style changes to audio readings in pages and their frames; background workers and some audio processing are not covered. Status: ${FpNoiseExt.status.value}."
+        else "Firefox uses standardized audio.") + " With Strongest on, Firefox returns random data for canvas reads, like Tor Browser; Safari keeps the small per-site changes. Changes apply to pages you open or reload.") {
         listOf("Safari", "Firefox").forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < 1,
                 trailing = { if (engine == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {
@@ -867,10 +868,10 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
         }
     }
     // adguardFpRow — AdGuard moved from a Noise Engine choice to its own optional switch (user 2026-12-10 "Adguard I thought
-    // could be an optional toggle like the u block"); same row look as Block Ads. On = AdGuard owns page canvas/audio
-    // (FingerprintPolicy Engine.ADGUARD via Browser.resolveFpPolicy); off = the Noise Engine above decides. An old
+    // could be an optional toggle like the u block"); same row look as Block Ads. On = an ADD-ON: AdGuard's page script adds
+    // canvas changes on top of the engine and owns page audio (FingerprintPolicy adguard); the engine targets stay as they are. An old
     // "AdGuard" engine choice is moved to this switch at start-up (Browser init).
-    Group(footer = "AdGuard FingerprintingBlocker (LGPL-3.0) fakes canvas readings in all pages and frames (its audio faking did not change our test page's audio reading), with a key per domain renewed after 24 hours. Notifications are off. While it is on, Safari noise and Firefox canvas randomization are off, including under Strongest. Page scripts only; workers are not covered. Status: ${UserScripts.status.value}.") {
+    Group(footer = "AdGuard FingerprintingBlocker (LGPL-3.0) fakes canvas readings in all pages and frames (its audio faking did not change our test page's audio reading), with a key per domain renewed after 24 hours. Notifications are off. It adds to the browser engine's protection, which stays on (including Strongest); only Safari's audio changes pause while it runs. In tests it moved saved canvas pictures by 2 pixels, so photo tools may misbehave. Page scripts only; workers are not covered. Status: ${UserScripts.status.value}.") {
         SRow("AdGuard Fingerprint Blocker", chevron = false, divider = false, trailing = {
             IosToggle(adguard) { adguard = it; prefs.edit().putBoolean("set:adguardFp", it).commit(); b.applyEngineSettings(); Diag.log("adguardFp -> $it") }
         })
@@ -878,7 +879,9 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     // strongestFp — Android-only extra (user 2026-12-09 "I want the strongest fingerprint protection"); OFF by default since
     // 2026-12-10 (user: everyday protection that keeps sites working by default, the real strongest as an opt-in; asked once
     // at first start by Tabs.kt StrongestAskSheet). Supersedes "Make Strongest on by default" from earlier the same day.
-    Group(footer = "Off by default. When on, every fingerprinting protection in the browser engine applies in all browsing, overriding the choices above. It hides more but does not make everyone look alike. Some websites may look or work differently, such as photo editors and some video calls. Changes apply right away. Safari-style screen sizes are still planned.") {
+    // Per Noise Engine since 2026-12-10 (user: "advanced protection do different things depending on ... Firefox or Safari"):
+    // FingerprintPolicy "+AllTargets" for Firefox, SAFARI_STRONGEST for Safari.
+    Group(footer = "Off by default. When on, every fingerprinting protection in the browser engine applies in all browsing, in the style of the Noise Engine above: with Firefox, canvas reads return random data, like Tor Browser; with Safari, pictures keep small per-site changes and canvas reads by third-party scripts are blocked. It hides more but does not make everyone look alike. Some websites may look or work differently, such as some video calls, and photo editors with Firefox. Changes apply right away. Safari-style screen sizes are still planned.") {
         Flag(prefs, "Strongest Protection", "strongestFp", false, divider = false) { b.applyEngineSettings() }
     }
 }

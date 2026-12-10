@@ -324,7 +324,8 @@ class Browser(val ctx: Context) {
     private var fpGeneration = 0
     var fpPolicy: FingerprintPolicy.Resolved = resolveFpPolicy(); private set
     private fun resolveFpPolicy() = FingerprintPolicy.resolve(FingerprintPolicy.scopeOf(prefs.getString("set:fpProtect", "All Browsing")),
-        FingerprintPolicy.engineOf(if (prefs.getBoolean("set:adguardFp", false)) "AdGuard" else prefs.getString("set:noiseEngine", "Safari")), prefs.getBoolean("set:strongestFp", false), ++fpGeneration)
+        FingerprintPolicy.engineOf(prefs.getString("set:noiseEngine", "Safari")), prefs.getBoolean("set:strongestFp", false), ++fpGeneration,
+        adguard = prefs.getBoolean("set:adguardFp", false))   // AdGuard = add-on on top of the engine (user 2026-12-10)
 
     fun applyEngineSettings() {
         val hideIp = prefs.getString("set:hideIp", "Off") != "Off"
@@ -362,7 +363,7 @@ class Browser(val ctx: Context) {
         FpNoiseExt.configure(pol)
         // AdGuard uses the existing userscript engine independently of the optional User Scripts master switch.
         UserScripts.configure(pol)
-        Diag.log("fpPolicy gen=${pol.generation} scope=${pol.scope} engine=${pol.engine} strongest=${pol.strongest} canvas=${pol.canvasOwner} ext=${pol.extensionMode.wire}")
+        Diag.log("fpPolicy gen=${pol.generation} scope=${pol.scope} engine=${pol.engine} strongest=${pol.strongest} adguard=${pol.adguard} canvas=${pol.canvasOwner} ext=${pol.extensionMode.wire} full=${pol.fullOverrides}")
         s.setJavaScriptEnabled(prefs.getBoolean("set:javascript", true))
         s.setForceUserScalableEnabled(prefs.getBoolean("set:forceZoom", true))   // Settings > Force Enable Zoom
         // phoneTextSize — Settings > General > Accessibility > Use Phone Text Size, wired like Firefox 162's
