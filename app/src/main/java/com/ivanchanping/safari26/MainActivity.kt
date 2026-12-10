@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
             onPermissionAsk = { ui.permission = it }
             prompt.show = { ui.webAlert = it }
             prompt.toast = { ui.toast = it }               // website alert/confirm/prompt/<select> glass alert (WebPrompts.kt)
+            onExtensionPopup = { title, session -> ui.extPopup = title to session }   // add-on popup / options page sheet
             onExtensionAsk = { name, what, answer -> ui.confirm = ConfirmSpec("Add “$name”?", what, "Add", onNo = { answer(false) }) { answer(true) } }
             onToast = { ui.toast = it }
             onUserScriptOffer = { s ->

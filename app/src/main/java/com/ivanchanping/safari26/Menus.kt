@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.outlined.Extension
 
 /**
  * Menus.kt — Safari's menus, rebuilt from the iOS 26.5 capture (NOTES.md shots 0099-0214, 0369-0374):
@@ -173,6 +174,17 @@ fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
                 MenuRow("Safari Settings", Icons.Outlined.Settings) { ui.pageSheet = false; ui.settings = true }
                 MenuDivider()
                 MenuRow("Connection Security Details", if (tab.secure?.isSecure == true) Icons.Outlined.Lock else Icons.Outlined.LockOpen) { ui.security = true }
+            }
+            // extensionButtons — one row per add-on toolbar button (its icon, title, red badge); tap = the add-on's own click:
+            // its popup opens in ExtensionPopupSheet, or its action just runs. Listed only when an add-on has a button.
+            if (b.extActions.isNotEmpty()) {
+                SectionHeader("Extensions")
+                WhiteGroup {
+                    b.extActions.values.toList().forEachIndexed { i, (ext, action) ->
+                        if (i > 0) MenuDivider()
+                        ExtActionRow(ext, action) { ui.pageSheet = false; action.click() }
+                    }
+                }
             }
             SectionHeader("Tab Actions")
             WhiteGroup {
@@ -577,6 +589,60 @@ fun PreviewExpand(ui: Ui, p: PreviewOpen, page: androidx.compose.ui.geometry.Rec
             .graphicsLayer { alpha = shown.value }.clip(RoundedCornerShape(corner.dp)).background(Color.White)) {
             Image(p.shot, null, Modifier.fillMaxWidth().padding(top = with(dens) { head.toDp() }),
                 contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter)
+        }
+    }
+}
+
+/** extActionRow — one add-on button in the Page Menu "Extensions" section: the add-on's own icon (22 dp, from
+ *  WebExtension.Action.icon, puzzle piece until it loads), its title, and its badge as a small red capsule on the right
+ *  (the add-on's own badge colours when it sets them). Greyed when the add-on disabled its button for now. */
+@Composable
+private fun ExtActionRow(ext: org.mozilla.geckoview.WebExtension, action: org.mozilla.geckoview.WebExtension.Action, onClick: () -> Unit) {
+    val dens = LocalDensity.current
+    var icon by remember(action) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(action) {
+        val px = with(dens) { 22.dp.roundToPx() }
+        action.icon?.getBitmap(px)?.accept({ bmp -> if (bmp != null) icon = bmp.asImageBitmap() }, { e -> Diag.log("ext icon ${ext.id}: $e") })
+    }
+    val enabled = action.enabled != false
+    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).iosPressRow(enabled, onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val ic = icon
+        if (ic != null) Image(ic, null, Modifier.size(22.dp)) else Icon(Icons.Outlined.Extension, null, Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(action.title ?: ext.metaData.name ?: ext.id, Modifier.weight(1f).padding(vertical = 8.dp),
+            style = TextStyle(fontSize = 17.sp, color = if (enabled) Color.Black else Ios.Disabled), maxLines = 2)
+        val badge = action.badgeText
+        if (!badge.isNullOrEmpty()) Box(Modifier.clip(CircleShape).background(action.badgeBackgroundColor?.let { Color(it) } ?: Ios.Red)
+            .padding(horizontal = 7.dp, vertical = 2.dp)) {
+            Text(badge, style = TextStyle(fontSize = 13.sp, color = action.badgeTextColor?.let { Color(it) } ?: Color.White, fontWeight = FontWeight.SemiBold))
+        }
+    }
+}
+
+/** extensionPopupSheet — an add-on's popup (its button in the Page Menu) or its options page (Settings > Extensions >
+ *  Extension Settings): white sheet with rounded top corners sliding up over a light dim, title centred + blue "Done" on
+ *  the right, the add-on's page underneath (GeckoView, TextureView backend so it slides with the sheet). The page can close
+ *  itself (window.close -> onCloseRequest). Closing the sheet closes its GeckoSession. Phone UNVERIFIED (compile-checked);
+ *  Diag "ext popup ..." lines show each open. */
+@Composable
+fun ExtensionPopupSheet(ui: Ui, title: String, session: GeckoSession) {
+    DisposableEffect(session) {
+        session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCloseRequest(s: GeckoSession) { if (ui.extPopup?.second === session) ui.extPopup = null }
+        }
+        onDispose { runCatching { session.close() } }
+    }
+    Scrim(Color(0x33000000)) { ui.extPopup = null }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+        Column(Modifier.sheet().fillMaxWidth().fillMaxHeight(0.66f).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(Color.White)) {
+            Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp)) {
+                Text(title, Modifier.align(Alignment.Center).padding(horizontal = 64.dp), maxLines = 1,
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+                Text("Done", Modifier.align(Alignment.CenterEnd).clickable { ui.extPopup = null },
+                    style = TextStyle(fontSize = 17.sp, color = Ios.Blue, fontWeight = FontWeight.SemiBold))
+            }
+            AndroidView({ GeckoView(it).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW); setSession(session) } },
+                Modifier.fillMaxSize().navigationBarsPadding())
         }
     }
 }

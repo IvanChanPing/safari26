@@ -103,6 +103,7 @@ class Ui {
     var clearHistory by mutableStateOf(false)          // Clear History sheet (ClearHistory.kt)
     var link by mutableStateOf<LinkSpec?>(null)
     var previewOpen by mutableStateOf<PreviewOpen?>(null)   // link preview growing into the page (Menus.kt PreviewExpand)
+    var extPopup by mutableStateOf<Pair<String, org.mozilla.geckoview.GeckoSession>?>(null)   // add-on popup / options sheet
     var textPill by mutableStateOf(false)
     var hideToolbar by mutableStateOf(false)
     var security by mutableStateOf(false)
@@ -423,6 +424,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(ui.settings) { SettingsScreen(b, ui) }    // before the alerts: its Clear History confirm draws on top
         Overlay(ui.clearHistory) { ClearHistorySheet(b, ui) }   // over History (Library) and Settings, both open it
         Overlay(ui.link) { LinkMenu(b, ui, it) }          // after the Bookmarks sheet: its rows open this menu on top
+        Overlay(ui.extPopup) { ExtensionPopupSheet(ui, it.first, it.second) }   // over Settings too (Extension Settings rows)
         Overlay(ui.customize) { CustomizeSheet(b) { ui.customize = false } }
         Overlay(ui.addBookmark) { AddBookmarkSheet(b, ui, it) }
         Overlay(ui.alert) { a -> InputAlert(a.title, a.message, a.initial, a.ok, onCancel = { ui.alert = null }) { ui.alert = null; a.onOk(it) } }

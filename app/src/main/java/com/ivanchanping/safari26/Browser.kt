@@ -904,8 +904,43 @@ class Browser(val ctx: Context) {
     /** Install confirmation: (name, what it can do, answer). Set by MainActivity -> iOS-style alert. */
     var onExtensionAsk: ((String, String, (Boolean) -> Unit) -> Unit)? = null
     fun refreshExtensions() {
-        runtime.webExtensionController.list().accept({ l -> main.post { extensions.clear(); l?.filter { !it.isBuiltIn }?.let { extensions.addAll(it) } } },
-            { e -> Diag.log("ext list: $e") })
+        runtime.webExtensionController.list().accept({ l -> main.post {
+            extensions.clear(); l?.filter { !it.isBuiltIn }?.let { extensions.addAll(it) }
+            extensions.forEach { hookActions(it) }
+            val on = extensions.filter { it.metaData.enabled }.map { it.id }.toSet()
+            extActions.keys.toList().filter { it !in on }.forEach { extActions.remove(it) }   // disabled / removed add-ons
+        } }, { e -> Diag.log("ext list: $e") })
+    }
+    /** extensionButtons — each add-on's toolbar button (WebExtension browserAction / pageAction: title, icon, badge,
+     *  enabled), keyed by add-on id; listed in the Page Menu (Menus.kt ExtActionRow). GeckoView sends the default action as
+     *  soon as the delegate is set ("This delegate will receive the default action when registered", ActionDelegate doc). */
+    val extActions = androidx.compose.runtime.mutableStateMapOf<String, Pair<org.mozilla.geckoview.WebExtension, org.mozilla.geckoview.WebExtension.Action>>()
+    /** Shows an add-on popup or options page: (title, OPEN GeckoSession) -> MainActivity -> Ui.extPopup (ExtensionPopupSheet). */
+    var onExtensionPopup: ((String, GeckoSession) -> Unit)? = null
+    /** extensionActions — wires an add-on's button + popup. GeckoView 162 WebExtension.Action.openPopup (source read
+     *  2026-12-10) only calls setIsExtensionPopup(true) + loadUri(popupUri) on the session we return and never opens it, so
+     *  the popup gets an already OPEN session (Firefox's engine-gecko GeckoWebExtension.onTogglePopup returns its opened
+     *  GeckoEngineSession the same way). Private tabs get a private popup (Mozilla bug 1748526). Per-tab button overrides and
+     *  add-on tab creation (TabDelegate) are not wired yet. */
+    private fun hookActions(e: org.mozilla.geckoview.WebExtension) {
+        e.setActionDelegate(object : org.mozilla.geckoview.WebExtension.ActionDelegate {
+            override fun onBrowserAction(ext: org.mozilla.geckoview.WebExtension, session: GeckoSession?, action: org.mozilla.geckoview.WebExtension.Action) { extActions[ext.id] = ext to action }
+            override fun onPageAction(ext: org.mozilla.geckoview.WebExtension, session: GeckoSession?, action: org.mozilla.geckoview.WebExtension.Action) { extActions[ext.id] = ext to action }
+            override fun onTogglePopup(ext: org.mozilla.geckoview.WebExtension, action: org.mozilla.geckoview.WebExtension.Action): GeckoResult<GeckoSession>? =
+                openExtPopup(ext.metaData.name ?: ext.id)
+            override fun onOpenPopup(ext: org.mozilla.geckoview.WebExtension, action: org.mozilla.geckoview.WebExtension.Action): GeckoResult<GeckoSession>? =
+                openExtPopup(ext.metaData.name ?: ext.id)
+        })
+    }
+    /** openExtPopup — new OPEN session for an add-on popup ([url] null: GeckoView loads the popup) or options page ([url]). */
+    fun openExtPopup(title: String, url: String? = null): GeckoResult<GeckoSession>? {
+        val show = onExtensionPopup ?: run { Diag.log("ext popup '$title': no sheet"); return null }
+        val s = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(currentTab?.private == true).build())
+        s.open(runtime)
+        if (url != null) s.loadUri(url)
+        Diag.log("ext popup '$title' options=${url != null} private=${currentTab?.private == true}")
+        show(title, s)
+        return GeckoResult.fromValue(s)
     }
     /** install — an add-on page/link (.xpi). Gecko downloads it, onInstallPromptRequest asks the user, then it runs. */
     fun installExtension(url: String) {

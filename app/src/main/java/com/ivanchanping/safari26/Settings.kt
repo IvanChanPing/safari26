@@ -604,9 +604,15 @@ private fun ExtensionsPage(b: Browser, ui: Ui) {
         footer = "Extensions customize the way Safari works. Extensions can change the appearance or behavior of web content, add buttons to Safari, and more.") {
         list.forEachIndexed { i, e ->
             val name = e.metaData.name ?: e.id
-            SRow(name, chevron = false, divider = i < list.lastIndex, trailing = {
+            val opts = e.metaData.optionsPageUrl
+            SRow(name, chevron = false, divider = i < list.lastIndex || opts != null, trailing = {
                 IosToggle(e.metaData.enabled) { on -> b.setExtensionEnabled(e, on) }
             }) { ui.confirm = ConfirmSpec("Remove “$name”?", "The extension and its data will be removed.", "Remove", destructive = true) { b.removeExtension(e) } }
+            // extensionSettingsRow — the add-on's own options page (manifest options_ui): in the add-on sheet over Settings,
+            // or in a new tab when the add-on asks for that (openOptionsPageInTab)
+            if (opts != null) SRow("Extension Settings", divider = i < list.lastIndex) {
+                if (e.metaData.openOptionsPageInTab) { b.newTab(b.space, opts); ui.settings = false } else b.openExtPopup(name, opts)
+            }
         }
     }
     Group { SRow("More Extensions", divider = false) { b.newTab(b.space, "https://addons.mozilla.org/android/"); ui.settings = false } }

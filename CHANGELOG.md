@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Extensions: add-ons with a toolbar button now show up in the Page Menu with their icon and badge. Tapping one opens its popup in a sheet and Settings > Extensions has Extension Settings for add-ons that have an options page.
 - Smoother: the Search Tabs bubble now carries the bar look while it travels so it lands as the bar without a second pill appearing. The link preview card stays until its picture is ready and grows all the way to the bottom of the screen.
 - Settings: opening a page now slides it in with its own title like iPhone Settings. The back arrow stays put while the old title leaves with its page and the sliding page has rounded corners and a soft edge shadow until it lands.
 - Tab overview: tapping the round magnifier now grows it into the Search Tabs bar as it travels down to sit above the keyboard. Closing the bar sends it back up into the circle.
