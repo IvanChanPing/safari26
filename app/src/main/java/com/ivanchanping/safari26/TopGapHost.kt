@@ -12,8 +12,9 @@ package com.ivanchanping.safari26
  *    keeps Gecko's clipping in step (setVerticalClipping = visible - height, setDynamicToolbarMaxHeight = height), like
  *    Firefox's EngineViewClippingBehavior. Dragging down while the page is at its very top re-opens the gap.
  * Result: content moves exactly with the finger (old build moved it 2x for the first gap height).
- * Known limits (Codex review 2026-12-09, from Mozilla source): no fling continuation through a half-open gap; re-opening
- * relies on the async scroll callback (rootAtTop); multi-finger and text-selection drags are left to Gecko.
+ * Known limits (Codex review 2026-12-09, from Mozilla source) -> 2026-12-10: half-open gap now snaps on lift (gapSnap);
+ * re-opening uses Gecko's per-touch at-top answer (pageAtTop), the scroll callback only as fallback. Still:
+ * multi-finger and text-selection drags are left to Gecko.
  * Status: compile/CI only, on-device feel UNVERIFIED.
  */
 
@@ -68,11 +69,32 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     var rootAtTop = true
     /** Called with the visible gap (px) whenever it changes; BrowserScreen fades the top fade / group pill with it. */
     var onGap: (Int) -> Unit = {}
+    // gapSnap — journal item 8: a gap left half-open when the finger lifts (or after a fling) snaps to the nearer edge,
+    // exactly like Firefox's own toolbar (android-components ViewYTranslationStrategy.snapWithAnimation: nearer edge at
+    // the half-height mark, ValueAnimator 150 ms DecelerateInterpolator; EngineViewScrollingGesturesBehavior snaps in
+    // stopNestedScroll after a touch scroll; Mozilla bug 1991654 "snap ... when the scroll ends to avoid leaving the
+    // toolbar shown in half"). Diag "topGap snap ..." lines. Phone UNVERIFIED.
+    private val snapAnim = android.animation.ValueAnimator().apply {
+        interpolator = android.view.animation.DecelerateInterpolator(); duration = 150L
+        addUpdateListener { visible = it.animatedValue as Int; apply() }
+    }
+    private var snapAfter = false
+    /** How far the page itself has scrolled down during the current drag (the finger movement the gap did not take). */
+    private var gestureOffset = 0
+
+    /** pageAtTop — may a down-drag re-open the gap? Synchronous: Gecko's answer for THIS touch (NestedGeckoView's
+     *  inputResultDetail; Mozilla uses the same at-top test for pull-to-refresh) plus how far this drag has already
+     *  scrolled the page. Only while Gecko has not answered yet does it fall back to the async scroll callback. */
+    private fun pageAtTop(): Boolean {
+        val d = page.inputResultDetail
+        return if (d.isTouchHandlingUnknown()) rootAtTop else !d.canScrollToTop() && gestureOffset <= 0
+    }
 
     init { addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
 
     /** bind — set the gap height for the current layout/tab. [reset] opens it fully (new page / tab switch). */
     fun bind(h: Int, reset: Boolean) {
+        snapAnim.cancel()
         val wasOpen = visible >= height
         height = h.coerceAtLeast(0)
         visible = if (reset || wasOpen) height else visible.coerceIn(0, height)
@@ -89,18 +111,29 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     override fun onStartNestedScroll(child: View, target: View, axes: Int, type: Int): Boolean =
         height > 0 && target === page && axes and ViewCompat.SCROLL_AXIS_VERTICAL != 0
 
-    override fun onNestedScrollAccepted(child: View, target: View, axes: Int, type: Int) =
+    override fun onNestedScrollAccepted(child: View, target: View, axes: Int, type: Int) {
         helper.onNestedScrollAccepted(child, target, axes, type)
+        snapAnim.cancel(); gestureOffset = 0; snapAfter = type == ViewCompat.TYPE_TOUCH
+    }
 
-    override fun onStopNestedScroll(target: View, type: Int) = helper.onStopNestedScroll(target, type)
+    override fun onStopNestedScroll(target: View, type: Int) {
+        helper.onStopNestedScroll(target, type)
+        if ((snapAfter || type == ViewCompat.TYPE_NON_TOUCH) && height > 0 && visible in 1 until height) {
+            val to = if (visible >= height / 2f) height else 0
+            com.ivanchanping.safari26.Diag.log("topGap snap $visible->$to of $height")
+            snapAnim.setIntValues(visible, to); snapAnim.start()
+        }
+        snapAfter = false
+    }
 
     override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray, type: Int) {
         if (height <= 0 || target !== page || !page.singlePointer || page.shouldPinOnScreen()) return
         val c = when {
             dy > 0 -> minOf(dy, visible)                              // finger up: close the gap first
-            dy < 0 && rootAtTop -> maxOf(dy, visible - height)        // finger down at page top: re-open it
+            dy < 0 && pageAtTop() -> maxOf(dy, visible - height)      // finger down at page top: re-open it
             else -> 0
         }
+        gestureOffset += dy - c                                       // the rest of the movement scrolls the page
         if (c != 0) {
             visible -= c
             consumed[1] = c

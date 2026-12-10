@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Top layout: the space under the address bar no longer gets stuck half-open after a quick scroll — it settles fully open or fully closed like Firefox's toolbar, and pulling down only reopens it once the page is really back at the top.
 - Menus: press a menu row and slide your finger — the grey highlight follows your finger from row to row and lifting it picks the row you're on, like iPhone menus.
 - Tab search: the magnifier now flies straight to where the search field rests above the keyboard and stops there, instead of dipping low and rising back up with the keyboard.
 - First page: a one-time tip above the ••• button now says Bookmarks, Share and your open tabs live in that menu, like iPhone Safari (✕ or opening the menu hides it for good).
