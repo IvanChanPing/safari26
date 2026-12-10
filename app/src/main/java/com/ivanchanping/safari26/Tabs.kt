@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.clip
@@ -268,7 +269,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             // gridStart — the grid OPENS on the current tab's row (user video 13:05: it opened at the top, so the page snapshot
             // had no card to zoom into and the list then visibly scrolled down to it). Lazy grids clamp at the end.
             else LazyVerticalGrid(GridCells.Fixed(if (single) 1 else 2), Modifier.fillMaxSize().hazeSource(hazeState).padding(horizontal = 10.dp)
-                .then(if (searching && query.isBlank()) Modifier.blur(24.dp) else Modifier),
+                // searchTabsBlur — iOS 1627 vs 1618 fit (sharp card blurred and compared): best Gaussian sigma ~6 pt and the cards at
+                // ~half contrast (fit gain 0.47). Android blur radius -> sigma = 0.57735*r + 0.5 (AOSP hwui Blur.cpp, used by
+                // RenderEffect.createBlurEffect), so 10 dp ~ sigma 6. Was 24 dp (sigma ~14, user screenshot: cards a white blob).
+                .then(if (searching && query.isBlank()) Modifier.blur(10.dp).alpha(0.5f) else Modifier),
                 state = gridState,
                 contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = topInset + 16.dp, bottom = 110.dp) else PaddingValues(top = topInset, bottom = 110.dp)) {
                 // groupTitle — large bold group name above the cards (iOS 0237); scrolls with the cards
@@ -366,8 +370,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 b.tabs.filter { it.id in selected }.forEach { b.closeTab(it) }; selected.clear(); selecting = false
             }
         } }
-        // overviewBottomBar — [+] [segmented space pill] [blue ✓]
-        androidx.compose.animation.AnimatedVisibility(!selecting, Modifier.align(Alignment.BottomCenter), enter = barIn, exit = barOut) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
+        // overviewBottomBar — [+] [segmented space pill] [blue ✓]; 38 pt in from each edge (iOS 1618: bar x38..364 on 402 pt,
+        // + 48 pt at x38, Done 48 pt at x316; user 2026-12-10 iOS-vs-ours crops)
+        androidx.compose.animation.AnimatedVisibility(!selecting, Modifier.align(Alignment.BottomCenter), enter = barIn, exit = barOut) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 38.dp, vertical = 22.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // plusButton — round glass +. Long-press (iOS capture 0578-0580): glass menu, grey header "Recently Closed Tabs",
             // rows = favicon + title; tapping a row reopens that page in a new tab. No menu when nothing was closed / in Private.

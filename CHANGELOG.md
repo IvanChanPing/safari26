@@ -9,6 +9,7 @@
 - Long-press a picture to Copy or Share the image itself, and search suggestions now go through the browser engine and are never fetched in Private Browsing.
 
 ## 0.9 — 2026-12-09
+- Tab overview: the + and ✓ buttons sit 38 points in from the edges like Safari. Search Tabs blurs the cards behind the empty field as lightly as Safari and fades them so their shape still shows.
 - Tab overview: the Private / Tabs pill is only as wide as its names and sits in the middle like Safari instead of stretching across the bar.
 - Settings > General > Accessibility: Use Phone Text Size (text on websites follows the phone) and a Text Size slider with a preview. The page menu A buttons change the same size.
 - Settings: going Back now slides the page you are leaving off to the right on top of the page underneath. Before it slid the main page in over it.
