@@ -157,6 +157,9 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val hazeState = rememberHazeState()
     val glassStyle = remember { HazeBlurStyle { blurRadius(18.dp) } }
     val glass = Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = glassStyle)
+    // searchBlurIn — "Fade into blur" (user 2026-12-10, screenshot 1000751308): opening Search Tabs eases the cards into the
+    // blur + half contrast instead of switching it on in one frame; typing (matches shown sharp) eases back out.
+    val searchBlur by animateFloatAsState(if (searching && query.isBlank()) 1f else 0f, tween(Dur.FADE + 80, easing = IosEase), label = "searchBlur")
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = (list.indexOf(b.currentTab).coerceAtLeast(0) +
         (if (b.space != b.home && b.space != SPACE_PRIVATE) 1 else 0) + (if (b.space != SPACE_PRIVATE && !tipSeen) 1 else 0)))
     // dragReorder — when the dragged card's centre is over another card, swap them in the list and shift the
@@ -272,7 +275,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 // searchTabsBlur — iOS 1627 vs 1618 fit (sharp card blurred and compared): best Gaussian sigma ~6 pt and the cards at
                 // ~half contrast (fit gain 0.47). Android blur radius -> sigma = 0.57735*r + 0.5 (AOSP hwui Blur.cpp, used by
                 // RenderEffect.createBlurEffect), so 10 dp ~ sigma 6. Was 24 dp (sigma ~14, user screenshot: cards a white blob).
-                .then(if (searching && query.isBlank()) Modifier.blur(10.dp).alpha(0.5f) else Modifier),
+                .then(if (searchBlur > 0f) Modifier.blur((10f * searchBlur).dp).alpha(1f - 0.5f * searchBlur) else Modifier),
                 state = gridState,
                 contentPadding = if (single) PaddingValues(start = 51.dp, end = 51.dp, top = topInset + 16.dp, bottom = 110.dp) else PaddingValues(top = topInset, bottom = 110.dp)) {
                 // groupTitle — large bold group name above the cards (iOS 0237); scrolls with the cards
@@ -339,7 +342,10 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
                 // iOS 1627 dump: field x16..333 h45, X x341..386 45 pt -> 8 pt gap, 16 pt right margin
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.weight(1f).height(45.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Ios.Glass).padding(horizontal = 14.dp),
+                // searchPillGlass — "make the search bar more liquid glass" (user 2026-12-10): same glass as the overview's
+                // round buttons (haze blur of the cards behind + 62 % white + 0.75 dp bright rim, no drop shadow) instead
+                // of the flat 96 % white pill with a shadow.
+                Row(Modifier.weight(1f).height(45.dp).clip(CircleShape).then(glass).background(OvButtonFill).border(0.75.dp, OvButtonRim, CircleShape).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, null, tint = Ios.Placeholder, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -355,7 +361,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     else Icon(Icons.Filled.Mic, "Dictate", tint = Ios.Placeholder,
                         modifier = Modifier.size(20.dp).clip(CircleShape).clickable { b.voiceInto = { query = it }; b.onVoiceSearch?.invoke() })
                 }
-                CircleButton(Icons.Filled.Close, "Close search", size = 45.dp) { if (query.isNotEmpty()) query = "" else searching = false }
+                CircleButton(Icons.Filled.Close, "Close search", size = 45.dp, fill = OvButtonFill, rim = OvButtonRim, elevation = 0.dp, backdrop = glass) { if (query.isNotEmpty()) query = "" else searching = false }
             }
             LaunchedEffect(Unit) { fr.requestFocus() }
         } else {
