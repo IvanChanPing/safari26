@@ -82,6 +82,7 @@ private const val GLASS_DOWNSAMPLE = 4
 private const val GLASS_CAPTURE_INTERVAL_MS = 32L
 private const val GLASS_RETRY_MS = 1000L
 private const val GLASS_LOG_INTERVAL_MS = 2000L
+private const val GLASS_SCROLL_STATS_MS = 1000L
 private val glassBlur = HazeBlurStyle {
     blurRadius(18.dp)
     noiseFactor(0f)
@@ -151,7 +152,8 @@ internal val LocalPageGlass = staticCompositionLocalOf<PageGlassState?> { null }
 /** Purpose: share one capture budget across every page generation, even when an old request has not completed.
  * Invocation: BrowserScreen, once for its existing page host. Contract: all calls/UI callbacks stay on main; lifecycle
  * stop/detach invalidates images, and late results cannot enter another tab. First-composite re-arms callbacks cleared
- * by Gecko compositor detach. No polling loop: compositor draws, layout pre-draws and one coalesced delayed pump drive it.
+ * by Gecko compositor detach. APZ scroll/zoom notifications dirty strips even without layer updates or Android draws.
+ * No frame polling: compositor motion/draws, layout pre-draws and one coalesced delayed pump drive captures.
  * Verification: exact 162 callback/capture bytecode plus PSI syntax; device timings and gestures require CI/phone. */
 @Composable
 internal fun rememberPageGlass(view: InsetGeckoView, session: GeckoSession?, tabId: Long?, navigation: String?,
@@ -173,7 +175,17 @@ internal fun rememberPageGlass(view: InsetGeckoView, session: GeckoSession?, tab
     return state
 }
 
-private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+/** Purpose: keep the glass's hidden page strips fresh during scroll, fling and pinch zoom.
+ * Invocation: Gecko's UI-thread CompositorScrollDelegate plus the existing layer/geometry callbacks.
+ * Contract: the displayed session's compositor-scroll delegate belongs to this controller; Browser's ordinary
+ * ScrollDelegate and BrowserScreen's draw observer remain independent. Motion coalesces into dirty crops without
+ * advancing generation, so in-flight images can publish while the page moves. One request and the 32 ms cap remain.
+ * A one-second Diag summary compares layer/motion callbacks with actual starts/publications, latency and oldest image age, including stalled
+ * requests; it stops after a quiet window or lifecycle departure. No page content or coordinates are logged.
+ * Verification: exact Gecko 162 API/bytecode and Kotlin PSI; CI/phone scroll/fling/pinch checks use glass scroll lines.
+ * Visual: existing address/toolbar capsules and floating circles update their backdrop; geometry/style is unchanged. */
+private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.OnPreDrawListener,
+    View.OnAttachStateChangeListener, GeckoSession.CompositorScrollDelegate {
     private val main = Handler(Looper.getMainLooper())
     private var state: PageGlassState? = null
     private var session: GlassSession? = null
@@ -190,10 +202,57 @@ private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.
     private var retryAt = 0L
     private var regions = emptyList<GlassCrop>()
     private val dirty = mutableSetOf<GlassCrop>()
-    private val draw = Runnable { dirty.addAll(regions); schedule() }
+    private val draw = Runnable { layerUpdates++; dirty.addAll(regions); schedule() }
     private val composite: () -> Unit = { rearm = true; dirty.addAll(regions); schedule() }
     private val changed: () -> Unit = { generation++; captureReady = false; state?.clear(); rearm = true; schedule() }
     private val pump = Runnable { scheduled = false; refresh(); capture() }
+    private var statsScheduled = false
+    private var statsStarted = 0L
+    private var motionUpdates = 0
+    private var layerUpdates = 0
+    private var captureStarts = 0
+    private var capturePublished = 0
+    private var captureFailures = 0
+    private var captureDiscarded = 0
+    private var captureTotalMs = 0L
+    private var captureMaxMs = 0L
+    private val stats = Runnable { reportMotionStats() }
+
+    override fun onScrollChanged(session: GeckoSession, update: GeckoSession.ScrollPositionUpdate) {
+        if (session !== this.session || disposed || !enabled || !foreground || !view.isAttachedToWindow) return
+        if (!statsScheduled) {
+            resetStats(); statsStarted = SystemClock.uptimeMillis(); statsScheduled = true
+            main.postDelayed(stats, GLASS_SCROLL_STATS_MS)
+        }
+        motionUpdates++ // includes compositor fling, horizontal scroll and zoom-only changes, without touch polling
+        dirty.addAll(regions)
+        schedule()
+    }
+
+    private fun resetStats() {
+        motionUpdates = 0; layerUpdates = 0; captureStarts = 0; capturePublished = 0; captureFailures = 0; captureDiscarded = 0
+        captureTotalMs = 0L; captureMaxMs = 0L
+    }
+
+    private fun stopStats() {
+        main.removeCallbacks(stats); statsScheduled = false; resetStats()
+    }
+
+    private fun reportMotionStats() {
+        val now = SystemClock.uptimeMillis()
+        val s = state
+        val moving = motionUpdates > 0
+        val completed = capturePublished + captureDiscarded
+        val age = s?.frames?.maxOfOrNull { now - it.started } ?: -1L
+        Diag.log("glass scroll windowMs=${now - statsStarted} updates=$motionUpdates layers=$layerUpdates starts=$captureStarts " +
+            "captures=$capturePublished discarded=$captureDiscarded failed=$captureFailures ageMs=$age " +
+            "captureAvgMs=${if (completed > 0) captureTotalMs / completed else 0} captureMaxMs=$captureMaxMs " +
+            "inFlightMs=${if (inFlight) now - lastStart else 0} regions=${regions.size} dirty=${dirty.size}")
+        resetStats(); statsStarted = now
+        if (moving && !disposed && enabled && foreground && s?.allowed == true && view.isAttachedToWindow) {
+            main.postDelayed(stats, GLASS_SCROLL_STATS_MS)
+        } else statsScheduled = false
+    }
 
     fun attach() { disposed = false; view.addOnAttachStateChangeListener(this); addPreDraw(); rearm = true; schedule() }
     private fun addPreDraw() {
@@ -206,15 +265,17 @@ private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.
     fun bind(next: PageGlassState, nextSession: GlassSession?, on: Boolean) {
         if (state !== next || session !== nextSession) {
             main.removeCallbacks(pump); scheduled = false
+            stopStats()
             unhook(); state?.allowed = false; state?.clear()
             generation++; captureReady = false; state = next; session = nextSession; display = null
             regions = emptyList(); dirty.clear(); retryAt = 0L; rearm = true
             nextSession?.glassDisplayChanged = changed
             nextSession?.glassFirstComposite = composite
+            nextSession?.setCompositorScrollDelegate(this)
         }
         if (enabled != on) {
             enabled = on; generation++; captureReady = false
-            if (!on) { next.clear(); session?.compositorController?.removeDrawCallback(draw); rearm = true }
+            if (!on) { stopStats(); next.clear(); session?.compositorController?.removeDrawCallback(draw); rearm = true }
         }
         next.allowed = on && foreground && view.isAttachedToWindow
         schedule()
@@ -223,17 +284,19 @@ private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.
     fun foreground(on: Boolean) {
         if (foreground == on) return
         foreground = on; generation++; rearm = true; captureReady = false
-        if (!on) { state?.allowed = false; state?.clear(); dirty.clear(); session?.compositorController?.removeDrawCallback(draw) }
+        if (!on) { stopStats(); state?.allowed = false; state?.clear(); dirty.clear(); session?.compositorController?.removeDrawCallback(draw) }
         schedule()
     }
 
     private fun unhook() {
         session?.compositorController?.removeDrawCallback(draw)
+        if (session?.compositorScrollDelegate === this) session?.setCompositorScrollDelegate(null)
         session?.glassDisplayChanged = null; session?.glassFirstComposite = null
     }
 
     fun dispose() {
         disposed = true; generation++; captureReady = false; unhook()
+        stopStats()
         main.removeCallbacks(pump); scheduled = false
         view.removeOnAttachStateChangeListener(this)
         if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnPreDrawListener(this)
@@ -243,6 +306,7 @@ private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.
 
     override fun onViewAttachedToWindow(v: View) { addPreDraw(); rearm = true; schedule() }
     override fun onViewDetachedFromWindow(v: View) {
+        stopStats()
         generation++; captureReady = false; state?.allowed = false; state?.clear(); rearm = true
         session?.compositorController?.removeDrawCallback(draw)
         if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnPreDrawListener(this)
@@ -262,7 +326,7 @@ private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.
         val active = enabled && foreground && view.isAttachedToWindow && view.windowVisibility == View.VISIBLE
         s.allowed = active
         if (!active || Build.VERSION.SDK_INT < 31 || s.startPage) {
-            if (!active) { s.clear(); session?.compositorController?.removeDrawCallback(draw); rearm = true }
+            if (!active) { stopStats(); s.clear(); session?.compositorController?.removeDrawCallback(draw); rearm = true }
             dirty.clear()
             s.log("fallback") { if (Build.VERSION.SDK_INT < 31) "api-below-31" else if (!active) "inactive/fullscreen/overview" else "compose-start-page" }
             return
@@ -333,17 +397,24 @@ private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.
         val height = (crop.height + GLASS_DOWNSAMPLE - 1) / GLASS_DOWNSAMPLE
         val started = SystemClock.uptimeMillis()
         inFlight = true; lastStart = started; dirty.remove(crop)
+        captureStarts++
         s.log("capture-start") { "strip=${width}x$height source=${crop.width}x${crop.height}" }
         try {
             d.screenshot().source(crop.androidRect()).size(width, height).capture().accept({ bitmap ->
                 inFlight = false
+                if (state === s) {
+                    val elapsed = SystemClock.uptimeMillis() - started
+                    captureTotalMs += elapsed; captureMaxMs = maxOf(captureMaxMs, elapsed)
+                }
                 // Re-read authoritative geometry/lifecycle before publishing, even if a resize preceded its pre-draw.
                 if (!disposed) refresh()
                 if (bitmap != null && !disposed && captureReady && state === s && session === owner &&
                     generation == ticket && s.allowed && owner?.glassDisplay === d && crop in regions) {
                     s.frames = s.frames.filter { it.slot != slot } + GlassFrame(slot, crop, bitmap, started)
+                    capturePublished++
                     s.log("capture-done") { "ms=${SystemClock.uptimeMillis() - started} strip=${width}x$height" }
                 } else {
+                    if (state === s) captureDiscarded++
                     bitmap?.recycle() // never published to Compose/HWUI
                     s.log("skipped") { "stale-generation ms=${SystemClock.uptimeMillis() - started}" }
                     dirty.addAll(regions)
@@ -355,6 +426,7 @@ private class GlassCapture(private val view: InsetGeckoView) : ViewTreeObserver.
 
     private fun failed(s: PageGlassState, ticket: Long, started: Long, error: Throwable?) {
         inFlight = false
+        if (state === s) captureFailures++
         if (state === s && generation == ticket) {
             s.frames = emptyList(); retryAt = SystemClock.uptimeMillis() + GLASS_RETRY_MS; dirty.addAll(regions)
         }

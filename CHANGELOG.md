@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- The glass behind the address bar and toolbar now updates while you scroll, fling or zoom, instead of staying frozen until the page reloads.
+
 - Typing in the address bar now fills in sites you visit often (the rest of the address appears highlighted; keep typing to replace it, delete to remove it, Go to open it), with a Top Hit row first in the suggestions. Ranked by how often and how recently you visited, like Firefox.
 
 - The address bar, toolbar and their buttons are now real glass: the web page behind them shows through blurred, with a slight lens bend at the edges on Android 13 and newer (the old plain white look stays when no page picture is ready).
