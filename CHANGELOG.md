@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- The address bar, toolbar and their buttons are now real glass: the web page behind them shows through blurred, with a slight lens bend at the edges on Android 13 and newer (the old plain white look stays when no page picture is ready).
+
 - Adds real browsing on GeckoView 162 with strict privacy, plus Safari-style bar, search, page menus, reader view, link previews, tab groups, private browsing, bookmarks, reading list and history, built as per-ABI APKs signed with the 0.1 key.
 
 - Restores each tab's history and scroll position after a restart; adds foreground-service downloads, Firefox's reader view, website prompts with saved passwords, and a real Privacy Report.

@@ -668,6 +668,10 @@ class Browser(val ctx: Context) {
         }
     }
 
+    /** Purpose: retain GeckoView's own acquired display for page-only glass screenshots (GlassSession).
+     * Invocation: load/wake and window.open, including private/restored tabs. Contract: settings/delegates/open order
+     * stay unchanged; extension popup/preview sessions are not glass sources. Verification: exact 162 API checked;
+     * compilation and real page/IME/accessibility use run through CI and the phone. */
     fun ensureSession(t: Tab, open: Boolean = true): GeckoSession {
         t.session?.let { return it }
         val settings = GeckoSessionSettings.Builder()
@@ -679,7 +683,7 @@ class Browser(val ctx: Context) {
             .userAgentMode(if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(if (t.desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             .build()
-        val s = GeckoSession(settings)
+        val s = GlassSession(settings)
         wire(t, s)
         if (open) s.open(runtime)
         t.session = s
@@ -784,7 +788,8 @@ class Browser(val ctx: Context) {
             override fun onCloseRequest(session: GeckoSession) { closeTab(t) }
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { onFullScreen?.invoke(t, fullScreen) }
             // DBG/black: counted, not logged per call — phone log 17:01Z showed 30-60 calls/s while painting (flooded Diag)
-            override fun onFirstComposite(session: GeckoSession) { firstComposites++ }
+            // Gecko clears draw observers on compositor detach; re-arm glass outside its callback-list iteration.
+            override fun onFirstComposite(session: GeckoSession) { firstComposites++; (session as? GlassSession)?.glassFirstComposite?.invoke() }
             override fun onFirstContentfulPaint(session: GeckoSession) { t.contentPaints++ }
             override fun onPaintStatusReset(session: GeckoSession) { Diag.log("DBG/black paintReset ${t.host} cur=${t === currentTab}") }
             override fun onCrash(session: GeckoSession) { recover(t, "crash") }

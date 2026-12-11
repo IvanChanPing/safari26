@@ -93,8 +93,9 @@ private val overviewBg = Brush.verticalGradient(0f to Color(0xFFC8D7F6), 0.15f t
     0.45f to Color(0xFFD9E8FB), 0.6f to Color(0xFFE1F2F9), 0.75f to Color(0xFFDCF4F8), 0.9f to Color(0xFFCBEFFB), 1f to Color(0xFFC4EBFC))
 // overviewGlass — iOS 0445 measured: round buttons (228,240,255) over bg (191,206,229) = ~62% white; pill track black ~7%;
 // selected segment (209,237,255) light-blue glass with a bright rim; "Private" label (107,124,134). User crops 2026-12-10.
-private val OvButtonFill = Color(0x9EFFFFFF)
-private val OvButtonRim = Color(0x99FFFFFF)
+// Shared by pageGlass as well: the overview and browser bars use the same translucent white tint and thin bright rim.
+internal val OvButtonFill = Color(0x9EFFFFFF)
+internal val OvButtonRim = Color(0x99FFFFFF)
 private val OvTrack = Color(0x12000000)
 private val OvSelected = Color(0xFFD1EDFF)
 private val OvLabel = Color(0xFF6B7C86)

@@ -282,7 +282,11 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
 /** bottomPanel — the "Bottom" layout: one big glass panel, address capsule on top, toolbar row under it.
  *  Scrolling down (Ui.barsMin) shrinks the SAME panel smoothly into the small centred domain pill (iOS shot 1176:
  *  "en.wikipedia.org" pill at the bottom, same as Compact's): the panel glass and toolbar fade and fold away while the
- *  address capsule narrows to the domain's width and 34 pt height, its contents cross-fading to the small domain. */
+ *  address capsule narrows to the domain's width and 34 pt height, its contents cross-fading to the small domain.
+ * Purpose/Visual: the full panel, toolbar background and inner address/mini capsule use pageGlass's page blur and rim.
+ * Invocation: Settings > Tabs > Bottom. Contract: the same clipping, alpha collapse, lift and gestures remain; each
+ * surface reads the page source directly, so the inner address never samples or double-blurs the outer panel.
+ * Verification: source/PSI checks; CI/phone covers scroll, tap, long press and swipe. */
 @Composable
 internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
@@ -304,7 +308,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
         val maxW = maxWidth   // captured here: nested Column/Box lambdas cannot reach the BoxWithConstraints scope (LayoutScopeMarker)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .shadow(14.dp * (1f - m), shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(shape)
-            .background(fill.copy(alpha = fill.alpha * (1f - m)))
+            .pageGlass(fill, shape, strength = 1f - m, lensRadius = 45.dp)
             .padding(start = lerp(16.dp, 0.dp, m), end = lerp(17.dp, 0.dp, m), top = lerp(15.dp, 0.dp, m), bottom = lerp(10.dp, 0.dp, m)),
             horizontalAlignment = Alignment.CenterHorizontally) {
             // addressCapsule — grey capsule (panel) that narrows into the glass mini domain pill; grows ~8 % while the
@@ -313,7 +317,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
             Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
                 .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
-                .background(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
+                .pageGlass(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
                 .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
                 if (m > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = m }, verticalAlignment = Alignment.CenterVertically) {
@@ -329,7 +333,9 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
 
 /** topSearchField — the "Top" layout while typing (iOS dump 1188): the pill becomes the text field (x16..334, 44 pt,
  *  text from x28, ⊗ clear inside on the right) and a round white X (Close, x342..386) sits beside it; the suggestions
- *  list runs downward under it (SearchOverlay). Go on the keyboard searches/opens, X closes. */
+ *  list runs downward under it (SearchOverlay). Go on the keyboard searches/opens, X closes.
+ * Purpose/Contract: pageGlass supplies only the field and X backgrounds, never filters typed text or the clear icon.
+ * Verification: source/PSI; CI/phone checks focus, clear, Go and X with IME open. */
 @Composable
 private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modifier) {
     val ink = if (private) Color.White else Color.Black
@@ -338,7 +344,7 @@ private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modif
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } }
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).fillMaxSize().shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).background(pillFill).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            .clip(CircleShape).pageGlass(pillFill).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.text.BasicTextField(ui.query, { ui.query = it; ui.queryTouched = true }, singleLine = true,
                 textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
@@ -349,12 +355,15 @@ private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modif
                 contentAlignment = Alignment.Center) { Icon(Icons.Filled.Cancel, "Clear text", Modifier.size(20.dp), tint = Color(0xFF8E8E93)) }
         }
         Spacer(Modifier.width(8.dp))
-        CircleButton(Icons.Filled.Close, "Close", size = 44.dp, fill = pillFill, tint = ink) { ui.search = false }
+        CircleButton(Icons.Filled.Close, "Close", size = 44.dp, fill = pillFill, tint = ink, pageMaterial = true) { ui.search = false }
     }
 }
 
 /** topAddressPill — the "Top" layout's address pill under the status bar; shrinks to the small domain on scroll and
- *  turns into the top search field (TopSearchField) while typing. */
+ *  turns into the top search field (TopSearchField) while typing.
+ * Purpose/Visual: pageGlass follows both the full and mini pill, including the long-press scale.
+ * Contract: measured page coordinates include TopGapHost translation; no change to field, progress or gestures.
+ * Verification: source/PSI; CI/phone checks Top gap, mini/full, lift, search and swipe. */
 @Composable
 internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe) {
     if (ui.search) { TopSearchField(b, ui, private, modifier); return }
@@ -375,7 +384,7 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
         Box(Modifier.align(Alignment.TopCenter).width(lerp(fullW, miniW.coerceAtMost(fullW), m)).height(lerp(44.dp, 30.dp, m))
             .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
             .shadow(lerp(12.dp, 6.dp, m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).background(fill)
+            .clip(CircleShape).pageGlass(fill)
             .barGestures(tab?.id, px, swipe, null).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
             if (m > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = m }, verticalAlignment = Alignment.CenterVertically) {
@@ -386,7 +395,9 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
     }
 }
 
-/** topToolbar — the "Top" layout's separate bottom toolbar capsule; slides away while scrolled down. */
+/** topToolbar — the "Top" layout's separate bottom toolbar capsule; slides away while scrolled down.
+ * Purpose/Visual: pageGlass behind all five original buttons. Contract: existing slide/fade and tap targets stay intact.
+ * Verification: source/PSI; CI/phone checks toolbar actions and scroll hiding. */
 @Composable
 internal fun TopToolbar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onOverview: () -> Unit) {
     val ink = if (private) Color.White else Color.Black
@@ -395,7 +406,7 @@ internal fun TopToolbar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifie
         exit = fadeOut(tween(150, easing = IosEase)) + slideOutVertically(tween(150, easing = IosEase)) { it }) {
         ToolbarRow(b, ui, tab, ink, Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 26.dp).height(48.dp)
             .shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).background(if (private) Color(0xFF3A3A3C) else Ios.Glass).padding(horizontal = 8.dp), onOverview)
+            .clip(CircleShape).pageGlass(if (private) Color(0xFF3A3A3C) else Ios.Glass).padding(horizontal = 8.dp), onOverview)
     }
 }
 
@@ -409,7 +420,9 @@ internal fun TopToolbar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifie
  *   - actionsCapsule: ONE glass capsule (x670..802) holding Share, New Tab (+) and Tabs, 44 pt each.
  *  Hidden completely while scrolled down (1594: no mini domain pill in landscape) and right after rotating (1592); scroll
  *  up shows it again (1596). Tap pill = search, long-press = bar menu, sideways swipe = switch tab, Tabs long-press = •••.
- *  Status: compile-checked; phone UNVERIFIED. Not yet captured on iOS: landscape typing, landscape with the tab strip. */
+ *  Purpose/Visual: pageGlass covers both left circles, centred address and right action capsule.
+ *  Contract: all controls keep their clipping, geometry and handlers; rotation remeasures the page source strips.
+ *  Verification: source/PSI; CI/phone checks rotation, search, actions, long press and swipe. */
 @Composable
 internal fun LandscapeBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val ctx = LocalContext.current
@@ -428,15 +441,15 @@ internal fun LandscapeBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modif
             // 317.7 pt on the 874 pt iPhone; narrower only when the side groups (100 / 132 dp + 12 dp gaps) would not fit
             val pillW = minOf(318.dp, maxWidth - (132.dp + 12.dp) * 2)
             Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp, tint = ink, fill = fill, enabled = b.canGoBack(tab),
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", size = 44.dp, tint = ink, fill = fill, enabled = b.canGoBack(tab), pageMaterial = true,
                     onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { b.goBack(tab) }
-                CircleButton(Icons.AutoMirrored.Outlined.MenuBook, "Show Bookmarks", size = 44.dp, tint = ink, fill = fill) { ui.library = true }
+                CircleButton(Icons.AutoMirrored.Outlined.MenuBook, "Show Bookmarks", size = 44.dp, tint = ink, fill = fill, pageMaterial = true) { ui.library = true }
             }
-            Box(Modifier.align(Alignment.Center).width(pillW).fillMaxHeight().then(shadow).clip(CircleShape).background(fill)
+            Box(Modifier.align(Alignment.Center).width(pillW).fillMaxHeight().then(shadow).clip(CircleShape).pageGlass(fill)
                 .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (onPage) ui.barMenu = true }) { ui.search = true }) {
                 AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() }
             }
-            Row(Modifier.align(Alignment.CenterEnd).then(shadow).clip(CircleShape).background(fill)) {
+            Row(Modifier.align(Alignment.CenterEnd).then(shadow).clip(CircleShape).pageGlass(fill)) {
                 @Composable
                 fun Btn(icon: ImageVector, desc: String, enabled: Boolean = true, onLong: (() -> Unit)? = null, onClick: () -> Unit) =
                     Box(Modifier.size(44.dp).combinedClickable(enabled = enabled, onLongClick = onLong, onClick = onClick), contentAlignment = Alignment.Center) {
