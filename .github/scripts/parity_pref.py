@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Purpose: inspect/change one existing boolean through GeckoView's real flags UI.
 Invocation: PACKAGE PREF read|true|false CASE OUTPUT_JSON; parity_runtime.sh.
-Contract: supported URL filter, visible value, physical select/Toggle, readback.
+Contract: Settings/Feature Flags, typed Search, visible value, select/Toggle, readback.
 Never writes profile/preferences files or creates a missing preference. Every UI
 snapshot is retained by uidrive; observations precede assertions in the receipt.
 Verification: XML boundary fixtures and CI's actual about-config controls.
@@ -10,10 +10,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import shlex
 import sys
-from urllib.parse import quote
-
-import parity_launch
 import uidrive
 
 
@@ -57,14 +55,28 @@ def main():
     def save():
         target.write_text(json.dumps(receipt, indent=2))
 
-    def action(command, text, suffix):
-        subprocess.run([sys.executable, str(Path(__file__).with_name("uidrive.py")),
-                        command, "--text", text, "--secs", "90", "--name", case + suffix],
-                       check=True, timeout=180)
+    def action(command, text, suffix, selector="--text", extra=(), required=True):
+        return subprocess.run([sys.executable, str(Path(__file__).with_name("uidrive.py")),
+                               command, selector, text, "--secs", "90", "--name", case + suffix,
+                               *extra], check=required, timeout=180)
 
     save()
-    url = "about:config?filter=" + quote("^" + re.escape(pref) + "$", safe="")
-    subprocess.run(parity_launch.command(package, url), check=True, timeout=90)
+    # The app accepts external HTTP(S) intents only. Reuse its intended Settings
+    # entry and native Search field instead of trying an unsupported about: intent.
+    assert re.fullmatch(r"[A-Za-z0-9._]+", package)
+    component = package + "/com.ivanchanping.safari26.MainActivity"
+    subprocess.run(["adb", "shell", "am", "start", "-n", shlex.quote(component)],
+                   check=True, timeout=30)
+    if action("tap", "More", "-more", selector="--desc", required=False).returncode:
+        action("tap", "Tabs", "-tabs", selector="--desc", extra=("--long",))
+    action("tap", "Safari Settings", "-settings")
+    action("tap", "Feature Flags", "-flags", extra=("--scroll", "18"))
+    action("wait", "Search", "-search-ready")
+    action("tap", "Search", "-search")
+    typed = uidrive.adb("shell", "input", "text", shlex.quote(pref))
+    assert typed is not None and typed.returncode == 0, "Physical Search input failed"
+    # Dots in the native regex filter can match more broadly; observed() rejects
+    # any result lacking the exact label or containing more than one visible bool.
     action("wait", pref, "-row")
     # Waiting for either value lets native delayed value setup finish first.
     subprocess.run([sys.executable, str(Path(__file__).with_name("uidrive.py")),
