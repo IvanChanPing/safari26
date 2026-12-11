@@ -45,6 +45,7 @@ logcat_pid=$!
 note "install"
 timeout 90s adb install -r safari26-test-x86_64.apk   # test package: its Diag replies are read on the box >> uitest/steps.txt 2>&1 || { result FAIL install; exit 1; }
 open_url https://example.com
+app_start=$(date +%s)   # Gecko's first start: the tracker-list download clock starts here (t_blocklist)
 # first start: the Strongest Protection sheet; answer Not Now like a user who keeps the default
 D wait --text "Not Now" --secs 40 --name start-sheet && D tap --text "Not Now" --name start-notnow
 D wait --regex "Example Domain" --secs 40 --name start-page
@@ -55,12 +56,27 @@ t_blocklist() {
     result FAIL blocklist "control: tracker host unreachable from the runner, so the check is not valid"; return
   fi
   note "blocklist control: tracker reachable from the runner"
-  open_url https://senglehardt.com/test/trackingprotection/test_pages/fingerprinting.html
-  if D wait --regex '^(NOT blocked|blocked)$' --secs 60 --name blocklist; then
-    shot blocklist
-    if grep -q 'text="NOT blocked"' uitest/blocklist*.xml; then result FAIL blocklist "tracker.js loaded (NOT blocked)"
-    else result PASS blocklist "tracker.js blocked"; fi
-  else shot blocklist; result FAIL blocklist "page never showed blocked / NOT blocked"; fi
+  # A fresh profile has no tracker lists yet: Gecko's first list download waits 3 s + a random 0-60 s
+  # (UrlClassifierListManager.sys.mjs initialUpdateDelay, Mozilla bug 1305478; same in Firefox, bug 1527639), and this
+  # test runs ~30 s after the first start, so one early "NOT blocked" (build 204) is the list race, not the app.
+  # Reopen the page every 20 s until 120 s after the first start; FAIL only if tracker.js still loads after that.
+  local i=0
+  while :; do
+    i=$((i + 1))
+    open_url https://senglehardt.com/test/trackingprotection/test_pages/fingerprinting.html
+    if ! D wait --regex '^(NOT blocked|blocked)$' --secs 60 --name "blocklist-try$i"; then
+      shot blocklist; result FAIL blocklist "page never showed blocked / NOT blocked (try $i)"; return
+    fi
+    local since=$(( $(date +%s) - app_start ))
+    if ! grep -q 'text="NOT blocked"' uitest/blocklist-try$i*.xml; then
+      shot blocklist; result PASS blocklist "tracker.js blocked (try $i, ${since}s after first start)"; return
+    fi
+    note "blocklist try $i: NOT blocked ${since}s after first start (tracker lists may not be downloaded yet)"
+    if [ "$since" -ge 120 ]; then
+      shot blocklist; result FAIL blocklist "tracker.js loaded (NOT blocked) ${since}s after first start, $i tries"; return
+    fi
+    sleep 20
+  done
 }
 
 t_webrtc() {
