@@ -92,6 +92,8 @@ class Ui {
     // the address pill's text while it is the search field (the pill itself becomes the field — user 2026-12-09)
     var query by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
     var queryTouched by mutableStateOf(false)
+    // queryCompletion — where the inline history autofill starts in [query] (-1 = none); see Search.kt onQueryEdit
+    var queryCompletion by mutableIntStateOf(-1)
     var find by mutableStateOf<String?>(null)          // non-null = find bar open (initial text)
     var selection by mutableStateOf<org.mozilla.geckoview.GeckoSession.SelectionActionDelegate.Selection?>(null)   // iOS selection bar (SelectionBar.kt)
     var overview by mutableStateOf(false)
@@ -623,7 +625,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 if (ui.search) {
                     // the pill IS the search field now: whole URL selected, ⊗ clear inside
                     Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.text.BasicTextField(ui.query, { ui.query = it; ui.queryTouched = true }, singleLine = true,
+                        androidx.compose.foundation.text.BasicTextField(ui.query, { onQueryEdit(b, ui, it); ui.queryTouched = true }, singleLine = true,
                             textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
                                 imeAction = androidx.compose.ui.text.input.ImeAction.Go),

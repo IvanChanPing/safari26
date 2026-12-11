@@ -345,7 +345,7 @@ private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modif
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).fillMaxSize().shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).pageGlass(pillFill).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.text.BasicTextField(ui.query, { ui.query = it; ui.queryTouched = true }, singleLine = true,
+            androidx.compose.foundation.text.BasicTextField(ui.query, { onQueryEdit(b, ui, it); ui.queryTouched = true }, singleLine = true,
                 textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
                     imeAction = androidx.compose.ui.text.input.ImeAction.Go),

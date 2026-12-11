@@ -66,6 +66,31 @@ fun goSearch(b: Browser, ui: Ui, text: String) {
     b.load(t, text); ui.search = false
 }
 
+/** typedQuery — what the user actually typed: [Ui.query] without the inline autofill tail (the selected part after
+ *  Ui.queryCompletion). Any other selection means the tail was accepted or replaced, so the whole text counts. */
+fun Ui.typedQuery(): String {
+    val c = queryCompletion
+    return if (c in 1..query.text.length && query.selection == TextRange(c, query.text.length)) query.text.take(c) else query.text
+}
+
+/** onQueryEdit — history autofill for the address field (both the Compact/Bottom field and the Top field call it).
+ *  Copies Firefox's InlineAutocompleteEditText rules (mozilla-firefox main, components/ui/autocomplete, read 2026-12-11):
+ *  complete only when text was ADDED at the end (never while deleting: backspace just drops the grey-selected tail), never
+ *  for text with a space (a search), the tail is appended after the typed letters and selected so the next key replaces it,
+ *  and Go uses the whole completed text. The domain comes from Browser.autofillHost (frecency of this profile's history +
+ *  bookmarks). Settings > Safari Suggestions off = no autofill. The IME composing region is kept as it was. */
+fun onQueryEdit(b: Browser, ui: Ui, nv: TextFieldValue) {
+    val before = ui.typedQuery()
+    val typed = nv.text
+    val added = typed.length > before.length && typed.startsWith(before) && nv.selection.collapsed && nv.selection.end == typed.length
+    val host = if (added && b.prefs.getBoolean("set:safariSuggest", true)) b.autofillHost(typed) else null
+    if (host != null && host.length > typed.length) {
+        val full = typed + host.substring(typed.length)
+        ui.query = TextFieldValue(full, TextRange(typed.length, full.length), nv.composition)
+        ui.queryCompletion = typed.length
+    } else { ui.query = nv; ui.queryCompletion = -1 }
+}
+
 @Composable
 fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
     // on the search engine's results page iOS opens the field with the search words (selected), not the address (sim 1566)
@@ -73,15 +98,16 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
     // the text lives on Ui: the bar's own address pill is the field (BrowserScreen.BottomBar)
     var v by ui::query
     var touched by ui::queryTouched
-    LaunchedEffect(Unit) { ui.query = TextFieldValue(start, TextRange(0, start.length)); ui.queryTouched = false }
+    LaunchedEffect(Unit) { ui.query = TextFieldValue(start, TextRange(0, start.length)); ui.queryTouched = false; ui.queryCompletion = -1 }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var onPage by remember { mutableIntStateOf(0) }
     val private = b.space == SPACE_PRIVATE
     // Top tab layout: the field is at the top, so the list starts under it and the fill-in arrows point up (iOS 1188)
     val top = b.tabLayout == "Top"
     fun go(text: String) = goSearch(b, ui, text)
-    LaunchedEffect(v.text, touched) {
-        val q = v.text.trim()
+    val typedText = ui.typedQuery()   // without the autofill tail: suggestions, rows and Find use what was typed
+    LaunchedEffect(typedText, touched) {
+        val q = typedText.trim()
         if (!touched || q.isEmpty()) { suggestions = emptyList(); onPage = 0; return@LaunchedEffect }
         delay(150)
         // As Firefox (feature-awesomebar SearchSuggestionProvider.fetch + GeckoViewFetchClient): fetched through Gecko's
@@ -104,7 +130,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
     }
 
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
-        if (!touched || v.text.isBlank()) {
+        if (!touched || typedText.isBlank()) {
             StartPage(b, private, onOpen = { go(it) }, onCustomize = { ui.customize = true }, topInset = if (top) TOP_BAR_SPACE else 0.dp)
         } else {
             // typing: plain white page behind the list (iOS clip 616 f43+), not the grey Start Page background
@@ -112,9 +138,20 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                 // quickWebsiteSearchRow — Settings > Quick Website Search: "wiki einstein" -> search Wikipedia for "einstein".
                 // First row of the list, above "Google Suggestions" (iOS sim 1582); only a tap uses it — the keyboard Go key
                 // still searches the engine for the whole text "wiki einstein" (iOS 1585).
-                val site = if (private) null else b.siteSearchFor(v.text)
+                // topHitRow — iOS/Chrome-style first row: the most-visited page on the domain the field is autofilling
+                // (Browser.autofillHost + frecency), title + grey address; tap opens it. Same setting as autofill.
+                val qt = typedText.trim()
+                val topHost = if (b.prefs.getBoolean("set:safariSuggest", true)) b.autofillHost(qt) else null
+                val topHit = topHost?.let { h -> val bare = h.removePrefix("www.")
+                    b.history.filter { it.profile == b.profile && hostOf(it.url) == bare }.maxByOrNull { b.frecency(it) }?.let { it.title to it.url }
+                        ?: b.bookmarks.firstOrNull { hostOf(it.url) == bare }?.let { it.title to it.url } }
+                if (topHit != null) {
+                    item { Text("Top Hit", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 8.dp, bottom = 4.dp)) }
+                    item { SearchLinkRow(Icons.Filled.Public, topHit.first.ifBlank { topHit.second }, topHit.second, private) { go(topHit.second) } }
+                }
+                val site = if (private) null else b.siteSearchFor(typedText)
                 if (site != null) item {
-                    SearchLinkRow(Icons.Filled.Search, "Search ${site.first.removePrefix("www.")}", "for “${v.text.trim().substringAfter(' ').trim()}”", private) {
+                    SearchLinkRow(Icons.Filled.Search, "Search ${site.first.removePrefix("www.")}", "for “${typedText.trim().substringAfter(' ').trim()}”", private) {
                         val t = b.currentTab ?: b.newTab(b.space, null); b.load(t, site.second); ui.search = false
                     }
                 }
@@ -131,7 +168,7 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.Search, null, Modifier.size(17.dp), tint = ink)
                                 Spacer(Modifier.width(11.dp))
-                                val typed = v.text.trim()
+                                val typed = typedText.trim()
                                 val split = if (typed.isNotEmpty() && s.startsWith(typed, ignoreCase = true)) typed.length else 0
                                 Text(androidx.compose.ui.text.buildAnnotatedString {
                                     withStyle(androidx.compose.ui.text.SpanStyle(color = ink)) { append(s.take(split)) }
@@ -148,7 +185,6 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                 }
                 // recentSearchesSection — Settings > Show Recent Searches: earlier searches that contain the typed text
                 // (clock icon rows, tap = search again). Never shown or saved in Private Browsing.
-                val qt = v.text.trim()
                 val recent = if (private || !b.prefs.getBoolean("set:recentSearches", true)) emptyList()
                     else b.recentSearches.filter { it.contains(qt, ignoreCase = true) && !it.equals(qt, ignoreCase = true) }.take(3)
                 if (recent.isNotEmpty()) {
@@ -158,8 +194,9 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                 // bookmarksHistorySection — Settings > Safari Suggestions: bookmarks then history whose title or address
                 // contains the typed text (globe-style rows: title + grey address), tap opens the page
                 val hits = if (!b.prefs.getBoolean("set:safariSuggest", true) || qt.length < 2) emptyList() else
-                    (b.bookmarks.map { it.title to it.url } + b.history.filter { it.profile == b.profile }.map { it.title to it.url })
-                        .filter { (t, u) -> t.contains(qt, true) || u.contains(qt, true) }.distinctBy { it.second }.take(4)
+                    // most-visited first (frecency); the Top Hit page is not repeated here
+                    (b.bookmarks.map { it.title to it.url } + b.history.filter { it.profile == b.profile }.sortedByDescending { b.frecency(it) }.map { it.title to it.url })
+                        .filter { (t, u) -> (t.contains(qt, true) || u.contains(qt, true)) && u != topHit?.second }.distinctBy { it.second }.take(4)
                 // preloadTopHit — Settings > Search > Preload Top Hit: warm the connection to the top match while typing
                 // (Firefox browser.urlbar.speculativeConnect model, bug 1348275); never in Private Browsing
                 if (hits.isNotEmpty() && !private) b.preconnectTopHit(hits.first().second)
@@ -170,10 +207,10 @@ fun SearchOverlay(b: Browser, ui: Ui, tab: Tab?) {
                 if (onPage > 0) {
                     item { Text("On This Page ($onPage matches)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ios.Secondary, modifier = Modifier.padding(start = 32.dp, top = 14.dp, bottom = 4.dp)) }
                     item {
-                        Row(Modifier.fillMaxWidth().height(52.dp).clickable { ui.search = false; ui.find = v.text.trim() }.padding(start = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().height(52.dp).clickable { ui.search = false; ui.find = typedText.trim() }.padding(start = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.FindInPage, null, Modifier.size(17.dp), tint = if (private) Color.White else Color.Black)
                             Spacer(Modifier.width(11.dp))
-                            Text("Find “${v.text.trim()}”", fontSize = 17.sp, color = if (private) Color.White else Color.Black)
+                            Text("Find “${typedText.trim()}”", fontSize = 17.sp, color = if (private) Color.White else Color.Black)
                         }
                     }
                 }
