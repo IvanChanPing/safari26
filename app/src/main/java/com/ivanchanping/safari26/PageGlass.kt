@@ -467,7 +467,11 @@ internal fun PageGlassSources(state: PageGlassState) {
  * shadows and explicit tweens remain with their callers. Strength preserves the existing More-menu glass fade.
  * Verification: PSI and source/API review; CI/phone must check lens edges, IME, lift, mini and tab-swipe transitions. */
 @Composable
-internal fun Modifier.pageGlass(fallback: Color, shape: Shape = CircleShape, strength: Float = 1f, lensRadius: Dp? = null): Modifier {
+// overlay/rim (item 82, 2026-12-11): the Bottom panel's inner address field is the panel glass plus a slightly darker
+// tint and NO bright rim on iOS (shot 1071 at 3 px/pt: panel 245 -> field 235, edge steps straight from 245 to 235).
+// overlay is drawn over the white tint; rim scales the rim alpha (1 = every other bar, unchanged).
+internal fun Modifier.pageGlass(fallback: Color, shape: Shape = CircleShape, strength: Float = 1f, lensRadius: Dp? = null,
+                                overlay: Color = Color.Transparent, rim: Float = 1f): Modifier {
     val state = LocalPageGlass.current ?: return background(fallback.copy(alpha = fallback.alpha * strength))
     if (Build.VERSION.SDK_INT < 31) return background(fallback.copy(alpha = fallback.alpha * strength))
     return key(state) {
@@ -489,9 +493,10 @@ internal fun Modifier.pageGlass(fallback: Color, shape: Shape = CircleShape, str
                 drawLayer(backdrop)
                 drawRect((if (state.private) Color(0xB33A3A3C) else OvButtonFill).copy(alpha =
                     (if (state.private) 0.70f else OvButtonFill.alpha) * strength))
-                drawOutline(shape.createOutline(size, layoutDirection, this),
+                if (overlay.alpha > 0f) drawRect(overlay.copy(alpha = overlay.alpha * strength))
+                if (rim > 0f) drawOutline(shape.createOutline(size, layoutDirection, this),
                     (if (state.private) Color(0x55FFFFFF) else OvButtonRim).copy(alpha =
-                        (if (state.private) 0.33f else OvButtonRim.alpha) * strength), style = Stroke(0.75.dp.toPx()))
+                        (if (state.private) 0.33f else OvButtonRim.alpha) * strength * rim), style = Stroke(0.75.dp.toPx()))
                 state.log("draw") {
                     val viewport = state.viewport
                     val age = state.frames.filter { viewport?.window(it.crop)?.overlaps(bounds) == true }

@@ -613,7 +613,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).pageGlass(fill, strength = glass), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp)
+                    // shadow + round clip BEFORE animateContentSize: it clips everything after it to its rectangle (no
+                    // option to turn that off), which cut the shadow off square under the capsule (CI frame 05-tb-hist)
+                    .shadow(12.dp * glass, CircleShape).clip(CircleShape).animateContentSize(tween(Dur.MENU, easing = IosEase)).pageGlass(fill, strength = glass), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).combinedClickable(enabled = b.canGoBack(tab) && m < 0.5f,
                         onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { b.goBack(tab) }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (b.canGoBack(tab)) ink else Ios.Disabled)
@@ -679,8 +682,11 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                             Spacer(Modifier.width(4.dp))
                             Text(words, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink), maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        } else Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink),
-                            maxLines = 1, modifier = Modifier.weight(1f))
+                        // barDomain — centred between the page-menu and reload icons like iOS 1481 (was left-aligned and cut
+                        // off mid-word: CI frame 01-start showed "exam" for example.com); ends in … when it doesn't fit
+                        } else Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         // reloadButton (↻) on ordinary pages (iOS 1578); on the engine's results page it is a microphone =
                         // Voice Search (iOS 1557/1585); a stop ✕ while loading
                         Box(Modifier.size(44.dp).clickable(enabled = m < 0.5f) {

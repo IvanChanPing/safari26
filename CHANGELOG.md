@@ -1,5 +1,9 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Bottom layout: the address field inside the big bottom panel is now a slightly darker grey pill with no outline, like iOS, instead of an outlined capsule the same colour as the panel.
+
+- The website name in the address bar is centred between the page-menu and reload icons, and long names end in … instead of being cut off mid-word. The Back/Forward capsule's shadow no longer shows a square edge under it.
+
 - Pull down at the top of a page to reload it: a grey spinner appears above the page, and the page stays pulled down with the spinner turning until it has reloaded. Pages with their own touch handling (maps, games) and a scroll that just flew to the top don't trigger it.
 
 - The glass behind the address bar and toolbar now updates while you scroll, fling or zoom, instead of staying frozen until the page reloads.
