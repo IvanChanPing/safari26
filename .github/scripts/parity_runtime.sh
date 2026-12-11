@@ -18,6 +18,9 @@ for engine in stock custom; do
   bash .github/scripts/uitest.sh || status=1
   mv uitest "evidence/$engine-uitest"
   mkdir -p uitest "evidence/$engine-probes"
+  # Inspect effective settings through the native flags UI, not packaged defaults.
+  python3 .github/scripts/parity_pref.py "$SAFARI26_TEST_PACKAGE" devtools.debugger.remote-enabled read debug-pref "evidence/$engine-probes/debug-pref.json" || status=1
+  python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["after"] == "false"' "evidence/$engine-probes/debug-pref.json" || status=1
   for sample in 1 2 3 4 5; do
     url="http://127.0.0.1:8765/?engine=$engine&sample=$sample"
     adb shell am force-stop "$SAFARI26_TEST_PACKAGE"
@@ -36,12 +39,17 @@ for engine in stock custom; do
   done
   # Vendor ClearKey test uses real encrypted bytes/license update/CDM playback;
   # its permission answer is a physical UI tap and its result is actual page text.
+  # Restore the capability through its intended preference UI; retain the privacy default observation.
+  python3 .github/scripts/parity_pref.py "$SAFARI26_TEST_PACKAGE" media.eme.enabled true eme-opt-in "evidence/$engine-probes/eme-pref.json" || status=1
   python3 .github/scripts/parity_launch.py "$SAFARI26_TEST_PACKAGE" "$SAFARI26_PARITY_SITE/eme.html?engine=$engine&sample=eme-default" 90 > "evidence/$engine-probes/eme-launch.txt" 2>&1 || status=1
   python3 .github/scripts/uidrive.py wait --regex 'Allow This Time|PARITY EME COMPLETE' --secs 180 --name eme-question || status=1
   python3 .github/scripts/uidrive.py tap --text "Allow This Time" --name eme-allow >/dev/null 2>&1 || true
   python3 .github/scripts/uidrive.py wait --text "PARITY EME COMPLETE" --secs 180 --name eme-result || status=1
   adb exec-out screencap -p > "evidence/$engine-probes/eme.png"
   python3 .github/scripts/parity_result.py "$engine" eme-default eme uitest eme-result "evidence/$engine-probes/eme.json" || status=1
+  # Return to the observed pre-test EME choice through the same UI.
+  eme_before=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["before"])' "evidence/$engine-probes/eme-pref.json")
+  python3 .github/scripts/parity_pref.py "$SAFARI26_TEST_PACKAGE" media.eme.enabled "$eme_before" eme-restore "evidence/$engine-probes/eme-pref-restored.json" || status=1
   mv uitest "evidence/$engine-probe-ui"
 done
 # Purpose: compare the same five real app launches/page loads on one ARM64 guest.
