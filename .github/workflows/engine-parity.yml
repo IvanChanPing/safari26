@@ -99,7 +99,9 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;24.0" > evidence/sdk-install.txt
           TOOLS="$ANDROID_HOME/cmdline-tools/24.0/bin"
           "$TOOLS/sdkmanager" --version > evidence/sdk-tools.txt
-          grep -qx '24.0' evidence/sdk-tools.txt
+          # SDK24's compatibility shim reports the Android CLI version, not its package revision.
+          cp "$TOOLS/../source.properties" evidence/sdk-package.properties
+          grep -qx 'Pkg.Revision=24.0' evidence/sdk-package.properties
           yes | "$TOOLS/sdkmanager" --channel=3 "emulators;16969890" "system-images;android-37.0;google_apis;arm64-v8a" "platform-tools" > evidence/emulator-install.txt
           echo no | "$TOOLS/avdmanager" create avd --force -n parity -k "system-images;android-37.0;google_apis;arm64-v8a"
           cp "$HOME/.android/avd/parity.ini" evidence/avd.ini
