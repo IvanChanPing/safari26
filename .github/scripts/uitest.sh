@@ -23,7 +23,11 @@
 # emulator only. Exit 1 if any FAIL (the job is continue-on-error, so the release never waits on it).
 set -uo pipefail
 mkdir -p uitest
-PKG=com.ivanchanping.safari26
+# Purpose: run the unchanged suite against isolated ARM64 parity packages as well as shipping CI.
+# Invocation: parity workflow supplies package/APK; build.yml keeps the existing defaults.
+# Contract: activity namespace stays fixed when applicationId has a suffix. Verification: saved launch/dump evidence.
+PKG=${SAFARI26_TEST_PACKAGE:-com.ivanchanping.safari26}
+APK=${SAFARI26_TEST_APK:-safari26-test-x86_64.apk}
 D() { python3 .github/scripts/uidrive.py "$@" | tee -a uitest/steps.txt; return "${PIPESTATUS[0]}"; }
 n=0
 shot() { n=$((n + 1)); timeout 15s adb exec-out screencap -p > "uitest/$(printf '%02d' "$n")-$1.png" 2>/dev/null; }
@@ -34,7 +38,7 @@ back() { timeout 5s adb shell input keyevent KEYCODE_BACK; }
 swipe() { timeout 10s adb shell input swipe "$@"; }
 # front: bring the app back without a new tab; Settings: Compact has the ••• (More) button, Top/Bottom open the same
 # menu by long-pressing Tabs (Layouts.kt). Back counts are exact: 1 closes Settings from its main page, 2 from a subpage.
-front() { timeout 15s adb shell am start -n "$PKG/.MainActivity" >> uitest/launch.txt 2>&1; }
+front() { timeout 15s adb shell am start -n "$PKG/com.ivanchanping.safari26.MainActivity" >> uitest/launch.txt 2>&1; }
 open_settings() {
   front
   { D tap --desc More --name "$1-more" || D tap --desc Tabs --long --name "$1-tabs"; } && D tap --text "Safari Settings" --name "$1-settings"
@@ -43,7 +47,7 @@ open_settings() {
 adb logcat -v threadtime > uitest/logcat.txt 2>&1 &
 logcat_pid=$!
 note "install"
-timeout 90s adb install -r safari26-test-x86_64.apk   # test package: its Diag replies are read on the box >> uitest/steps.txt 2>&1 || { result FAIL install; exit 1; }
+timeout 90s adb install -r "$APK"   # test package: its Diag replies are read on the box >> uitest/steps.txt 2>&1 || { result FAIL install; exit 1; }
 open_url https://example.com
 # first start: the Strongest Protection sheet; answer Not Now like a user who keeps the default
 D wait --text "Not Now" --secs 40 --name start-sheet && D tap --text "Not Now" --name start-notnow

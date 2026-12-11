@@ -60,6 +60,17 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Purpose: isolate the engine A/B experiment from every installed shipping package.
+        // Invocation: engine-parity.yml, assembleParity with -PparityEngine=stock|custom.
+        // Contract: same R8/signing as release; only this build type receives a suffix or engine substitution.
+        // Verification: CI records package ID, signer, resolved dependency and packaged native hashes.
+        create("parity") {
+            initWith(getByName("release"))
+            val engine = providers.gradleProperty("parityEngine").orElse("stock").get()
+            require(engine in setOf("stock", "custom"))
+            applicationIdSuffix = ".engineparity.$engine"
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -74,6 +85,20 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         // Compress native libs in the APK (download size ~half; Android extracts them at install).
         jniLibs.useLegacyPackaging = true
+    }
+}
+
+// Purpose: resolve the candidate's actual Maven coordinate only for the isolated parity build type.
+// Invocation: -PparityEngine=custom; parityMaven supplies a CI-downloaded, hash-checked local repository.
+// Contract: release/debug retain libs.geckoview; no file dependency discards the candidate's transitive metadata.
+// Verification: CI dependency report and APK libxul comparison against the selected AAR.
+if (providers.gradleProperty("parityEngine").orNull == "custom") {
+    configurations.matching { it.name.startsWith("parity", ignoreCase = true) }.configureEach {
+        resolutionStrategy.dependencySubstitution {
+            substitute(module("org.mozilla.geckoview:geckoview")).using(
+                module("org.mozilla.geckoview:geckoview-default-omni:162.0.20261211131736-SNAPSHOT")
+            )
+        }
     }
 }
 

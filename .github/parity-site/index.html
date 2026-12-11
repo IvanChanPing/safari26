@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- Purpose: real page/gesture probes for the isolated engine comparison.
+     Invocation: parity_runtime.sh opens this runner-hosted page in Safari26 and taps Run engine checks.
+     Contract: results are page text captured by uiautomator; no remote telemetry or production changes.
+     Verification: CI retains JSON, screenshots and XML for each engine/sample.
+     Visual: sticky white test panel, blue Run engine checks button, video and result text above a tall scroll area. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine parity</title>
+<style>
+body { margin: 0; font: 16px sans-serif; background: white; color: black; }
+main { position: sticky; top: 0; background: white; padding: 8px; }
+button { background: #1677ed; color: white; padding: 14px; border: 0; }
+video { width: 120px; height: 80px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+</style>
+<main><h1 id="heading">Engine checks</h1><button id="run">Run engine checks</button>
+<video id="video" muted playsinline></video><p id="status">READY</p><pre id="result"></pre></main>
+<div style="height:2400px">Scroll to collapse the toolbar, then run the checks.</div>
+<script>
+"use strict";
+const query = new URLSearchParams(location.search);
+const engine = query.get("engine");
+const sample = query.get("sample");
+document.getElementById("heading").textContent = `Engine checks ${engine} ${sample}`;
+const screens = [];
+function captureScreen() {
+  screens.push({screenHeight: screen.height, innerHeight, outerHeight, width: screen.width, dpr: devicePixelRatio});
+}
+addEventListener("resize", captureScreen);
+captureScreen();
+function deadline(promise, milliseconds) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("deadline")), milliseconds);
+    promise.then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
+  });
+}
+async function media(name) {
+  const video = document.getElementById("video");
+  video.src = name;
+  await deadline(video.play(), 45000);
+  await deadline(new Promise((resolve, reject) => {
+    const update = () => {
+      if (video.currentTime >= 0.1 && video.videoWidth > 0) {
+        video.removeEventListener("timeupdate", update);
+        resolve();
+      }
+    };
+    video.addEventListener("timeupdate", update);
+    video.addEventListener("error", () => reject(new Error(String(video.error?.code))), {once: true});
+    update();
+  }), 45000);
+  const result = {pass: true, width: video.videoWidth, height: video.videoHeight, time: video.currentTime};
+  video.pause();
+  return result;
+}
+document.getElementById("run").onclick = async () => {
+  document.getElementById("run").disabled = true;
+  document.getElementById("status").textContent = "RUNNING";
+  captureScreen();
+  const result = {engine, sample, screens, userAgent: navigator.userAgent, language: navigator.languages};
+  const probe = async (name, action) => {
+    try { result[name] = await action(); } catch (e) { result[name] = {pass: false, error: String(e)}; }
+  };
+  await probe("webm", () => media("gizmo.webm"));
+  await probe("mp4", () => media("gizmo-short.mp4"));
+  await probe("audio", async () => {
+    const audio = new OfflineAudioContext(1, 4096, 44100);
+    const oscillator = audio.createOscillator();
+    oscillator.connect(audio.destination); oscillator.start();
+    const samples = (await audio.startRendering()).getChannelData(0);
+    const energy = samples.reduce((sum, n) => sum + n * n, 0);
+    return {pass: Number.isFinite(energy) && energy > 0, energy};
+  });
+  await probe("canvas", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 8;
+    const ctx = canvas.getContext("2d");
+    ctx.fillRect(0, 0, 8, 8);
+    return {pass: ctx.getImageData(0, 0, 8, 8).data.length === 256, exportLength: canvas.toDataURL().length};
+  });
+  await probe("eme", async () => {
+    if (!navigator.requestMediaKeySystemAccess) return {available: false};
+    const access = await deadline(navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{
+      initDataTypes: ["cenc"], videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}]
+    }]), 30000);
+    return {available: true, keySystem: access.keySystem};
+  });
+  result.navigation = performance.getEntriesByType("navigation").map(n => ({
+    duration: n.duration, domContentLoaded: n.domContentLoadedEventEnd - n.startTime,
+    load: n.loadEventEnd - n.startTime, response: n.responseEnd - n.startTime
+  }));
+  result.webgl = !!document.createElement("canvas").getContext("webgl");
+  result.webgl2 = !!document.createElement("canvas").getContext("webgl2");
+  result.screenPass = screens.every(s => s.screenHeight >= s.innerHeight);
+  document.getElementById("result").textContent = "PARITY_RESULT " + JSON.stringify(result);
+  document.getElementById("status").textContent = "PARITY CHECKS COMPLETE";
+};
+</script>
