@@ -152,7 +152,9 @@ class Group(val id: String, name: String) { var name by mutableStateOf(name) }
 /** One back-history entry: [index] is its slot in Gecko's history list, passed to GeckoSession.gotoHistoryIndex. */
 data class HistEntry(val title: String, val url: String, val index: Int)
 data class Bookmark(val id: Long, val title: String, val url: String, val folder: String, val added: Long = System.currentTimeMillis())
-data class Visit(val title: String, val url: String, val time: Long, val profile: String = "")
+/** visits — the last visit times of this URL, newest first, at most 10 (Firefox places.frecency.pages.numSampledVisits = 10);
+ *  older saves had one time per URL, so they load as listOf(time). Feeds Browser.frecency (history autofill, Top Hit). */
+data class Visit(val title: String, val url: String, val time: Long, val profile: String = "", val visits: List<Long> = listOf(time))
 
 /** A Safari Profile (ProfileUi.kt): own tabs (space "p:<id>"), own cookies/storage (GeckoView contextId = id), own history.
  *  id "" = Personal, created automatically with the first extra profile. icon / color index profileIcons / profileColors. */
@@ -650,6 +652,28 @@ class Browser(val ctx: Context) {
         if (!t.private) save()
     }
 
+    // ---------------------------------------------------------------- history autofill (Search.kt onQueryEdit / Top Hit)
+    /** frecency — Firefox's current page score: each of the last 10 visits counts 100 x 0.5^(age / 30 days)
+     *  (StaticPrefList places.frecency.pages.halfLifeDays = 30, numSampledVisits = 10; the older bucket scheme 100/70/50/30/10
+     *  is in browser/components/urlbar/docs/ranking-legacy.md). So a site visited often and lately ranks first. */
+    fun frecency(v: Visit, now: Long = System.currentTimeMillis()): Double =
+        v.visits.take(10).sumOf { 100.0 * Math.pow(0.5, (now - it).coerceAtLeast(0L) / 86_400_000.0 / 30.0) }
+
+    /** autofillHost — the domain to complete inline for [typed] (Firefox InlineAutocompleteEditText model: only a
+     *  domain prefix, no space, no "/"). Scores add up per domain over this profile's history; a bookmarked domain gets
+     *  +75 (our stand-in for Firefox's bookmarkVisitBonus 75). "www." stays only if the user typed it. null = no match. */
+    fun autofillHost(typed: String): String? {
+        val t = typed.trim().lowercase()
+        if (t.isEmpty() || t.contains(' ') || t.contains('/')) return null
+        val www = t.startsWith("www.")
+        val now = System.currentTimeMillis()
+        val score = HashMap<String, Double>()
+        history.filter { it.profile == profile }.forEach { v -> hostOf(v.url).takeIf { it.isNotBlank() }?.let { h -> score[h] = (score[h] ?: 0.0) + frecency(v, now) } }
+        bookmarks.forEach { bm -> hostOf(bm.url).takeIf { it.isNotBlank() }?.let { h -> score[h] = (score[h] ?: 0.0) + 75.0 } }
+        val best = score.entries.filter { (h, _) -> (if (www) "www.$h" else h).startsWith(t) }.maxByOrNull { it.value }?.key ?: return null
+        return if (www) "www.$best" else best
+    }
+
     fun toUrl(input: String, private: Boolean = space == SPACE_PRIVATE): String {
         val s = input.trim()
         if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(s) || s.startsWith("about:")) return s
@@ -831,8 +855,11 @@ class Browser(val ctx: Context) {
                     (flags and GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR) != 0) return GeckoResult.fromValue(false)
                 if (t.private || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("moz-extension:") || url.startsWith("resource:")) return GeckoResult.fromValue(false)
                 main.post {
+                    // keep this URL's earlier visit times (up to 10) so often-visited sites rank first in autofill
+                    val prev = history.firstOrNull { it.url == url }
                     history.removeAll { it.url == url }
-                    history.add(0, Visit(t.title.ifBlank { hostOf(url) }, url, System.currentTimeMillis(), profileOfSpace(t.groupId)))
+                    val now = System.currentTimeMillis()
+                    history.add(0, Visit(t.title.ifBlank { hostOf(url) }, url, now, profileOfSpace(t.groupId), (listOf(now) + (prev?.visits ?: emptyList())).take(10)))
                     while (history.size > 300) history.removeAt(history.lastIndex)
                     save()
                 }
@@ -1326,7 +1353,7 @@ class Browser(val ctx: Context) {
         fun list(l: List<Bookmark>) = JSONArray().apply { l.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("f", it.folder).put("a", it.added)) } }
         o.put("bookmarks", list(bookmarks)); o.put("reading", list(readingList)); o.put("closed", list(recentlyClosed))
         o.put("folders", JSONArray(folders.toList()))
-        o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time).put("p", it.profile)) } })
+        o.put("history", JSONArray().apply { history.forEach { put(JSONObject().put("t", it.title).put("u", it.url).put("w", it.time).put("p", it.profile).put("v", JSONArray(it.visits))) } })
         o.put("downloads", JSONArray().apply { downloads.forEach { put(JSONObject().put("n", it.name).put("u", it.uri ?: "").put("m", it.mime).put("t", it.time)) } })
         // Tab session states go to their own file, written atomically off the main thread (Firefox SessionStorage uses
         // AtomicFile too). Same order as the saved "tabs" list; private tabs are never written.
@@ -1388,7 +1415,7 @@ class Browser(val ctx: Context) {
             }
             loadThumbs()
             o.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) folders.add(a.getString(i)) }
-            o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"), it.optString("p"))) } }
+            o.optJSONArray("history")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { history.add(Visit(it.optString("t"), it.optString("u"), it.optLong("w"), it.optString("p"), it.optJSONArray("v")?.let { v -> List(v.length()) { i -> v.optLong(i) } }?.takeIf { v -> v.isNotEmpty() } ?: listOf(it.optLong("w")))) } }
             val dayAgo = System.currentTimeMillis() - 86_400_000L
             val keepDay = prefs.getString("set:dlExpire", "After one day") == "After one day"
             o.optJSONArray("downloads")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let {

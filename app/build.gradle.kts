@@ -33,7 +33,12 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "x86_64")
+            // Purpose: parity compares ARM64 only; shipping ABI selection is unchanged.
+            // Invocation: CI passes parityEngine for both A/B packages.
+            // Contract: never assemble an unsupported x86 parity package.
+            // Verification: CI APK badging and guest ABI receipts.
+            if (providers.gradleProperty("parityEngine").isPresent) include("arm64-v8a")
+            else include("arm64-v8a", "x86_64")
             isUniversalApk = false
         }
     }
@@ -89,14 +94,14 @@ android {
 }
 
 // Purpose: resolve the candidate's actual Maven coordinate only for the isolated parity build type.
-// Invocation: -PparityEngine=custom; parityMaven supplies a CI-downloaded, hash-checked local repository.
+// Invocation: -PparityEngine=custom; parityMaven and parityCoordinate come from the verified CI publication.
 // Contract: release/debug retain libs.geckoview; no file dependency discards the candidate's transitive metadata.
 // Verification: CI dependency report and APK libxul comparison against the selected AAR.
 if (providers.gradleProperty("parityEngine").orNull == "custom") {
     configurations.matching { it.name.startsWith("parity", ignoreCase = true) }.configureEach {
         resolutionStrategy.dependencySubstitution {
             substitute(module("org.mozilla.geckoview:geckoview")).using(
-                module("org.mozilla.geckoview:geckoview-default-omni:162.0.20261211131736-SNAPSHOT")
+                module(providers.gradleProperty("parityCoordinate").get())
             )
         }
     }

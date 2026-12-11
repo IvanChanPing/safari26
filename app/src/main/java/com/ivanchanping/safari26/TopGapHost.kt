@@ -31,6 +31,15 @@ package com.ivanchanping.safari26
  *  - bind is idempotent for unchanged inputs: onGap recomposes BrowserScreen, whose SideEffect calls bind on every
  *    animation frame. Only a new page/layout/height cancels the 150 ms easing animation, not that feedback.
  * Verification: source/phone-trace review only; compile and gesture tests belong in GitHub CI.
+ * 2026-12-11 pullToRefresh (journal item 84, user "pull down to refresh"): a down-drag at the page top (after the Top
+ * layout's gap is fully open) pulls the page further down, an iOS-style 8-spoke activity indicator appears in the band
+ * above it, and lifting past ARM reloads; the band stays open with a spinning indicator until BrowserScreen sees the reload
+ * finish (Tab.loading) and calls endRefresh. Gate (Mozilla NestedGeckoView/SwipeRefreshFeature + bugs 1807072/1917935):
+ * only a drag that STARTS at the top may pull, Gecko must say the touch can overscroll the top (respects page touch
+ * handlers and CSS overscroll-behavior), and not within PULL_COOLDOWN_MS of a fling arriving at the top (Chrome's
+ * cooldown). Not copied from iOS on purpose: the page moves 1:1 with the finger, no rubber-band resistance — Gecko gets
+ * every touch offset by how far the view moved, so moving less than the finger would make Gecko draw its own overscroll
+ * at the same time. ARM/HOLD sizes are ours, not measured from iOS. Diag "ptr ..." lines. Phone UNVERIFIED.
  */
 
 import android.content.Context
@@ -86,6 +95,7 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
         set(v) {
             val arrived = v && !field
             field = v
+            if (arrived) atTopSince = android.os.SystemClock.uptimeMillis()
             if (arrived && !dragging && height > 0 && visible < height) {
                 Diag.log("DBG/topgap backToTop visible=$visible -> $height")
                 snapAnim.cancel(); snapAnim.setIntValues(visible, height); snapAnim.start()
@@ -128,13 +138,99 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
         return d.isTouchHandlingUnknown() || d.canScrollToBottom() || d.canScrollToTop()
     }
 
-    init { addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+    // ---- pullToRefresh state (see file header)
+    private val dp = context.resources.displayMetrics.density
+    private val armPx = (64 * dp).toInt()        // pulled this far when the finger lifts = reload
+    private val holdPx = (52 * dp).toInt()       // band kept open under the indicator while the page reloads
+    private var pull = 0                         // px the page sits below its normal place
+    private var pullOk = false                   // this drag may pull (decided when it starts)
+    private var armed = false
+    private var atTopSince = 0L                  // uptime when the page last arrived at its top on its own
+    /** A pull-to-refresh reload is running (band held open until endRefresh). */
+    var refreshing = false
+        private set
+    var onRefresh: () -> Unit = {}
+    var onRefreshing: (Boolean) -> Unit = {}
+    private var spin = 0f
+    private val pullAnim = android.animation.ValueAnimator().apply {
+        interpolator = android.view.animation.DecelerateInterpolator(); duration = 250L
+        addUpdateListener { pull = it.animatedValue as Int; apply() }
+    }
+    private val spinAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 800L; repeatCount = android.animation.ValueAnimator.INFINITE
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener { spin = it.animatedValue as Float; invalidate() }
+    }
+    private val spoke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = android.graphics.Paint.Cap.ROUND; strokeWidth = 2.2f * dp; color = 0xFF8E8E93.toInt()
+    }
+
+    init {
+        addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        setWillNotDraw(false)
+    }
+
+    /** drawIndicator — iOS-style 8-spoke activity indicator centred in the band above the pulled page. Drawn before the
+     *  page, so where they overlap the page covers it. Pulling reveals spokes one by one; refreshing spins them. */
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        if (pull > 0) {
+            val cx = width / 2f
+            val cy = visible + minOf(pull, holdPx) / 2f
+            val shown = if (refreshing) 8 else ((pull.toFloat() / armPx) * 8).toInt().coerceIn(0, 8)
+            val fade = (pull / (holdPx * 0.6f)).coerceIn(0f, 1f)
+            val head = (spin * 8).toInt() % 8
+            for (i in 0 until shown) {
+                val a = Math.toRadians(-90.0 + i * 45.0)
+                val c = Math.cos(a).toFloat(); val s = Math.sin(a).toFloat()
+                val tone = if (refreshing) 1f - ((head - i + 8) % 8) / 8f * 0.75f else 1f
+                spoke.alpha = (255 * fade * tone).toInt()
+                canvas.drawLine(cx + c * 5f * dp, cy + s * 5f * dp, cx + c * 9.5f * dp, cy + s * 9.5f * dp, spoke)
+            }
+        }
+        super.dispatchDraw(canvas)
+    }
+
+    private fun animatePull(to: Int) {
+        pullAnim.cancel()
+        if (to == pull) return
+        pullAnim.setIntValues(pull, to); pullAnim.start()
+    }
+
+    /** pullStep — finger down: the page follows 1:1; finger up: the pull is given back first. */
+    private fun pullStep(dy: Int, consumed: IntArray): Boolean {
+        if (dy == 0 || (dy > 0 && pull == 0)) return false
+        pullAnim.cancel()
+        val c = if (dy < 0) dy else minOf(dy, pull)
+        pull -= c
+        consumed[1] = c
+        if (!armed && !refreshing && pull >= armPx) {
+            armed = true
+            performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            Diag.log("ptr armed pull=$pull")
+        } else if (armed && pull < armPx) armed = false
+        apply()
+        return true
+    }
+
+    /** endRefresh — the reload finished (or gave up): close the band. */
+    fun endRefresh() {
+        if (!refreshing) return
+        refreshing = false; spinAnim.cancel(); onRefreshing(false)
+        Diag.log("ptr end pull=$pull dragging=$dragging")
+        if (!dragging) animatePull(0)
+    }
+
+    private fun cancelPull() {
+        pullAnim.cancel(); pull = 0; armed = false
+        if (refreshing) { refreshing = false; spinAnim.cancel(); onRefreshing(false) }
+    }
 
     /** bind — set the gap height for the current layout/tab. [reset] opens it fully (new page / tab switch).
      *  Unchanged Compose SideEffects must not cancel the animation whose onGap callback caused recomposition. */
     fun bind(h: Int, reset: Boolean) {
         if (!reset && appliedHeight == h.coerceAtLeast(0)) return
         snapAnim.cancel()
+        if (reset) cancelPull()   // new page / tab: drop any pull-to-refresh band
         val wasOpen = visible >= height
         height = h.coerceAtLeast(0)
         visible = if (reset || wasOpen) height else visible.coerceIn(0, height)
@@ -143,24 +239,42 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     }
 
     private fun apply() {
-        page.translationY = visible.toFloat()
+        page.translationY = (visible + pull).toFloat()
         page.setVerticalClipping(visible - height)
         onGap(visible)
+        invalidate()
     }
 
+    // height 0 (Compact / Bottom layouts) still accepts the drag: pull-to-refresh works in every layout
     override fun onStartNestedScroll(child: View, target: View, axes: Int, type: Int): Boolean =
-        height > 0 && target === page && axes and ViewCompat.SCROLL_AXIS_VERTICAL != 0
+        target === page && axes and ViewCompat.SCROLL_AXIS_VERTICAL != 0
 
     override fun onNestedScrollAccepted(child: View, target: View, axes: Int, type: Int) {
         helper.onNestedScrollAccepted(child, target, axes, type)
         snapAnim.cancel(); dragInput = page.inputResultDetail; snapAfter = type == ViewCompat.TYPE_TOUCH
         dragging = true; startVisible = visible
         pulledDown = false
+        pullAnim.cancel(); armed = false
+        // Firefox/Chrome rule: decided at the start of the drag (see file header)
+        pullOk = rootAtTop && dragInput.canOverscrollTop() &&
+            android.os.SystemClock.uptimeMillis() - atTopSince >= PULL_COOLDOWN_MS
         dbgDownDy = 0; dbgUpDy = 0; dbgBlockedReopen = 0; dbgBlockedClose = 0
     }
 
     override fun onStopNestedScroll(target: View, type: Int) {
         helper.onStopNestedScroll(target, type)
+        if (pull > 0 && !pullAnim.isRunning) {
+            val to = when {
+                armed && !refreshing -> {
+                    refreshing = true; spinAnim.start(); onRefreshing(true); onRefresh(); holdPx
+                }
+                refreshing && pull >= holdPx / 2 -> holdPx
+                else -> 0
+            }
+            Diag.log("ptr lift pull=$pull armed=$armed refreshing=$refreshing input=${dragInput.inputResult} -> $to")
+            animatePull(to)
+        }
+        armed = false
         if ((snapAfter || type == ViewCompat.TYPE_NON_TOUCH) && height > 0 && visible < height) {
             val scrolls = pageScrolls()
             val atTop = pageAtTop()
@@ -179,7 +293,10 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     }
 
     override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray, type: Int) {
-        if (height <= 0 || target !== page || !page.singlePointer || page.shouldPinOnScreen()) return
+        if (target !== page || !page.singlePointer || page.shouldPinOnScreen()) return
+        // pullToRefresh first: an existing pull is given back before anything else; a new one needs the gap fully open
+        if ((pull > 0 || (dy < 0 && pullOk && visible >= height && pageAtTop())) && pullStep(dy, consumed)) return
+        if (height <= 0) return
         if (dy < 0) pulledDown = true
         if (dy > 0) dbgUpDy += dy else dbgDownDy -= dy
         val c = when {
@@ -197,4 +314,9 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     override fun onNestedScroll(target: View, dxConsumed: Int, dyConsumed: Int, dxUnconsumed: Int, dyUnconsumed: Int, type: Int, consumed: IntArray) {}
     override fun onNestedScroll(target: View, dxConsumed: Int, dyConsumed: Int, dxUnconsumed: Int, dyUnconsumed: Int, type: Int) {}
     override fun getNestedScrollAxes(): Int = helper.nestedScrollAxes
+
+    private companion object {
+        /** No pull for this long after the page arrived at its top on its own (Chrome-style cooldown, bug 1807072). */
+        const val PULL_COOLDOWN_MS = 400L
+    }
 }

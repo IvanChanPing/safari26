@@ -245,7 +245,8 @@ private fun AddressContent(ui: Ui, tab: Tab?, private: Boolean, ink: Color, word
                 Text(words, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink), maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             } else Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center),
-                maxLines = 1, modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,   // … instead of a mid-word cut
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
             // reload ↻ / stop ✕ while loading / the Voice Search microphone on the engine's results page (iOS 1557, 1596)
             Box(Modifier.align(Alignment.CenterEnd).size(44.dp).clickable { if (tab.loading) tab.session?.stop() else if (words != null) onVoice() else tab.session?.reload() }, contentAlignment = Alignment.Center) {
                 Icon(if (tab.loading) Icons.Filled.Close else if (words != null) Icons.Filled.Mic else Icons.Filled.Refresh,
@@ -317,7 +318,11 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
             Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
                 .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
-                .pageGlass(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m))
+                // addressField tint (item 82): full panel = darker grey pill with no rim (iOS 1071: ~4 % darker than the
+                // panel); the rim fades back in as it becomes the mini pill
+                .pageGlass(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m),
+                    overlay = (if (private) Color(0x33FFFFFF) else Color(0x0A000000)).copy(
+                        alpha = (if (private) 0.2f else 0.04f) * (1f - m)), rim = m)
                 .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
                 if (m > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = m }, verticalAlignment = Alignment.CenterVertically) {
@@ -345,7 +350,7 @@ private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modif
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).fillMaxSize().shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(CircleShape).pageGlass(pillFill).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.text.BasicTextField(ui.query, { ui.query = it; ui.queryTouched = true }, singleLine = true,
+            androidx.compose.foundation.text.BasicTextField(ui.query, { onQueryEdit(b, ui, it); ui.queryTouched = true }, singleLine = true,
                 textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
                     imeAction = androidx.compose.ui.text.input.ImeAction.Go),

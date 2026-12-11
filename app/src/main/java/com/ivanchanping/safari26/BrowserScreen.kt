@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -92,6 +93,8 @@ class Ui {
     // the address pill's text while it is the search field (the pill itself becomes the field — user 2026-12-09)
     var query by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
     var queryTouched by mutableStateOf(false)
+    // queryCompletion — where the inline history autofill starts in [query] (-1 = none); see Search.kt onQueryEdit
+    var queryCompletion by mutableIntStateOf(-1)
     var find by mutableStateOf<String?>(null)          // non-null = find bar open (initial text)
     var selection by mutableStateOf<org.mozilla.geckoview.GeckoSession.SelectionActionDelegate.Selection?>(null)   // iOS selection bar (SelectionBar.kt)
     var overview by mutableStateOf(false)
@@ -181,7 +184,21 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // pageHost — parent that owns the Top layout's top gap (TopGapHost.kt); topGapPx = how much of it shows right now
     LaunchedEffect(b.androidAutofill) { pageView.setAutofillEnabled(b.androidAutofill); Diag.log("androidAutofill ${b.androidAutofill}") }
     var topGapPx by remember { mutableIntStateOf(0) }
-    val pageHost = remember { TopGapHost(ctx, pageView).apply { onGap = { topGapPx = it } } }
+    // ptrOn — a pull-to-refresh reload is running (TopGapHost pullToRefresh: grey 8-spoke spinner in a band above the page)
+    var ptrOn by remember { mutableStateOf(false) }
+    val pageHost = remember { TopGapHost(ctx, pageView).apply {
+        onGap = { topGapPx = it }
+        onRefreshing = { ptrOn = it }
+        onRefresh = { b.currentTab?.session?.reload(); Diag.log("ptr reload ${b.currentTab?.host}") }
+    } }
+    // pullToRefresh end — keep the band open until the reload has started and finished (Tab.loading), then close it
+    LaunchedEffect(ptrOn) {
+        if (!ptrOn) return@LaunchedEffect
+        val started = kotlinx.coroutines.withTimeoutOrNull(1500) { snapshotFlow { b.currentTab?.loading == true }.first { it } }
+        val done = kotlinx.coroutines.withTimeoutOrNull(20000) { snapshotFlow { b.currentTab?.loading == true }.first { !it } }
+        Diag.log("ptr loaded started=${started != null} done=${done != null}")
+        pageHost.endRefresh()
+    }
     val fade = remember { Animatable(1f) }
     val widthPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
     LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
@@ -596,7 +613,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).pageGlass(fill, strength = glass), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp)
+                    // shadow + round clip BEFORE animateContentSize: it clips everything after it to its rectangle (no
+                    // option to turn that off), which cut the shadow off square under the capsule (CI frame 05-tb-hist)
+                    .shadow(12.dp * glass, CircleShape).clip(CircleShape).animateContentSize(tween(Dur.MENU, easing = IosEase)).pageGlass(fill, strength = glass), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).combinedClickable(enabled = b.canGoBack(tab) && m < 0.5f,
                         onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { b.goBack(tab) }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (b.canGoBack(tab)) ink else Ios.Disabled)
@@ -623,7 +643,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 if (ui.search) {
                     // the pill IS the search field now: whole URL selected, ⊗ clear inside
                     Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.text.BasicTextField(ui.query, { ui.query = it; ui.queryTouched = true }, singleLine = true,
+                        androidx.compose.foundation.text.BasicTextField(ui.query, { onQueryEdit(b, ui, it); ui.queryTouched = true }, singleLine = true,
                             textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
                                 imeAction = androidx.compose.ui.text.input.ImeAction.Go),
@@ -662,8 +682,11 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                             Spacer(Modifier.width(4.dp))
                             Text(words, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink), maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        } else Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink),
-                            maxLines = 1, modifier = Modifier.weight(1f))
+                        // barDomain — centred between the page-menu and reload icons like iOS 1481 (was left-aligned and cut
+                        // off mid-word: CI frame 01-start showed "exam" for example.com); ends in … when it doesn't fit
+                        } else Text(tab!!.host.ifBlank { tab.url ?: "" }, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ink,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         // reloadButton (↻) on ordinary pages (iOS 1578); on the engine's results page it is a microphone =
                         // Voice Search (iOS 1557/1585); a stop ✕ while loading
                         Box(Modifier.size(44.dp).clickable(enabled = m < 0.5f) {

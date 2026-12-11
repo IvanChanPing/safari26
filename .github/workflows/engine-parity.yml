@@ -36,12 +36,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 48784743235 -R IvanChanPing/safari26-gecko -n geckoview-arm64-a1 -D "$RUNNER_TEMP/engine"
-          M=$(find "$RUNNER_TEMP/engine" -type d -path '*/org/mozilla/geckoview' -print -quit)
-          test -n "$M"
-          M="${M%/org/mozilla/geckoview}"
-          python3 .github/scripts/parity_prepare.py "$M" evidence
+          gh run download 48864783444 -R IvanChanPing/safari26-gecko -n geckoview-stock-overlay-arm64 -D "$RUNNER_TEMP/engine"
+          M="$RUNNER_TEMP/engine/maven"
+          C=$(python3 .github/scripts/parity_overlay.py "$RUNNER_TEMP/engine" evidence)
+          test "$C" = org.mozilla.geckoview:geckoview-default-omni:162.0.stock-overlay-25a881f42ed5
           echo "PARITY_MAVEN=$M" >> "$GITHUB_ENV"
+          echo "PARITY_COORDINATE=$C" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build isolated R8 package
         env:
@@ -50,7 +50,7 @@ jobs:
         run: |
           test -n "$SAFARI26_DIAG_HOST"
           args=("-PparityEngine=$ENGINE")
-          if [ "$ENGINE" = custom ]; then args+=("-PparityMaven=$PARITY_MAVEN"); fi
+          if [ "$ENGINE" = custom ]; then args+=("-PparityMaven=$PARITY_MAVEN" "-PparityCoordinate=$PARITY_COORDINATE"); fi
           ./gradlew --no-daemon "${args[@]}" :app:assembleParity
           ./gradlew --no-daemon "${args[@]}" :app:dependencies --configuration parityRuntimeClasspath > evidence/dependencies.txt
           cp app/build/outputs/apk/parity/app-arm64-v8a-parity.apk "parity-$ENGINE.apk"
@@ -128,11 +128,28 @@ jobs:
           # This beta requires an AVD even for its version path; retain the actual boot banner below.
           "$E" -avd parity -accel off -gpu lavapipe -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -memory 4096 -cores 3 -verbose > evidence/emulator.log 2>&1 &
           EMU=$!
-          trap 'kill "$EMU" 2>/dev/null || true' EXIT
+          # Purpose: retain the guest's own failure evidence before stopping it.
+          # Invocation: every runtime exit, including a failed readiness command.
+          # Contract: bounded captures; preserve the original status; artifact step
+          # uploads these files automatically. No profile or permission edits.
+          # Verification: uploaded logcat, screenshot and process dump on next CI.
+          finish_emulator() {
+            code=$?
+            set +e
+            timeout 60 adb logcat -d -t 4000 -v threadtime > evidence/guest-final-logcat.txt 2>&1
+            timeout 60 adb exec-out screencap -p > evidence/guest-final-screen.png
+            timeout 60 adb shell dumpsys activity processes > evidence/guest-final-processes.txt 2>&1
+            kill "$EMU" 2>/dev/null
+            exit "$code"
+          }
+          trap finish_emulator EXIT
           timeout 1800 adb wait-for-device
-          # Native Binder service waits block on readiness, without polling a process or sleeping in a loop.
+          # Package Binder readiness then a completed UI launch: global broadcast
+          # idleness is not app readiness (48857992492 spent its boot waiting there).
+          # The 30-minute outer limits allow software CPU cold boot to settle.
           timeout 1800 adb shell cmd -w package path android > evidence/package-ready.txt
-          timeout 1800 adb shell cmd -w activity wait-for-broadcast-idle > evidence/activity-ready.txt
+          timeout 1800 adb shell cmd -w activity start-activity -W -a android.intent.action.MAIN -c android.intent.category.HOME > evidence/home-ready.txt
+          grep -q 'Status: ok' evidence/home-ready.txt
           grep -F 'Version: 37.1.10-16969890' evidence/emulator.log > evidence/emulator-version.txt
           adb shell getprop ro.product.cpu.abi | tr -d '\r' | tee evidence/guest-abi.txt
           grep -qx arm64-v8a evidence/guest-abi.txt

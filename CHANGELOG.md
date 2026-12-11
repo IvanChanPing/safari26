@@ -1,5 +1,15 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Bottom layout: the address field inside the big bottom panel is now a slightly darker grey pill with no outline, like iOS, instead of an outlined capsule the same colour as the panel.
+
+- The website name in the address bar is centred between the page-menu and reload icons, and long names end in … instead of being cut off mid-word. The Back/Forward capsule's shadow no longer shows a square edge under it.
+
+- Pull down at the top of a page to reload it: a grey spinner appears above the page, and the page stays pulled down with the spinner turning until it has reloaded. Pages with their own touch handling (maps, games) and a scroll that just flew to the top don't trigger it.
+
+- The glass behind the address bar and toolbar now updates while you scroll, fling or zoom, instead of staying frozen until the page reloads.
+
+- Typing in the address bar now fills in sites you visit often (the rest of the address appears highlighted; keep typing to replace it, delete to remove it, Go to open it), with a Top Hit row first in the suggestions. Ranked by how often and how recently you visited, like Firefox.
+
 - The address bar, toolbar and their buttons are now real glass: the web page behind them shows through blurred, with a slight lens bend at the edges on Android 13 and newer (the old plain white look stays when no page picture is ready).
 
 - Adds real browsing on GeckoView 162 with strict privacy, plus Safari-style bar, search, page menus, reader view, link previews, tab groups, private browsing, bookmarks, reading list and history, built as per-ABI APKs signed with the 0.1 key.
@@ -27,6 +37,8 @@
 - 2026-12-11 19:12 Reach parity preference controls through Safari Settings and native Feature Flags Search instead of an unsupported about-page intent; preserve visible-value guards and receipts. Actual UI acceptance remains pending.
 
 - 2026-12-11 19:22 Capture the pinned beta emulator version from the actual AVD boot log after readiness, avoiding its standalone version path that requires an AVD. Runtime acceptance remains pending.
+
+- 2026-12-11 20:09 Merge current app baseline into isolated parity tests, bind verified stock ARM64 overlay publication and native hashes, restrict parity ABI and retain guest startup diagnostics. Syntax and real publication verifier pass; app runtime acceptance remains pending.
 
 ## 0.9 — 2026-12-09
 - Back on a tab that was opened from another tab (a link that opens a new tab, or Open in New Tab) now closes it once its history runs out and takes you back to the tab it came from, like Safari. Works with the Back gesture and the on-screen Back button.
