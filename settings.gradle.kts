@@ -22,8 +22,13 @@ dependencyResolutionManagement {
         // Purpose: consume the CI candidate's full Maven publication, scoped to its distinct module.
         // Invocation: isolated parity job passes -PparityMaven. Contract: never substitutes stock release dependencies.
         // Verification: parity CI dependency report and native hash receipt.
+        // Exclusive routing also prevents snapshot metadata probes against public repositories.
+        // Transitives retain their normal repositories; only this candidate module is local-only.
         providers.gradleProperty("parityMaven").orNull?.let { repo ->
-            maven(repo) { content { includeModule("org.mozilla.geckoview", "geckoview-default-omni") } }
+            exclusiveContent {
+                forRepository { maven(repo) }
+                filter { includeModule("org.mozilla.geckoview", "geckoview-default-omni") }
+            }
         }
     }
 }
