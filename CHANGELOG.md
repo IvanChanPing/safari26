@@ -22,6 +22,8 @@
 
 - 2026-12-11 18:45 Read the installed SDK package revision from source.properties while retaining CLI version evidence, correcting the SDK24 compatibility shim assertion. Runtime acceptance remains pending.
 
+- 2026-12-11 19:04 Use the supported emulator launcher version diagnostic and explicit no-metrics boot option in isolated parity CI; retain software CPU boot settings. Android runtime acceptance remains pending.
+
 ## 0.9 — 2026-12-09
 - Back on a tab that was opened from another tab (a link that opens a new tab, or Open in New Tab) now closes it once its history runs out and takes you back to the tab it came from, like Safari. Works with the Back gesture and the on-screen Back button.
 - Every release now has two packages: safari26.apk (normal, sends no logs) and safari26-test.apk (test build, sends logs).
