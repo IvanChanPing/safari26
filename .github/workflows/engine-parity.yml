@@ -125,8 +125,7 @@ jobs:
           ANDROID_I_WANT_MY_TCG: 'yes'
         run: |
           E=$(cat evidence/emulator-paths.txt)
-          # The launcher owns Goldfish module paths; a raw QEMU child lacks that environment.
-          "$E" -version > evidence/emulator-version.txt
+          # This beta requires an AVD even for its version path; retain the actual boot banner below.
           "$E" -avd parity -accel off -gpu lavapipe -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -memory 4096 -cores 3 -verbose > evidence/emulator.log 2>&1 &
           EMU=$!
           trap 'kill "$EMU" 2>/dev/null || true' EXIT
@@ -134,6 +133,7 @@ jobs:
           # Native Binder service waits block on readiness, without polling a process or sleeping in a loop.
           timeout 1800 adb shell cmd -w package path android > evidence/package-ready.txt
           timeout 1800 adb shell cmd -w activity wait-for-broadcast-idle > evidence/activity-ready.txt
+          grep -F 'Version: 37.1.10-16969890' evidence/emulator.log > evidence/emulator-version.txt
           adb shell getprop ro.product.cpu.abi | tr -d '\r' | tee evidence/guest-abi.txt
           grep -qx arm64-v8a evidence/guest-abi.txt
           adb shell dumpsys media.drm > evidence/platform-drm.txt
