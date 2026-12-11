@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.asAndroidBitmap
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
+import dev.chrisbanes.haze.hazeSource
 
 /**
  * BrowserScreen.kt — the main Safari screen (everything the user sees outside the full-screen sheets).
@@ -334,7 +335,14 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     val tapBottom = WindowInsets.tappableElement.getBottom(dens)
     val navBottom = WindowInsets.navigationBars.getBottom(dens)
     LaunchedEffect(tapBottom, navBottom) { Diag.log("pageInset tappableBottom=${tapBottom}px navBottom=${navBottom}px") }
+    // Purpose/Visual: every floating browser bar reads only page pixels, with Start Page captured directly by Haze.
+    // Contract: one coordinator survives tab changes; source identity changes with tab/session/navigation. Source strips
+    // sit behind AndroidView, and menus/overview are outside the source. Fullscreen/overview stop and clear captures.
+    // Verification: API/PSI/source checks here; CI and phone cover scrolling latency, rotation, IME and gestures.
+    val pageGlass = rememberPageGlass(pageView, shown, tab?.id, tab?.url, private, !ui.fullscreen && !ui.overview)
+    CompositionLocalProvider(LocalPageGlass provides pageGlass) {
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
+        PageGlassSources(pageGlass)
         // 1. pageView
         AndroidView(
             factory = { pageHost },
@@ -364,9 +372,10 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         }
         // 2. Start Page for an empty tab
         if (tab == null || tab.url == null) {
-            if (tab == null && private) PrivateEmpty(b, ui) else
+            if (tab == null && private) Box(Modifier.fillMaxSize().hazeSource(pageGlass.haze)) { PrivateEmpty(b, ui) } else
             Box(Modifier.fillMaxSize().graphicsLayer { translationX = swipe.x.value }   // moves with a bar swipe like the page
                 .onGloballyPositioned { startRect = it.boundsInWindow() }
+                .hazeSource(pageGlass.haze)
                 .drawWithContent { startLayer.record { this@drawWithContent.drawContent() }; drawLayer(startLayer) }) {   // startPageShot
             StartPage(b, private, onOpen = { url -> b.currentTab?.let { t -> b.load(t, url) } }, onCustomize = { ui.customize = true },
                 onLongPress = { bm -> b.currentTab?.let { t -> ui.link = LinkSpec(t, bm.url, bm.title, false, bm) } },
@@ -396,6 +405,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     translationX = if (swipe.committed) 0f else swipe.x.value + swipe.dir * (swipe.widthPx + swipe.gapPx)
                     alpha = swipe.previewAlpha.value
                 }
+                .hazeSource(pageGlass.haze)
+                .onGloballyPositioned { pageGlass.preview = it }
                 .background(if (swipeTo.url == null) (if (private) Color(0xFF1C1C1E) else Ios.PageBg) else Color.White)) {
                 val thumb = swipeTo.thumb
                 if (swipeTo.url == null) StartPage(b, private, onOpen = {}, onCustomize = {}, onLongPress = {}, topInset = topOff)
@@ -403,6 +414,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, alignment = Alignment.TopCenter)
             }
         }
+        DisposableEffect(pageGlass, swipeTo) { onDispose { pageGlass.preview = null } }
         // 3. tabGroupPill — near-white capsule "Test ›" top-left over a LOADED page in a named group (iOS TabGroupBanner,
         //    shots 0185/0247 measured at 3 px/pt: capsule x16 y72..120 (10 pt under the status bar), 77x47 pt, fill #FCFCFC,
         //    faint shadow; 17 pt semibold black name, grey chevron ~6x10 pt 7 pt after it, 16 pt side insets).
@@ -412,7 +424,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 Modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp + topOffNow).height(47.dp)
                     // pill shadow stronger now that it floats over the page itself (user 2026-12-09 "Also shadow where it goes")
                     .shadow(14.dp, CircleShape, ambientColor = Color(0x33000000), spotColor = Color(0x40000000))
-                    .clip(CircleShape).background(Color(0xFFFCFCFC)).clickable { openOverview() }
+                    .clip(CircleShape).pageGlass(if (private) Ios.GlassDark else Color(0xFFFCFCFC)).clickable { openOverview() }
                     .padding(start = 16.dp, end = 9.dp),   // end 16 pt minus the 7 dp blank right of the 21 dp chevron glyph
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -429,7 +441,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             if (ui.hideToolbar && tab?.url != null) {
                 Text(tab.host, style = TextStyle(fontSize = 13.sp, color = Color.Black),
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
-                        .clip(CircleShape).background(Ios.Glass).clickable { ui.hideToolbar = false }.padding(horizontal = 14.dp, vertical = 6.dp))
+                        .clip(CircleShape).pageGlass(if (private) Ios.GlassDark else Ios.Glass).clickable { ui.hideToolbar = false }.padding(horizontal = 14.dp, vertical = 6.dp))
             } else {
                 // bottomBar — ONE pill: scrolling down shrinks the address capsule itself into the small centred domain pill
                 // (side buttons fade away); scroll up / tap grows the same pill back (iOS capture 0686-0690; user 2026-12-09
@@ -519,9 +531,14 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 modifier = Modifier.clip(CircleShape).background(Color(0xE6202022)).padding(horizontal = 16.dp, vertical = 10.dp))
         }
     }
+    }
 }
 
-/** bottomBar — the three floating controls along the bottom (see file header). */
+/** bottomBar — the three floating controls along the bottom (see file header).
+ * Purpose/Visual: page-blurred glass behind Back/Forward, every full/mini/search/reader address state and More/Cancel.
+ * Invocation: Compact, plus Bottom typing. Contract: pageGlass changes background drawing only; the same pill keeps
+ * its progress, clear/mic/reload, long-press lift, IME morph and swipe handlers. More-menu fade keeps its existing alpha.
+ * Verification: source/PSI checks; CI/phone must exercise each control and the animated states. */
 @Composable
 private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
@@ -533,7 +550,6 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     // glass: 0 while the ••• menu is open — iOS (clip 4866) drops the glass + shadow of Back and the address pill and the
     // ••• circle grows into the menu; the controls' icons/text stay
     val glass by animateFloatAsState(if (ui.moreMenu) 0f else 1f, tween(Dur.FADE, easing = IosEase), label = "barGlass")
-    val sideFill = fill.copy(alpha = fill.alpha * glass)
     // m: 0 = full bar, 1 = scrolled-down mini pill. One animated value drives every piece of the same pill.
     val m by animateFloatAsState(if (ui.barsMin && onPage) 1f else 0f, tween(150, easing = IosEase), label = "barMin")   // 60 fps Mac capture: collapse ≈117 ms
     // sh: address bar tapped -> Back / ••• fade away and the capsule hands over to the search field drawn on top of it
@@ -580,7 +596,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).background(sideFill), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp).animateContentSize(tween(Dur.MENU, easing = IosEase)).shadow(12.dp * glass, CircleShape).clip(CircleShape).pageGlass(fill, strength = glass), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).combinedClickable(enabled = b.canGoBack(tab) && m < 0.5f,
                         onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { b.goBack(tab) }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (b.canGoBack(tab)) ink else Ios.Disabled)
@@ -592,14 +608,15 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             } else {
                 // backCircle — disabled grey chevron on the Start Page / first page
                 CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
-                    fill = sideFill, elevation = 12.dp * glass, tint = ink, enabled = b.canGoBack(tab) && m < 0.5f,
+                    fill = fill, elevation = 12.dp * glass, tint = ink, enabled = b.canGoBack(tab) && m < 0.5f,
+                    pageMaterial = true, materialStrength = glass,
                     onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { b.goBack(tab) }
             }
             // addressCapsule — lifts while the long-press menu is open (iOS 1481→1483: up ~23 pt, ~12 % bigger)
             Box(
                 Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH)
                     .graphicsLayer { translationY = -23.dp.toPx() * lift; scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-                    .clip(CircleShape).background(sideFill)
+                    .clip(CircleShape).pageGlass(fill, strength = glass)
                     .then(if (ui.search) Modifier else Modifier.barGestures(tab?.id, px, swipe, onOverview))   // no tab swipe while typing (Firefox: not with the keyboard up)
                     .combinedClickable(enabled = !ui.search, onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }
             ) {
@@ -666,7 +683,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             CircleButton(if (ui.search) Icons.Filled.Close else Icons.Filled.MoreHoriz, if (ui.search) "Cancel" else "More",
                 Modifier.align(Alignment.BottomEnd).onGloballyPositioned { ui.moreRect = it.boundsInWindow() }
                     .graphicsLayer { alpha = (1f - m) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
-                fill = fill, tint = ink, enabled = m < 0.5f) {
+                fill = fill, tint = ink, enabled = m < 0.5f, pageMaterial = true) {
                 if (ui.search) ui.search = false else { ui.moreMenu = true; if (!b.moreTipSeen) { b.moreTipSeen = true; b.save(); Diag.log("moreTip closed by menu") } }
             }
             // while the menu is open a tap anywhere on this bar just closes the menu (it sits above the menu's dim)

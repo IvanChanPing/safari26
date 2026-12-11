@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.sp
 /**
  * Ui.kt — shared iOS-26-style building blocks used by every Safari26 screen.
  * Colours are pixel samples from the iOS 26.5 simulator capture (coord safari-sim, run 48164766585). "Glass" = the
- * translucent white rounded panels iOS 26 uses for menus/bars; drawn as near-opaque white + soft shadow (no live blur).
+ * translucent white rounded panels iOS 26 uses for menus; browser bars opt into pageGlass with this fill as fallback.
  */
 object Ios {
     val PageBg = Color(0xFFF3F2F8)
@@ -120,14 +120,21 @@ class MenuTracker {
 }
 val LocalMenuTracker = staticCompositionLocalOf<MenuTracker?> { null }
 
-/** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search). */
+/** roundGlassButton — 48dp white circle with shadow holding one icon (Back, More, tab-overview +, search).
+ * Purpose/Visual: browser Back/More/Cancel and landscape circles opt into the page's blur/lens through pageMaterial.
+ * Invocation: browser layouts only; overview and menus keep their existing explicit backdrop/default fill.
+ * Contract: the material draws behind the icon; size, semantics, shadow and click/long-click remain unchanged.
+ * Verification: source call-site review and PSI; phone checks use the CI-built app. */
 @Composable
 fun CircleButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, size: Dp = 48.dp, tint: Color = Color.Black,
                  fill: Color = Ios.Glass, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, elevation: Dp = 12.dp,
-                 iconScale: Float = 0.46f, rim: Color = Color.Transparent, backdrop: Modifier = Modifier, onClick: () -> Unit) {
+                 iconScale: Float = 0.46f, rim: Color = Color.Transparent, backdrop: Modifier = Modifier,
+                 pageMaterial: Boolean = false, materialStrength: Float = 1f, onClick: () -> Unit) {
     Box(
         modifier.size(size).shadow(elevation, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-            .clip(CircleShape).then(backdrop).background(fill).border(0.75.dp, rim, CircleShape)
+            .clip(CircleShape).then(backdrop)
+            .then(if (pageMaterial) Modifier.pageGlass(fill, strength = materialStrength) else Modifier.background(fill))
+            .border(0.75.dp, rim, CircleShape)
             .combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, desc, tint = if (enabled) tint else Ios.Disabled, modifier = Modifier.size(size * iconScale)) }
