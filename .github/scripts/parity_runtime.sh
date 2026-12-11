@@ -25,6 +25,8 @@ for engine in stock custom; do
     adb shell input swipe 160 520 160 220 500
     python3 .github/scripts/uidrive.py tap --text "Run engine checks" --name "run-$sample" || status=1
     # Media permission questions use the app's intended UI path, never a pref/permission bypass.
+    # Wait for the delayed EME question or completion; decoding runs before that question appears.
+    python3 .github/scripts/uidrive.py wait --regex 'Allow This Time|PARITY CHECKS COMPLETE' --secs 180 --name "permission-or-result-$sample" || status=1
     python3 .github/scripts/uidrive.py tap --text "Allow This Time" --name "allow-$sample" >/dev/null 2>&1 || true
     python3 .github/scripts/uidrive.py wait --text "PARITY CHECKS COMPLETE" --secs 180 --name "result-$sample" || status=1
     adb exec-out screencap -p > "evidence/$engine-probes/result-$sample.png"
@@ -42,11 +44,36 @@ assert results, 'No page result in actual UI dump'
 result = results[-1]
 assert result['engine'] == engine and result['sample'] == sample
 pathlib.Path('evidence/' + engine + '-probes/result-' + sample + '.json').write_text(json.dumps(result, indent=2))
-assert all(result[name]['pass'] for name in ('webm', 'mp4', 'audio', 'canvas')), result
+assert all(result[name]['pass'] for name in ('webm', 'mp4', 'audio', 'canvas', 'dates')), result
 if engine == 'custom':
     assert result['screenPass'], result['screens']
 PY
   done
   mv uitest "evidence/$engine-probe-ui"
 done
+# Purpose: compare the same five real app launches/page loads on one ARM64 guest.
+# Contract: retain every observation; report medians and ratios without inventing
+# a performance win or hiding failed/missing samples. Verification: CI JSON receipt.
+python3 - <<'PY' || status=1
+import json, pathlib, re, statistics
+root = pathlib.Path('evidence')
+summary = {}
+for engine in ('stock', 'custom'):
+    launches, pages = [], []
+    for sample in range(1, 6):
+        launch = (root / f'{engine}-probes/start-{sample}.txt').read_text()
+        value = re.search(r'^TotalTime:\s*(\d+)', launch, re.M)
+        assert value, launch
+        launches.append(int(value[1]))
+        result = json.loads((root / f'{engine}-probes/result-{sample}.json').read_text())
+        assert result['navigation'] and result['navigation'][0]['load'] > 0, result
+        pages.append(result['navigation'][0]['load'])
+    summary[engine] = {'startup_ms': launches, 'page_load_ms': pages,
+                       'startup_median_ms': statistics.median(launches),
+                       'page_load_median_ms': statistics.median(pages)}
+summary['custom_over_stock'] = {key: summary['custom'][key] / summary['stock'][key]
+                               for key in ('startup_median_ms', 'page_load_median_ms')}
+(root / 'performance.json').write_text(json.dumps(summary, indent=2))
+print(json.dumps(summary, indent=2))
+PY
 exit "$status"

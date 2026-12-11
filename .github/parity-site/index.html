@@ -79,6 +79,23 @@ document.getElementById("run").onclick = async () => {
     ctx.fillRect(0, 0, 8, 8);
     return {pass: ctx.getImageData(0, 0, 8, 8).data.length === 256, exportLength: canvas.toDataURL().length};
   });
+  // Purpose: exercise year/date formatting after the internal Rust export delta.
+  // Contract: Gregorian leap-day and multiple ICU calendar paths; record actual
+  // results rather than equating a missing mangled symbol with a missing web API.
+  // Verification: both engines' real-page results retained by the UI harness.
+  await probe("dates", async () => {
+    const date = new Date("2024-02-29T12:00:00Z");
+    const gregorian = new Intl.DateTimeFormat("en-US-u-ca-gregory", {
+      timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(date);
+    const values = Object.fromEntries(gregorian.map(p => [p.type, p.value]));
+    const calendars = {};
+    for (const calendar of ["iso8601", "gregory", "buddhist", "japanese", "hebrew", "islamic"]) {
+      calendars[calendar] = new Intl.DateTimeFormat("en-US", {calendar, timeZone: "UTC", year: "numeric"}).format(date);
+    }
+    return {pass: date.getUTCFullYear() === 2024 && values.year === "2024" &&
+      values.month === "02" && values.day === "29" && Object.values(calendars).every(Boolean), values, calendars};
+  });
   await probe("eme", async () => {
     if (!navigator.requestMediaKeySystemAccess) return {available: false};
     const access = await deadline(navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{

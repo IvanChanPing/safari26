@@ -82,6 +82,10 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
       - uses: actions/download-artifact@v4
         with:
           pattern: engine-parity-*
@@ -89,13 +93,17 @@ jobs:
       - name: Install pinned next-generation emulator and ARM64 image
         run: |
           # Purpose: SDK minor-version parsing needs tools >=20; Mac image currently ships 16.
-          # Contract: use SDK manager for its own update; then assert the generated AVD's exact target.
+          # Contract: install versioned tools; updating latest installs latest-2 and leaves old tools active.
           # Verification: tool version, AVD target, preview QEMU version and guest ABI saved in evidence.
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;latest" >/dev/null
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "emulators;16969890" "system-images;android-37.0;google_apis;arm64-v8a" "platform-tools" >/dev/null
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n parity -k "system-images;android-37.0;google_apis;arm64-v8a"
           mkdir -p evidence
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version > evidence/sdk-tools.txt
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;24.0" > evidence/sdk-install.txt
+          TOOLS="$ANDROID_HOME/cmdline-tools/24.0/bin"
+          "$TOOLS/sdkmanager" --version > evidence/sdk-tools.txt
+          grep -qx '24.0' evidence/sdk-tools.txt
+          yes | "$TOOLS/sdkmanager" --channel=3 "emulators;16969890" "system-images;android-37.0;google_apis;arm64-v8a" "platform-tools" > evidence/emulator-install.txt
+          echo no | "$TOOLS/avdmanager" create avd --force -n parity -k "system-images;android-37.0;google_apis;arm64-v8a"
+          cp "$HOME/.android/avd/parity.ini" evidence/avd.ini
+          cp "$HOME/.android/avd/parity.avd/config.ini" evidence/avd-config.ini
           grep '^target=android-37.0$' "$HOME/.android/avd/parity.ini" > evidence/avd-target.txt
           # Existing suites use GNU timeout; expose the installed formula or install it on this ephemeral CI runner.
           if ! test -x "$(brew --prefix coreutils)/libexec/gnubin/timeout"; then brew install coreutils; fi
