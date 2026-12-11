@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Pull down at the top of a page to reload it: a grey spinner appears above the page, and the page stays pulled down with the spinner turning until it has reloaded. Pages with their own touch handling (maps, games) and a scroll that just flew to the top don't trigger it.
+
 - The glass behind the address bar and toolbar now updates while you scroll, fling or zoom, instead of staying frozen until the page reloads.
 
 - Typing in the address bar now fills in sites you visit often (the rest of the address appears highlighted; keep typing to replace it, delete to remove it, Go to open it), with a Top Hit row first in the suggestions. Ranked by how often and how recently you visited, like Firefox.

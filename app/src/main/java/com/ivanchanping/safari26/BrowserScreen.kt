@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -183,7 +184,21 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // pageHost — parent that owns the Top layout's top gap (TopGapHost.kt); topGapPx = how much of it shows right now
     LaunchedEffect(b.androidAutofill) { pageView.setAutofillEnabled(b.androidAutofill); Diag.log("androidAutofill ${b.androidAutofill}") }
     var topGapPx by remember { mutableIntStateOf(0) }
-    val pageHost = remember { TopGapHost(ctx, pageView).apply { onGap = { topGapPx = it } } }
+    // ptrOn — a pull-to-refresh reload is running (TopGapHost pullToRefresh: grey 8-spoke spinner in a band above the page)
+    var ptrOn by remember { mutableStateOf(false) }
+    val pageHost = remember { TopGapHost(ctx, pageView).apply {
+        onGap = { topGapPx = it }
+        onRefreshing = { ptrOn = it }
+        onRefresh = { b.currentTab?.session?.reload(); Diag.log("ptr reload ${b.currentTab?.host}") }
+    } }
+    // pullToRefresh end — keep the band open until the reload has started and finished (Tab.loading), then close it
+    LaunchedEffect(ptrOn) {
+        if (!ptrOn) return@LaunchedEffect
+        val started = kotlinx.coroutines.withTimeoutOrNull(1500) { snapshotFlow { b.currentTab?.loading == true }.first { it } }
+        val done = kotlinx.coroutines.withTimeoutOrNull(20000) { snapshotFlow { b.currentTab?.loading == true }.first { !it } }
+        Diag.log("ptr loaded started=${started != null} done=${done != null}")
+        pageHost.endRefresh()
+    }
     val fade = remember { Animatable(1f) }
     val widthPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
     LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
