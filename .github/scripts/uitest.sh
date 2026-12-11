@@ -28,12 +28,15 @@ mkdir -p uitest
 # Contract: activity namespace stays fixed when applicationId has a suffix. Verification: saved launch/dump evidence.
 PKG=${SAFARI26_TEST_PACKAGE:-com.ivanchanping.safari26}
 APK=${SAFARI26_TEST_APK:-safari26-test-x86_64.apk}
+TEST_CI_TAG="${GITHUB_RUN_NUMBER:-local}-${SAFARI26_TEST_ENGINE:-shipping}"
 D() { python3 .github/scripts/uidrive.py "$@" | tee -a uitest/steps.txt; return "${PIPESTATUS[0]}"; }
 n=0
 shot() { n=$((n + 1)); timeout 15s adb exec-out screencap -p > "uitest/$(printf '%02d' "$n")-$1.png" 2>/dev/null; }
 note() { echo "$(date -u +%H:%M:%S) $*" | tee -a uitest/steps.txt; }
 result() { echo "$1 $2 ${3:-}" | tee -a uitest/results.txt; note "RESULT $1 $2 ${3:-}"; }
-open_url() { timeout 25s adb shell am start -W -a android.intent.action.VIEW -d "$1" -p "$PKG" >> uitest/launch.txt 2>&1; }
+# URL values need Android's remote-shell quoting, supplied by the shared launcher;
+# every invocation keeps its real am start result in launch.txt for CI readback.
+open_url() { python3 .github/scripts/parity_launch.py "$PKG" "$1" 25 >> uitest/launch.txt 2>&1; }
 back() { timeout 5s adb shell input keyevent KEYCODE_BACK; }
 swipe() { timeout 10s adb shell input swipe "$@"; }
 # front: bring the app back without a new tab; Settings: Compact has the ••• (More) button, Top/Bottom open the same
@@ -68,7 +71,7 @@ t_blocklist() {
 }
 
 t_webrtc() {
-  open_url "https://204-168-163-118.sslip.io/fp/webrtc.html?ci=${GITHUB_RUN_NUMBER:-local}"
+  open_url "https://204-168-163-118.sslip.io/fp/webrtc.html?ci=$TEST_CI_TAG"
   if D wait --regex 'WEBRTC RESULT' --secs 40 --name webrtc; then
     shot webrtc
     if grep -q 'WEBRTC RESULT: NO LOCAL IP' uitest/webrtc*.xml; then result PASS webrtc "no local IP in WebRTC candidates"
@@ -79,7 +82,7 @@ t_webrtc() {
 t_lab() {
   local i ok=1
   for i in 1 2; do
-    open_url "https://204-168-163-118.sslip.io/fp/?ci=emulator-${GITHUB_RUN_NUMBER:-local}-$i"
+    open_url "https://204-168-163-118.sslip.io/fp/?ci=emulator-$TEST_CI_TAG-$i"
     if D wait --regex 'Done · [0-9]+ groups' --secs 150 --name "lab$i"; then note "lab run $i done"; else ok=0; note "lab run $i did not finish"; fi
     shot "lab$i"
   done
@@ -118,7 +121,7 @@ t_tabback() {
   # A link opens a new tab; one more page in that tab; Back = previous page (tab stays); Back again (no history left) =
   # the new tab closes and its opener shows. All Tabs is checked afterwards: the new tab's card must be gone
   # (page text alone cannot tell closing from same-tab navigation; Codex review 2026-12-10).
-  open_url "https://204-168-163-118.sslip.io/fp/tabback.html?ci=${GITHUB_RUN_NUMBER:-local}"
+  open_url "https://204-168-163-118.sslip.io/fp/tabback.html?ci=$TEST_CI_TAG"
   D wait --text "OPEN TARGET IN NEW TAB" --secs 40 --name tb-src || { shot tb-nosrc; result FAIL tabback "source page never loaded"; return; }
   D tap --text "OPEN TARGET IN NEW TAB" --name tb-link || { result FAIL tabback "link not tappable"; return; }
   # default Settings > Open Links = In Background: the link opens behind ("Opened in a new tab" toast), so go to that tab
@@ -184,7 +187,7 @@ strongest_toggle() {
 t_strongest() {
   strongest_toggle st-on || { result FAIL strongest "could not switch Strongest on"; return; }
   note "strongest ON (Diag: fpnoise bg {type:torHardening requested:true})"
-  open_url "https://204-168-163-118.sslip.io/fp/webrtc.html?ci=${GITHUB_RUN_NUMBER:-local}-strongest"
+  open_url "https://204-168-163-118.sslip.io/fp/webrtc.html?ci=$TEST_CI_TAG-strongest"
   if D wait --regex 'WEBRTC (unavailable|RESULT|error)' --secs 40 --name st-webrtc && grep -q 'WEBRTC unavailable' uitest/st-webrtc*.xml; then
     shot st-webrtc; result PASS strongest "WebRTC unavailable with Strongest on"
   else shot st-webrtc; result FAIL strongest "WebRTC still available with Strongest on"; fi
@@ -209,8 +212,39 @@ t_tor() {
   else shot tor-off; result FAIL tor-off "check.torproject.org did not say Sorry after Off"; fi
 }
 
+t_parity_screen() {
+  # Purpose: exercise the native RFP screen branch with the toolbar collapsed.
+  # Invocation: parity workflow only, after Top layout. Contract: real Strongest
+  # UI toggle; stock inequality is measured, candidate inequality must hold.
+  # Verification: actual page JSON/XML and screenshots, then restore Strongest off.
+  [ -n "${SAFARI26_PARITY_SITE:-}" ] || return
+  strongest_toggle parity-screen-on || { result FAIL parity-screen "could not enable Strongest"; return; }
+  open_url "$SAFARI26_PARITY_SITE/?engine=$SAFARI26_TEST_ENGINE&sample=strongest&screenOnly=1"
+  D wait --text "Engine checks $SAFARI26_TEST_ENGINE strongest" --secs 90 --name parity-screen-page
+  swipe 160 520 160 220 500
+  D tap --text "Run engine checks" --name parity-screen-run
+  D wait --text "PARITY CHECKS COMPLETE" --secs 90 --name parity-screen-result
+  shot parity-screen
+  if python3 .github/scripts/parity_result.py "$SAFARI26_TEST_ENGINE" strongest screen uitest parity-screen-result uitest/strongest-screen.json; then
+    result PASS parity-screen "Strongest page state observed; screen geometry retained"
+  else result FAIL parity-screen "screen assertion or observed Strongest state failed"; fi
+  strongest_toggle parity-screen-off || result FAIL parity-screen-off "could not disable Strongest"
+}
+
+t_parity_flags() {
+  # Purpose: retain the rendered native preference UI before writing opt-in steps.
+  # Invocation: parity workflow only. Contract: intended Feature Flags entry point;
+  # read-only observation, never profile/pref-file edits. Verification: saved UI dump.
+  [ -n "${SAFARI26_PARITY_SITE:-}" ] || return
+  open_settings parity-flags && D tap --text "Feature Flags" --scroll 18 --name parity-flags-open
+  D wait --text Search --secs 45 --name parity-flags-search || true
+  shot parity-flags
+  result REVIEW parity-flags "rendered about-config controls retained for opt-in test"
+}
+
 # toplayout last: after it there is no ••• button (open_settings falls back to the Tabs long-press anyway)
 for t in t_blocklist t_webrtc t_tabback t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
+if [ -n "${SAFARI26_PARITY_SITE:-}" ]; then t_parity_screen; t_parity_flags; fi
 kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null
 note "done"; cat uitest/results.txt
 ! grep -q '^FAIL' uitest/results.txt

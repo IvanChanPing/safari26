@@ -12,6 +12,8 @@
 
 - 2026-12-11 17:08 Pin active SDK tools 24.0 and Java 21 for parity CI; retain AVD evidence, await EME approval, add date/calendar probes and summarize five retained performance samples. Runtime acceptance remains pending.
 
+- 2026-12-11 18:13 Extend isolated parity CI with pinned encrypted-playback fixtures, Strongest screen and Feature Flags observations, Temporal checks, per-engine lab labels and shared correctly quoted URL launches; use macos-26. Android runtime acceptance remains pending.
+
 ## 0.9 — 2026-12-09
 - Back on a tab that was opened from another tab (a link that opens a new tab, or Open in New Tab) now closes it once its history runs out and takes you back to the tab it came from, like Safari. Works with the Back gesture and the on-screen Back button.
 - Every release now has two packages: safari26.apk (normal, sends no logs) and safari26-test.apk (test build, sends logs).

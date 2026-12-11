@@ -59,6 +59,14 @@ document.getElementById("run").onclick = async () => {
   document.getElementById("status").textContent = "RUNNING";
   captureScreen();
   const result = {engine, sample, screens, userAgent: navigator.userAgent, language: navigator.languages};
+  if (query.get("screenOnly") === "1") {
+    try { const connection = new RTCPeerConnection(); connection.close(); result.webRTCDisabled = false; }
+    catch { result.webRTCDisabled = true; }
+    result.screenPass = screens.every(s => s.screenHeight >= s.innerHeight);
+    document.getElementById("result").textContent = "PARITY_RESULT " + JSON.stringify(result);
+    document.getElementById("status").textContent = "PARITY CHECKS COMPLETE";
+    return;
+  }
   const probe = async (name, action) => {
     try { result[name] = await action(); } catch (e) { result[name] = {pass: false, error: String(e)}; }
   };
@@ -93,8 +101,11 @@ document.getElementById("run").onclick = async () => {
     for (const calendar of ["iso8601", "gregory", "buddhist", "japanese", "hebrew", "islamic"]) {
       calendars[calendar] = new Intl.DateTimeFormat("en-US", {calendar, timeZone: "UTC", year: "numeric"}).format(date);
     }
+    const temporal = typeof Temporal !== "undefined" ? Temporal.PlainDate.from("2024-02-29") : null;
     return {pass: date.getUTCFullYear() === 2024 && values.year === "2024" &&
-      values.month === "02" && values.day === "29" && Object.values(calendars).every(Boolean), values, calendars};
+      values.month === "02" && values.day === "29" && Object.values(calendars).every(Boolean) &&
+      (!temporal || temporal.year === 2024 && temporal.month === 2 && temporal.day === 29),
+      values, calendars, temporal: temporal ? String(temporal) : null};
   });
   await probe("eme", async () => {
     if (!navigator.requestMediaKeySystemAccess) return {available: false};

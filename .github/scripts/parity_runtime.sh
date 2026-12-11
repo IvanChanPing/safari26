@@ -11,6 +11,8 @@ trap 'kill "$HTTP" 2>/dev/null || true' EXIT
 adb reverse tcp:8765 tcp:8765
 status=0
 for engine in stock custom; do
+  export SAFARI26_TEST_ENGINE="$engine"
+  export SAFARI26_PARITY_SITE="http://127.0.0.1:8765"
   export SAFARI26_TEST_PACKAGE="com.ivanchanping.safari26.engineparity.$engine"
   export SAFARI26_TEST_APK="$PWD/inputs/engine-parity-$engine/parity-$engine.apk"
   bash .github/scripts/uitest.sh || status=1
@@ -19,7 +21,7 @@ for engine in stock custom; do
   for sample in 1 2 3 4 5; do
     url="http://127.0.0.1:8765/?engine=$engine&sample=$sample"
     adb shell am force-stop "$SAFARI26_TEST_PACKAGE"
-    timeout 90 adb shell am start -W -a android.intent.action.VIEW -d "$url" -p "$SAFARI26_TEST_PACKAGE" > "evidence/$engine-probes/start-$sample.txt" 2>&1 || status=1
+    python3 .github/scripts/parity_launch.py "$SAFARI26_TEST_PACKAGE" "$url" 90 > "evidence/$engine-probes/start-$sample.txt" 2>&1 || status=1
     python3 .github/scripts/uidrive.py wait --text "Engine checks $engine $sample" --secs 90 --name "page-$sample" || status=1
     # Real scroll gesture exercises the collapsed-toolbar viewport before reading screen metrics.
     adb shell input swipe 160 520 160 220 500
@@ -30,25 +32,16 @@ for engine in stock custom; do
     python3 .github/scripts/uidrive.py tap --text "Allow This Time" --name "allow-$sample" >/dev/null 2>&1 || true
     python3 .github/scripts/uidrive.py wait --text "PARITY CHECKS COMPLETE" --secs 180 --name "result-$sample" || status=1
     adb exec-out screencap -p > "evidence/$engine-probes/result-$sample.png"
-    python3 - "$engine" "$sample" <<'PY' || status=1
-import json, pathlib, sys, xml.etree.ElementTree as ET
-engine, sample = sys.argv[1:]
-paths = list(pathlib.Path('uitest').glob('result-' + sample + '*.xml'))
-results = []
-for path in paths:
-    for node in ET.parse(path).iter('node'):
-        value = node.get('text', '')
-        if value.startswith('PARITY_RESULT '):
-            results.append(json.loads(value.removeprefix('PARITY_RESULT ')))
-assert results, 'No page result in actual UI dump'
-result = results[-1]
-assert result['engine'] == engine and result['sample'] == sample
-pathlib.Path('evidence/' + engine + '-probes/result-' + sample + '.json').write_text(json.dumps(result, indent=2))
-assert all(result[name]['pass'] for name in ('webm', 'mp4', 'audio', 'canvas', 'dates')), result
-if engine == 'custom':
-    assert result['screenPass'], result['screens']
-PY
+    python3 .github/scripts/parity_result.py "$engine" "$sample" basic uitest "result-$sample" "evidence/$engine-probes/result-$sample.json" || status=1
   done
+  # Vendor ClearKey test uses real encrypted bytes/license update/CDM playback;
+  # its permission answer is a physical UI tap and its result is actual page text.
+  python3 .github/scripts/parity_launch.py "$SAFARI26_TEST_PACKAGE" "$SAFARI26_PARITY_SITE/eme.html?engine=$engine&sample=eme-default" 90 > "evidence/$engine-probes/eme-launch.txt" 2>&1 || status=1
+  python3 .github/scripts/uidrive.py wait --regex 'Allow This Time|PARITY EME COMPLETE' --secs 180 --name eme-question || status=1
+  python3 .github/scripts/uidrive.py tap --text "Allow This Time" --name eme-allow >/dev/null 2>&1 || true
+  python3 .github/scripts/uidrive.py wait --text "PARITY EME COMPLETE" --secs 180 --name eme-result || status=1
+  adb exec-out screencap -p > "evidence/$engine-probes/eme.png"
+  python3 .github/scripts/parity_result.py "$engine" eme-default eme uitest eme-result "evidence/$engine-probes/eme.json" || status=1
   mv uitest "evidence/$engine-probe-ui"
 done
 # Purpose: compare the same five real app launches/page loads on one ARM64 guest.

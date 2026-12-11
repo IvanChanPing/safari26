@@ -78,7 +78,7 @@ jobs:
             evidence/
   runtime:
     needs: apk
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +92,7 @@ jobs:
           path: inputs
       - name: Install pinned next-generation emulator and ARM64 image
         run: |
-          # Purpose: SDK minor-version parsing needs tools >=20; Mac image currently ships 16.
+          # Purpose: SDK minor-version parsing needs tools >=20; the earlier macos-15 run used 16.
           # Contract: install versioned tools; updating latest installs latest-2 and leaves old tools active.
           # Verification: tool version, AVD target, preview QEMU version and guest ABI saved in evidence.
           mkdir -p evidence
@@ -113,6 +113,7 @@ jobs:
           python3 -c 'from pathlib import Path; assert len(Path("evidence/emulator-paths.txt").read_text().splitlines()) == 1'
       - name: Fetch pinned Mozilla media fixtures
         run: |
+          python3 .github/scripts/parity_fixtures.py
           for media in gizmo.webm gizmo-short.mp4; do
             curl --fail --location --output ".github/parity-site/$media" "https://raw.githubusercontent.com/mozilla-firefox/firefox/28eab01ab96ba4885f9f693a946bf027b7d15658/dom/media/test/$media"
           done
@@ -132,6 +133,7 @@ jobs:
           timeout 1800 adb shell cmd -w activity wait-for-broadcast-idle > evidence/activity-ready.txt
           adb shell getprop ro.product.cpu.abi | tr -d '\r' | tee evidence/guest-abi.txt
           grep -qx arm64-v8a evidence/guest-abi.txt
+          adb shell dumpsys media.drm > evidence/platform-drm.txt
           bash .github/scripts/parity_runtime.sh
       - uses: actions/upload-artifact@v4
         if: always()
