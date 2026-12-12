@@ -324,7 +324,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
                 // (#EEF0F2 on page #F5F5F7, page colours show through), blending to the panel glass as it becomes the mini pill
                 .pageGlass(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0C000000), fill, m),
                     overlay = if (private) Color(0x33FFFFFF).copy(alpha = 0.2f * (1f - m)) else Color.Transparent, rim = m,
-                    fill = if (private) null else androidx.compose.ui.graphics.lerp(Color(0x06000000), OvButtonFill, m))
+                    fill = if (private) null else androidx.compose.ui.graphics.lerp(Color(0x06000000), BarGlassFill, m))
                 .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
                 if (m > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = m }, verticalAlignment = Alignment.CenterVertically) {

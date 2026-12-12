@@ -461,6 +461,11 @@ internal fun PageGlassSources(state: PageGlassState) {
     }
 }
 
+// BarGlassFill (2026-12-12): white mix of the page glass. Solved from two iPhone references: the forest Start Page shot
+// (top bar #90A288 over forest #32451E -> 0.46-0.50 white) and the light apple.com shot (#F5F5F7 -> #FBFBFC, only
+// 10 levels of headroom, consistent with ~0.47 within 1 level). Was OvButtonFill 0x9E (0.62): too milky on dark pages.
+internal val BarGlassFill = Color(0x78FFFFFF)
+
 /** Purpose/Visual: bar background only: 18 dp page blur, translucent overview-white/dark tint and a 0.75 dp bright rim.
  * Invocation: every address/toolbar capsule and page-floating circle/chip. Contract: record the Haze backdrop separately
  * from foreground children; only the backdrop layer receives the API-33 lens. All original gestures, clipping, sizes,
@@ -494,7 +499,7 @@ internal fun Modifier.pageGlass(fallback: Color, shape: Shape = CircleShape, str
             if (ready) {
                 drawLayer(backdrop)
                 drawRect(if (state.private) Color(0xB33A3A3C).copy(alpha = 0.70f * strength)
-                    else (fill ?: OvButtonFill).let { it.copy(alpha = it.alpha * strength) })
+                    else (fill ?: BarGlassFill).let { it.copy(alpha = it.alpha * strength) })
                 if (overlay.alpha > 0f) drawRect(overlay.copy(alpha = overlay.alpha * strength))
                 if (rim > 0f) drawOutline(shape.createOutline(size, layoutDirection, this),
                     (if (state.private) Color(0x55FFFFFF) else OvButtonRim).copy(alpha =
