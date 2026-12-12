@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Bar colours matched to a real iPhone: the address field inside the bottom panel now lets the page show through (a slightly darker see-through pill instead of a grey one), bar text and icons use iOS's near-black instead of pure black, and greyed-out Back/Forward are the same faint tint iOS uses.
+
 - Bottom layout: the address field inside the big bottom panel is now a slightly darker grey pill with no outline, like iOS, instead of an outlined capsule the same colour as the panel.
 
 - The website name in the address bar is centred between the page-menu and reload icons, and long names end in … instead of being cut off mid-word. The Back/Forward capsule's shadow no longer shows a square edge under it.

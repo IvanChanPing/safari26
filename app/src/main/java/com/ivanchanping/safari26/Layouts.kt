@@ -266,7 +266,7 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
     @Composable
     fun Btn(icon: ImageVector, desc: String, enabled: Boolean, size: Int = 24, onLong: (() -> Unit)? = null, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).clip(CircleShape).combinedClickable(enabled = enabled, onLongClick = onLong, onClick = onClick), contentAlignment = Alignment.Center) {
-            Icon(icon, desc, Modifier.size(size.dp), tint = if (enabled) ink else Ios.Disabled)
+            Icon(icon, desc, Modifier.size(size.dp), tint = if (enabled) ink else Ios.disabledOn(ink))
         }
     Row(modifier, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Btn(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", b.canGoBack(tab), 22,
@@ -291,7 +291,7 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
 @Composable
 internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
-    val ink = if (private) Color.White else Color.Black
+    val ink = if (private) Color.White else Ios.Ink
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     // iOS panel corners are Apple "continuous" corners, ~45 pt (shot 1071 side by side with ours, 2026-12-09)
     val shape = SmoothCornerShape(45.dp)
@@ -320,9 +320,11 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
                 .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
                 // addressField tint (item 82): full panel = darker grey pill with no rim (iOS 1071: ~4 % darker than the
                 // panel); the rim fades back in as it becomes the mini pill
-                .pageGlass(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0F000000), fill, m),
-                    overlay = (if (private) Color(0x33FFFFFF) else Color(0x0A000000)).copy(
-                        alpha = (if (private) 0.2f else 0.04f) * (1f - m)), rim = m)
+                // 2026-12-12 (user's iPhone shot): the field is NOT panel-white + grey; it is the page blur + ~2.4 % black
+                // (#EEF0F2 on page #F5F5F7, page colours show through), blending to the panel glass as it becomes the mini pill
+                .pageGlass(androidx.compose.ui.graphics.lerp(if (private) Color(0x33FFFFFF) else Color(0x0C000000), fill, m),
+                    overlay = if (private) Color(0x33FFFFFF).copy(alpha = 0.2f * (1f - m)) else Color.Transparent, rim = m,
+                    fill = if (private) null else androidx.compose.ui.graphics.lerp(Color(0x06000000), OvButtonFill, m))
                 .barGestures(tab?.id, px, swipe, onOverview).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
                 if (m > 0f) Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = m }, verticalAlignment = Alignment.CenterVertically) {
@@ -343,7 +345,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
  * Verification: source/PSI; CI/phone checks focus, clear, Go and X with IME open. */
 @Composable
 private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modifier) {
-    val ink = if (private) Color.White else Color.Black
+    val ink = if (private) Color.White else Ios.Ink
     val pillFill = if (private) Color(0xFF3A3A3C) else Color(0xFFFCFCFC)
     val fr = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } }
@@ -373,7 +375,7 @@ private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modif
 internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe) {
     if (ui.search) { TopSearchField(b, ui, private, modifier); return }
     val px = with(LocalDensity.current) { 70.dp.toPx() }
-    val ink = if (private) Color.White else Color.Black
+    val ink = if (private) Color.White else Ios.Ink
     val m by animateFloatAsState(if (ui.barsMin && tab?.url != null) 1f else 0f, tween(150, easing = IosEase), label = "topMin")
     // scrolled (m=1): the pill narrows to a small frosted glass capsule around the domain (iOS 1195), never bare text
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink)
@@ -405,7 +407,7 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
  * Verification: source/PSI; CI/phone checks toolbar actions and scroll hiding. */
 @Composable
 internal fun TopToolbar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, onOverview: () -> Unit) {
-    val ink = if (private) Color.White else Color.Black
+    val ink = if (private) Color.White else Ios.Ink
     AnimatedVisibility(!(ui.barsMin && tab?.url != null), modifier,
         enter = fadeIn(tween(150, easing = IosEase)) + slideInVertically(tween(150, easing = IosEase)) { it },
         exit = fadeOut(tween(150, easing = IosEase)) + slideOutVertically(tween(150, easing = IosEase)) { it }) {
@@ -431,7 +433,7 @@ internal fun TopToolbar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifie
 @Composable
 internal fun LandscapeBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val ctx = LocalContext.current
-    val ink = if (private) Color.White else Color.Black
+    val ink = if (private) Color.White else Ios.Ink
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val onPage = tab?.url != null
@@ -458,7 +460,7 @@ internal fun LandscapeBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modif
                 @Composable
                 fun Btn(icon: ImageVector, desc: String, enabled: Boolean = true, onLong: (() -> Unit)? = null, onClick: () -> Unit) =
                     Box(Modifier.size(44.dp).combinedClickable(enabled = enabled, onLongClick = onLong, onClick = onClick), contentAlignment = Alignment.Center) {
-                        Icon(icon, desc, Modifier.size(22.dp), tint = if (enabled) ink else Ios.Disabled)
+                        Icon(icon, desc, Modifier.size(22.dp), tint = if (enabled) ink else Ios.disabledOn(ink))
                     }
                 Btn(Icons.Outlined.IosShare, "Share", onPage) { b.share(ctx, tab!!.title, tab.pageUrl!!) }
                 Btn(Icons.Filled.Add, "New Tab") { b.newTab(b.space, null) }

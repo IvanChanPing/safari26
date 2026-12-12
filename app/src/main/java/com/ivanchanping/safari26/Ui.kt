@@ -58,6 +58,10 @@ object Ios {
     val Placeholder = Color(0xFF68676C)
     val Separator = Color(0x1F3C3C43)
     val Disabled = Color(0xFFBDBCC1)
+    // Ink / disabledOn (2026-12-12, user's iPhone screenshot 828x1792, page #F5F5F7): bar text + icons measure
+    // #161718-#191919 (not pure black); greyed back/forward #C2C2C5 on the #FBFBFC panel = ink at 25 %.
+    val Ink = Color(0xFF171819)
+    fun disabledOn(ink: Color) = if (ink == Color.White) Disabled else ink.copy(alpha = 0.25f)
     val Glass = Color(0xF5FBFAFF)
     val GlassDark = Color(0xEE2C2C2E)
     val Scrim = Color(0x1F000000)

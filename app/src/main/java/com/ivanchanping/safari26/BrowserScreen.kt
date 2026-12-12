@@ -560,7 +560,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
 private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
-    val ink = if (private) Color.White else Color.Black
+    val ink = if (private) Color.White else Ios.Ink
     val onPage = tab?.url != null
     // on the chosen engine's results page the pill shows "🔍 words" instead of the domain, full and mini (iOS 1557/1570)
     val words = if (onPage) searchWordsOf(tab?.pageUrl, b.engineFor(private)) else null
@@ -619,7 +619,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                     .shadow(12.dp * glass, CircleShape).clip(CircleShape).animateContentSize(tween(Dur.MENU, easing = IosEase)).pageGlass(fill, strength = glass), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).combinedClickable(enabled = b.canGoBack(tab) && m < 0.5f,
                         onLongClick = { if (tab.backList.isNotEmpty()) ui.backHistory = true }) { b.goBack(tab) }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (b.canGoBack(tab)) ink else Ios.Disabled)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.size(20.dp).padding(start = 4.dp), tint = if (b.canGoBack(tab)) ink else Ios.disabledOn(ink))
                     }
                     Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { tab.session?.goForward() }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, "Forward", Modifier.size(20.dp), tint = ink)
