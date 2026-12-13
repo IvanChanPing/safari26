@@ -16,6 +16,8 @@
 #                tab and the source shows; Diag lines "link newTab" + "back closed tab: ... childGone=true openerSelected=true" must both increase
 #   strongest  - Settings > Advanced > Advanced Tracking and Fingerprinting Protection > Strongest Protection on; webrtc.html
 #                must say 'WEBRTC unavailable' (Tor Browser prefs: no RTCPeerConnection); then off again
+#   fixedbottom - /fp/fixedbottom.html: a page that cannot scroll with a position:fixed bottom:0 button; PASS = the
+#                button ends at or above the top of our bottom bar (iOS 26 puts bottom:0 above its bar, WebKit bug 297779)
 #   tor        - Settings > Hide IP Address > Through Tor, check.torproject.org says Congratulations; then Off and it
 #                says "Sorry. You are not using Tor."
 # Evidence: uitest/ (results.txt PASS/FAIL/REVIEW, steps.txt with UTC times, NN-*.png screenshots, *.xml dumps,
@@ -203,6 +205,24 @@ t_strongest() {
   strongest_toggle st-off || result FAIL strongest-off "could not switch Strongest off"
 }
 
+t_fixedbottom() {
+  open_url "https://204-168-163-118.sslip.io/fp/fixedbottom.html?ci=${GITHUB_RUN_NUMBER:-local}"
+  if ! D wait --regex 'FIXEDBOTTOM innerHeight' --secs 40 --name fixedbottom; then shot fixedbottom; result FAIL fixedbottom "page never loaded"; return; fi
+  shot fixedbottom
+  local f; f=$(ls -t uitest/fixedbottom*.xml | head -1)
+  local r; r=$(python3 - "$f" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).iter("node"))
+box = lambda n: [int(v) for v in re.findall(r"\d+", n.get("bounds", ""))]
+btn = [box(n) for n in nodes if "PINNED BOTTOM BUTTON" in (n.get("text") or "") + (n.get("content-desc") or "")]
+bar = [box(n)[1] for n in nodes if (n.get("content-desc") or "") in ("Back", "Page Menu", "Reload", "Tabs", "Share", "Show Bookmarks")]
+if not btn or not bar: print("UNKNOWN button=%d barNodes=%d" % (len(btn), len(bar)))
+else: print(("PASS" if btn[0][3] <= min(bar) + 2 else "FAIL") + " buttonBottom=%d barTop=%d" % (btn[0][3], min(bar)))
+PY
+)
+  case "$r" in PASS*) result PASS fixedbottom "$r";; *) result FAIL fixedbottom "$r";; esac
+}
+
 t_tor() {
   open_settings tor || { result FAIL tor "could not open Settings"; return; }
   D tap --text "Hide IP Address" --scroll 15 --name tor-row || { shot tor-norow; result FAIL tor "Hide IP Address row not found"; return; }
@@ -222,7 +242,7 @@ t_tor() {
 }
 
 # toplayout last: after it there is no ••• button (open_settings falls back to the Tabs long-press anyway)
-for t in t_blocklist t_webrtc t_tabback t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
+for t in t_blocklist t_webrtc t_tabback t_fixedbottom t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
 kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null
 note "done"; cat uitest/results.txt
 ! grep -q '^FAIL' uitest/results.txt

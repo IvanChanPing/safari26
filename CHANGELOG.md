@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Buttons a website pins to the bottom of the screen (cookie banners, "Accept" bars, chat buttons) now sit just above the address bar instead of hiding under it, like iOS 26 Safari; when the bar shrinks while scrolling they move down with it.
+
 - The glass bars are a little more see-through, matching iPhone measurements over both dark and light pages (they looked too milky over dark pages).
 
 - Bar colours matched to a real iPhone: the address field inside the bottom panel now lets the page show through (a slightly darker see-through pill instead of a grey one), bar text and icons use iOS's near-black instead of pure black, and greyed-out Back/Forward are the same faint tint iOS uses.

@@ -89,6 +89,15 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
     private var height = 0          // full gap, px (status bar + pill space); 0 = no gap (Compact / Bottom layouts)
     private var visible = 0         // how much of the gap is showing now, px
     private var appliedHeight = -1
+    // bottomInset (2026-12-13, user: a button pinned to the bottom of a page must not sit under our bottom bar). iOS 26
+    // lays position:fixed bottom:0 out ABOVE its floating bar (WebKit bug 297779, Simon Fraser: "we chose to have
+    // bottom:0 be above the controls"). Gecko does the same for its dynamic toolbar: we use Firefox's own two-toolbar
+    // EngineViewClippingBehavior model, max = top gap + bottom bar, clipping = (top shown - top) - (bottom hidden);
+    // GeckoDisplay.setVerticalClipping = setFixedBottomOffset ("Tells gecko where to put bottom fixed elements so they
+    // are fully visible"). bottomNow < bottomMax while the bar is minimised, so pinned content follows it down.
+    private var bottomMax = 0       // px the full bottom bar covers at the bottom of the page view
+    private var bottomNow = 0       // px it covers right now
+    private var appliedTotal = -1
     /** Page is scrolled to its very top (from GeckoSession.ScrollDelegate) — only then may a down-drag re-open the gap.
      *  backToTop: arriving at the top with no finger down re-opens the gap (see file header). */
     var rootAtTop = true
@@ -234,13 +243,35 @@ class TopGapHost(context: Context, val page: InsetGeckoView) : FrameLayout(conte
         val wasOpen = visible >= height
         height = h.coerceAtLeast(0)
         visible = if (reset || wasOpen) height else visible.coerceIn(0, height)
-        if (appliedHeight != height) { page.setDynamicToolbarMaxHeight(height); appliedHeight = height }
+        applyMax()
         apply()
+    }
+
+    /** bindBottom — how much of the page view the bottom bar covers: [max] with the bar full size, [now] at this moment
+     *  (0 = no bottom bar: landscape, typing, find, full screen). Called by BrowserScreen from the measured bar top. */
+    fun bindBottom(max: Int, now: Int) {
+        val m = max.coerceAtLeast(0); val n = now.coerceIn(0, m)
+        if (m == bottomMax && n == bottomNow) return
+        val maxChanged = m != bottomMax
+        bottomMax = m; bottomNow = n
+        if (maxChanged) { applyMax(); Diag.log("DBG/bottomInset max=$m now=$n top=$height") }
+        apply()
+    }
+
+    /** applyMax — GeckoView's dynamic toolbar = top gap + bottom bar. GeckoView resets the clipping to 0 on every change,
+     *  so callers apply() right after. */
+    private fun applyMax() {
+        val total = height + bottomMax
+        if (appliedTotal != total) { page.setDynamicToolbarMaxHeight(total); appliedTotal = total }
+        appliedHeight = height
     }
 
     private fun apply() {
         page.translationY = (visible + pull).toFloat()
-        page.setVerticalClipping(visible - height)
+        // Firefox EngineViewClippingBehavior: "almost fully hidden" (within 2 px) counts as fully hidden (bug 2005988)
+        val total = height + bottomMax
+        val clip = (visible - height) - (bottomMax - bottomNow)
+        page.setVerticalClipping(if (total > 0 && kotlin.math.abs(total + clip) <= 2) -total else clip)
         onGap(visible)
         invalidate()
     }

@@ -335,6 +335,22 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     // the gap is handed to TopGapHost (drag closes it at 1x, see TopGapHost.kt); full again on a new page / tab
     val gapH = if (topLayout && tab?.url != null) topH.toInt() else 0
     val gapKey = remember { arrayOfNulls<Any>(1) }   // plain holder: written in SideEffect, must not recompose
+    // bottomInset — window Y of the top of whichever bar sits at the bottom (measured on screen, so the Bottom panel's
+    // shrink to the mini pill is followed); TopGapHost.bindBottom puts a page's bottom-pinned content above it, like
+    // iOS 26 (see TopGapHost bottomInset). Off while typing, in find, full screen, landscape and the tab overview.
+    val barTop = remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val barPos = Modifier.onGloballyPositioned { barTop.intValue = it.boundsInWindow().top.toInt() }
+    val bottomOn = androidx.compose.runtime.rememberUpdatedState(ui.find == null && !ui.fullscreen && !ui.search && !landscape && !ui.overview)
+    val bottomKey = androidx.compose.runtime.rememberUpdatedState("$layout/$landscape")
+    LaunchedEffect(pageHost) {
+        val hold = arrayOf<Any?>(null, 0)   // [layout key, largest cover seen for it]
+        androidx.compose.runtime.snapshotFlow { Triple(barTop.intValue, bottomOn.value, bottomKey.value) }.collect { (top, on, key) ->
+            val loc = IntArray(2); pageHost.getLocationInWindow(loc)
+            val now = if (on && top >= 0) (loc[1] + pageHost.height - top).coerceIn(0, pageHost.height / 3) else 0
+            if (key != hold[0]) { hold[0] = key; hold[1] = now } else hold[1] = maxOf(hold[1] as Int, now)
+            pageHost.bindBottom(if (on) hold[1] as Int else 0, now)
+        }
+    }
     androidx.compose.runtime.SideEffect {
         val key = Triple(tab?.id, tab?.url, gapH)
         pageHost.bind(gapH, reset = key != gapKey[0]); gapKey[0] = key
@@ -457,7 +473,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         if (ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
             if (ui.hideToolbar && tab?.url != null) {
                 Text(tab.host, style = TextStyle(fontSize = 13.sp, color = Color.Black),
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
+                    modifier = Modifier.align(Alignment.BottomCenter).then(barPos).navigationBarsPadding().padding(bottom = 8.dp)
                         .clip(CircleShape).pageGlass(if (private) Ios.GlassDark else Ios.Glass).clickable { ui.hideToolbar = false }.padding(horizontal = 14.dp, vertical = 6.dp))
             } else {
                 // bottomBar — ONE pill: scrolling down shrinks the address capsule itself into the small centred domain pill
@@ -472,9 +488,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                         LandscapeBar(b, ui, tab, private, Modifier.align(Alignment.TopCenter).padding(top = stripH), swipe, onOverview = { openOverview() })
                     // typing in Compact/Bottom: the Compact field above the keyboard (iOS 1168: Bottom uses the same field)
                     layout == "Compact" || ui.search ->
-                        BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), swipe = swipe, onOverview = { openOverview() })
-                    layout == "Bottom" -> BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), swipe, onOverview = { openOverview() })
-                    else -> TopToolbar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter), onOverview = { openOverview() })
+                        BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), swipe = swipe, onOverview = { openOverview() })
+                    layout == "Bottom" -> BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), swipe, onOverview = { openOverview() })
+                    else -> TopToolbar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), onOverview = { openOverview() })
                 }
             }
             if (topPill) TopAddressPill(b, ui, tab, private, Modifier.align(Alignment.TopCenter), swipe)
