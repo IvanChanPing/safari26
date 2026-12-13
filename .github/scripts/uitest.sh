@@ -18,6 +18,8 @@
 #                must say 'WEBRTC unavailable' (Tor Browser prefs: no RTCPeerConnection); then off again
 #   fixedbottom - /fp/fixedbottom.html: a page that cannot scroll with a position:fixed bottom:0 button; PASS = the
 #                button ends at or above the top of our bottom bar (iOS 26 puts bottom:0 above its bar, WebKit bug 297779)
+#   applink    - /fp/applink.html: tapping a tel: link must leave the app (dialer opens); an intent: link for an app that
+#                is not installed must load its browser_fallback_url (example.com) here
 #   tor        - Settings > Hide IP Address > Through Tor, check.torproject.org says Congratulations; then Off and it
 #                says "Sorry. You are not using Tor."
 # Evidence: uitest/ (results.txt PASS/FAIL/REVIEW, steps.txt with UTC times, NN-*.png screenshots, *.xml dumps,
@@ -223,6 +225,20 @@ PY
   case "$r" in PASS*) result PASS fixedbottom "$r";; *) result FAIL fixedbottom "$r";; esac
 }
 
+t_applink() {
+  open_url "https://204-168-163-118.sslip.io/fp/applink.html?ci=${GITHUB_RUN_NUMBER:-local}"
+  if ! D wait --text "CALL LINK" --secs 40 --name applink; then shot applink; result FAIL applink "page never loaded"; return; fi
+  D tap --text "CALL LINK" --name applink-call; sleep 3
+  local focus; focus=$(timeout 10s adb shell dumpsys window | grep -m1 -E 'mCurrentFocus' | tr -d '\r')
+  shot applink-call
+  case "$focus" in *"$PKG"*|"") result FAIL applink-tel "tel: link stayed in the browser ($focus)";; *) result PASS applink-tel "tel: link opened another app ($focus)";; esac
+  front
+  open_url "https://204-168-163-118.sslip.io/fp/applink.html?ci=${GITHUB_RUN_NUMBER:-local}-2"
+  D wait --text "FALLBACK LINK" --secs 40 --name applink2 && D tap --text "FALLBACK LINK" --name applink-fb
+  if D wait --regex "Example Domain" --secs 40 --name applink-fallback; then shot applink-fb; result PASS applink-fallback "intent: link with no app loaded its browser_fallback_url"
+  else shot applink-fb; result FAIL applink-fallback "browser_fallback_url did not load"; fi
+}
+
 t_tor() {
   open_settings tor || { result FAIL tor "could not open Settings"; return; }
   D tap --text "Hide IP Address" --scroll 15 --name tor-row || { shot tor-norow; result FAIL tor "Hide IP Address row not found"; return; }
@@ -242,7 +258,7 @@ t_tor() {
 }
 
 # toplayout last: after it there is no ••• button (open_settings falls back to the Tabs long-press anyway)
-for t in t_blocklist t_webrtc t_tabback t_fixedbottom t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
+for t in t_blocklist t_webrtc t_tabback t_fixedbottom t_applink t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
 kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null
 note "done"; cat uitest/results.txt
 ! grep -q '^FAIL' uitest/results.txt

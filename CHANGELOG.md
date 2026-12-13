@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Tapping a link to a site whose app you have installed (X, YouTube, Instagram, ...) now opens that app straight away; links that only an app can open (phone numbers, email, "open in app" buttons) open their app too. Typed addresses, links within the same site and Private tabs stay in the browser. Android 11 and newer.
+
 - Buttons a website pins to the bottom of the screen (cookie banners, "Accept" bars, chat buttons) now sit just above the address bar instead of hiding under it, like iOS 26 Safari; when the bar shrinks while scrolling they move down with it.
 
 - The glass bars are a little more see-through, matching iPhone measurements over both dark and light pages (they looked too milky over dark pages).

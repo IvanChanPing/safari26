@@ -167,6 +167,47 @@ class Profile(val id: String, name: String, icon: Int, color: Int) {
 /** AMP cache / viewer address -> the publisher's own address, or null. Formats: AMP Toolbox cache-url README
  *  ("https://www-example-com.cdn.ampproject.org/c/s/www.example.com/" = https://www.example.com/, no "s/" = http) and
  *  Google's AMP viewer google.<tld>/amp/s/<host>/<path>. */
+/** openInApp — "open apps from links" (user 2026-12-13: an x.com link should open the X app, "straight away").
+ * Web links: Android 11+ FLAG_ACTIVITY_REQUIRE_NON_BROWSER (developer.android.com package-visibility use cases) starts the
+ * link only in a non-browser app; ActivityNotFoundException = no app, so the page loads here as before (Android 8-10: always
+ * here). Only a link the user TAPS on a page (hasUserGesture, has a triggerUri, not our own load / typed address / redirect)
+ * to ANOTHER site; same-site navigation and Private tabs stay in the browser.
+ * App-only links (intent:, tel:, mailto:, market:, twitter://, ...) go to their app after a tap or an HTTP redirect (sign-in
+ * callbacks); intent: falls back to its S.browser_fallback_url. Like Chrome/Firefox, a page cannot pick an explicit app
+ * component or grant URI permissions: component/selector cleared, flags reset to NEW_TASK, BROWSABLE added.
+ * Returns null = load normally, "" = handled (cancel the load), otherwise an http(s) address to load instead. */
+internal fun openInApp(ctx: Context, req: GeckoSession.NavigationDelegate.LoadRequest, private: Boolean, toast: (String) -> Unit): String? {
+    val uri = req.uri
+    val scheme = uri.substringBefore(':', "").lowercase()
+    if (scheme == "http" || scheme == "https") {
+        if (private || !req.hasUserGesture || req.isDirectNavigation || req.isRedirect || Build.VERSION.SDK_INT < 30) return null
+        val from = req.triggerUri?.let { hostOf(it) }?.removePrefix("www.") ?: return null
+        val to = hostOf(uri).removePrefix("www.")
+        if (to.isBlank() || from == to || from.endsWith(".$to") || to.endsWith(".$from")) return null
+        return try {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addCategory(Intent.CATEGORY_BROWSABLE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER))
+            Diag.log("openInApp web $to -> app"); ""
+        } catch (_: android.content.ActivityNotFoundException) { null }
+    }
+    if (scheme.isEmpty() || scheme in setOf("about", "data", "blob", "javascript", "file", "resource", "chrome", "jar",
+            "moz-extension", "moz-icon", "view-source", "ws", "wss", "ftp")) return null
+    if (!req.hasUserGesture && !req.isRedirect) { Diag.log("openInApp $scheme: blocked (no tap)"); return "" }
+    val intent = runCatching {
+        if (scheme == "intent") Intent.parseUri(uri, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+    }.getOrNull() ?: run { Diag.log("openInApp $scheme: unparsable"); return "" }
+    val fallback = intent.getStringExtra("browser_fallback_url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    intent.component = null; intent.selector = null
+    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    intent.addCategory(Intent.CATEGORY_BROWSABLE)
+    return try {
+        ctx.startActivity(intent); Diag.log("openInApp $scheme -> app"); ""
+    } catch (_: android.content.ActivityNotFoundException) {
+        Diag.log("openInApp $scheme: no app, fallback=${fallback != null}")
+        fallback ?: run { toast("No app can open this link"); "" }
+    }
+}
+
 fun deAmp(url: String): String? {
     val u = runCatching { Uri.parse(url) }.getOrNull() ?: return null
     val host = u.host ?: return null
@@ -759,6 +800,11 @@ class Browser(val ctx: Context) {
                 val path = runCatching { Uri.parse(request.uri).path ?: "" }.getOrDefault("")
                 if ((request.uri.startsWith("https://") || request.uri.startsWith("http://")) && path.endsWith(".user.js")) {
                     main.post { UserScripts.fetchAndOffer(request.uri, { s -> onUserScriptOffer?.invoke(s) }, { m -> onToast?.invoke(m) }, t.private) }
+                    return GeckoResult.deny()
+                }
+                // openInApp — a tapped link that an installed app handles opens that app (see openInApp above)
+                openInApp(ctx, request, t.private) { m -> onToast?.invoke(m) }?.let { next ->
+                    if (next.isNotEmpty()) main.post { session.loadUri(next) }
                     return GeckoResult.deny()
                 }
                 // quickWebsiteSearchFallback — a site search the user started (form submit) is learned here, before the site
