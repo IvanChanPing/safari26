@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Fix: in build 215, pages that set a text colour from script could stop working (the system-colour protection blocked it); fixed, and system colours now change per visit.
+
 - Fingerprint protection: system colours now really change per visit (the previous build missed them), and two more display features pages can query (contrast, inverted colours) vary per visit.
 
 - Fingerprint protection, every visit now also changes: timezone, language (also in what the browser sends to sites), the Firefox version in the browser name, the timer precision, which speech voices are listed, whether notification and storage permissions read as blocked, and system colours. Fixes from the previous test build: maths functions no longer break pages, the font list is a random part of your fonts instead of every font, storage space now always changes. Still the same for every Firefox on Android (not specific to your phone): no battery and no WebGPU information, and with Strongest on WebRTC is off.

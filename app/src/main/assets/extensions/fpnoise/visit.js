@@ -63,7 +63,11 @@ var S26_VISIT = (function () {
     const d = Object.getOwnPropertyDescriptor(win[cls].prototype, prop);
     if (!d || !d.get) return;
     const get = d.get;
-    Object.defineProperty(W[cls].prototype, prop, { configurable: true, enumerable: d.enumerable, set: d.set,
+    // a native setter is re-exported too (as noise.js does for innerHTML): putting the Xray-side setter itself on the page
+    // object made every page `el.style.color = x` throw "Permission denied to access object" (build 215, CSSStyleProperties)
+    const set = d.set;
+    Object.defineProperty(W[cls].prototype, prop, { configurable: true, enumerable: d.enumerable,
+      set: set && exportAccessor(function (v) { Reflect.apply(set, this, [v]); }, win, prop, "set"),
       get: exportAccessor(function () { const v = Reflect.apply(get, this, []); try { return fn(v, this); } catch (e) { return v; } }, win, prop, "get") });
   }
   function wrapMethod(win, owner, name, fn) { // owner = Xray object holding the native (e.g. win.Element.prototype)
