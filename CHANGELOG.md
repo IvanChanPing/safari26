@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Fingerprint protection: element and emoji sizes, the font list, math results, screen size, some display features pages can query (colour range, HDR, reduced transparency), which video formats are "probably" playable, storage space and the processor count now get small random changes on every page load, for both noise engines. Pages keep the same values while open. Not yet changed per visit: timezone, language, browser name, system colours, speech voices, and anything read inside page workers.
+
 - Fingerprint protection: canvas and WebGL readings now change on every page load instead of staying the same per site for the whole session, and the Firefox noise engine now also adds small changes to audio readings (it used to give every phone the same audio values).
 
 - Tapping a link to a site whose app you have installed (X, YouTube, Instagram, ...) now opens that app straight away; links that only an app can open (phone numbers, email, "open in app" buttons) open their app too. Typed addresses, links within the same site and Private tabs stay in the browser. Android 11 and newer.

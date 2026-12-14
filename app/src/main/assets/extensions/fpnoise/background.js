@@ -27,7 +27,7 @@ function options(mode) {
     matches: ["<all_urls>"], allFrames: true, matchAboutBlank: true, runAt: "document_start",
     // S26_FP_SECRET: random 128 bits per browser session so noise.js derives a site's canvas salt synchronously
     js: [{ code: "var S26_FP_ALL = " + mode.startsWith("all") + "; var S26_FP_CANVAS = " + mode.endsWith("preview") +
-                 "; var S26_FP_SECRET = [" + SECRET.join(",") + "];" }, { file: "canvasnoise.js" }, { file: "noise.js" }]
+                 "; var S26_FP_SECRET = [" + SECRET.join(",") + "];" }, { file: "canvasnoise.js" }, { file: "visit.js" }, { file: "noise.js" }]
   };
 }
 function ack(want) { send({ type: "ready", generation: want.generation, schema: 1, capabilities: caps(want.mode), extensionVersion: VERSION }); }

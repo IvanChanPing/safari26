@@ -168,7 +168,8 @@
     const f = failedDocs.get(doc);
     if (f && f.tries >= 3) return;
     // re-running is safe: both installers read the natives from the Xray, so a retry replaces, never stacks, wrappers
-    try { protectAudio(win); protectFrames(win); patchedDocs.add(doc); failedDocs.delete(doc); }
+    // S26_VISIT (visit.js, same registration): per-page-load changes to sizes, fonts, math, screen, media queries...
+    try { if (typeof S26_VISIT === "function") { try { S26_VISIT(win); } catch (e) { console.error("visit.js", e); } } protectAudio(win); protectFrames(win); patchedDocs.add(doc); failedDocs.delete(doc); }
     catch (e) { failedDocs.set(doc, { tries: (f ? f.tries : 0) + 1, error: String(e) }); }   // NOT marked: next access retries
   }
   function scanFrames(win) { let n = 0; try { n = win.length; } catch (e) { return; } for (let i = 0; i < n; i++) { let c; try { c = win[i]; } catch (e) { continue; } if (c) protectWindow(c); } }
