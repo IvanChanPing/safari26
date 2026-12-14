@@ -25,8 +25,8 @@ fun main() {
             if (r.fullOverrides != P.resolve(s, e, st, 1).fullOverrides) problems += "AdGuard changed engine targets"
         }
         // Strongest per engine, written from the design (not from resolve()): Firefox = Tor-style filler, Safari = V5
-        val expStrong = if (e == P.Engine.FIREFOX) "+AllTargets,-SpeechSynthesis"
-            else "+AllTargets,-CanvasImageExtractionPrompt,-CanvasExtractionBeforeUserInputIsBlocked,-EfficientCanvasRandomization,-SpeechSynthesis"
+        val expStrong = if (e == P.Engine.FIREFOX) "+AllTargets,-SpeechSynthesis,-JSDateTimeUTC,-ReduceTimerPrecision"
+            else "+AllTargets,-CanvasImageExtractionPrompt,-CanvasExtractionBeforeUserInputIsBlocked,-EfficientCanvasRandomization,-SpeechSynthesis,-JSDateTimeUTC,-ReduceTimerPrecision"
         if (st && r.fullOverrides != expStrong) problems += "strongest=${r.fullOverrides} expected $expStrong"
         println("%-7s adguard=%-5s %-7s strongest=%-5s private=%-5s full=%-5s canvas=%-22s audio=%-18s ext=%s %s".format(
             e, ag, s, st, priv, fullHere, canvas, audio, r.extensionMode.wire, if (problems.isEmpty()) "OK" else "FAIL " + problems))

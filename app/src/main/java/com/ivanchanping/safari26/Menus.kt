@@ -191,8 +191,10 @@ fun PageMenuSheet(b: Browser, ui: Ui, tab: Tab) {
             if (b.extActions.isNotEmpty()) {
                 SectionHeader("Extensions")
                 WhiteGroup {
-                    b.extActions.values.toList().forEachIndexed { i, (ext, action) ->
+                    b.extActions.values.toList().forEachIndexed { i, (ext, global) ->
                         if (i > 0) MenuDivider()
+                        // this tab's own button changes (badge, title, ...) over the add-on's normal button
+                        val action = tab.extActions[ext.id]?.withDefault(global) ?: global
                         ExtActionRow(ext, action) { ui.pageSheet = false; action.click() }
                     }
                 }

@@ -486,6 +486,13 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                 }
             }
         }
+        // searchDismissLayer — invisible full-screen layer over the blurred cards while Search Tabs is open and nothing is typed
+        // (user 2026-12-14, screenshot 1000753094: "tap out of search bar should close it", "tabs should not be tappable"): a tap
+        // anywhere outside the field closes search, same as the X; the blurred cards can't be opened. Once words are typed the
+        // matching cards are sharp and tappable again. Drawn before the search bar so the field and X stay on top.
+        if (searching && query.isBlank()) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            androidx.compose.foundation.gestures.detectTapGestures { Diag.log("searchTabs closed by tap outside"); searching = false }
+        })
         // searchBar — iOS capture 0552-0577: glass pill "Search Tabs" (magnifier, ⊗ clear when typed) + round glass X, sitting
         // just above the keyboard. Cards stay blurred until something is typed; then only matches show, sharp.
         // X: first tap with text clears the query (keyboard stays), tap with empty field closes search.

@@ -607,7 +607,8 @@ private fun SiteList(b: Browser, prefs: SharedPreferences, key: String, editing:
  *  "Extensions customize the way Safari works…", [More Extensions >]). Ours runs real Firefox add-ons through
  *  GeckoView: each installed add-on is a row with an on/off switch (tap the name to remove it); More Extensions opens
  *  addons.mozilla.org, where "Add to Firefox" installs (Browser.installExtension, after the Add “name”? alert).
- *  Not built yet: add-on toolbar buttons / popups (browserAction) and their options pages. */
+ *  Add-on buttons and popups are in the Page Menu (Menus.kt extensionButtons); add-on tabs.create / update / remove and
+ *  runtime.openOptionsPage are handled in Browser.kt (extensionTabs). */
 @Composable
 private fun ExtensionsPage(b: Browser, ui: Ui) {
     LaunchedEffect(Unit) { b.refreshExtensions() }

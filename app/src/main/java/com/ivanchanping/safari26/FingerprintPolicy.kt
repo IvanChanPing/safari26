@@ -50,8 +50,10 @@ object FingerprintPolicy {
         "WebGLVendorConstant", "FontVisibilityBaseSystem", "FontVisibilityLangPack")
     /** Safari + Strongest: every Gecko target except the three that replace canvas pictures with filler or a prompt
      *  (GeckoView has no canvas prompt, so the prompt target also yields filler) and the encoded-image-only mode. */
+    // -JSDateTimeUTC,-ReduceTimerPrecision (2026-12-14, user: change per visit, not one fixed value): Strongest no longer
+    // forces UTC + 16.667 ms timers, so fpnoise's per-visit timezone and timer precision apply (experiment/prefs.js visitObserve)
     // -SpeechSynthesis (2026-12-14): the real voice list stays visible so fpnoise visit.js can return a random subset per visit
-    const val SAFARI_STRONGEST = "+AllTargets,-CanvasImageExtractionPrompt,-CanvasExtractionBeforeUserInputIsBlocked,-EfficientCanvasRandomization,-SpeechSynthesis"
+    const val SAFARI_STRONGEST = "+AllTargets,-CanvasImageExtractionPrompt,-CanvasExtractionBeforeUserInputIsBlocked,-EfficientCanvasRandomization,-SpeechSynthesis,-JSDateTimeUTC,-ReduceTimerPrecision"
 
     fun scopeOf(pref: String?) = when (pref) { "All Browsing" -> Scope.ALL; "Off" -> Scope.OFF; else -> Scope.PRIVATE }
     fun engineOf(pref: String?) = when (pref) { "Firefox" -> Engine.FIREFOX; else -> Engine.SAFARI }
@@ -70,7 +72,7 @@ object FingerprintPolicy {
             else -> ExtensionMode.ALL_AUDIO
         }
         val full = when {
-            strongest && engine == Engine.FIREFOX -> "+AllTargets,-SpeechSynthesis"
+            strongest && engine == Engine.FIREFOX -> "+AllTargets,-SpeechSynthesis,-JSDateTimeUTC,-ReduceTimerPrecision"
             strongest -> SAFARI_STRONGEST
             else -> ((COMMON + "CanvasRandomization" + "WebGLRandomization").map { "+$it" } + "-EfficientCanvasRandomization").joinToString(",")
         }

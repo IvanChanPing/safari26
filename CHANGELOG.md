@@ -1,5 +1,11 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Search Tabs: tapping anywhere outside the search field now closes search, and the blurred tabs behind it can no longer be opened by accident. Once you type, the matching tabs can be tapped as before.
+
+- Extensions: add-ons can now open new tabs, switch to or close tabs, open their settings page, and show a different button badge or title for each tab (like Firefox).
+
+- Fingerprint protection, Strongest: the timezone and timer precision now change on every visit too, instead of always reporting UTC and one fixed timer.
+
 - Search bar shadow now matches iOS 26 Safari: soft black shadow taken from Safari's own shadow images (address pill: 14 % black, about 7 pt blur, 5 pt down; Bottom-layout panel: 30 % black, about 10 pt blur, 2 pt down), drawn only outside the bar so it never shows through the glass.
 
 - The tab that reopens when you start the app now reloads once the fingerprint protection is ready, so that first page also gets the per-visit changes.

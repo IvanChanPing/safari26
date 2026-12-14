@@ -138,6 +138,9 @@ class Tab(val id: Long, groupId: String, val private: Boolean, url: String?) {
     var readerable by mutableStateOf(false)        // Firefox reader extension says this page can be shown in Reader
     var tint by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)   // Website Tinting colour (TintExt.kt)
     val blockedHosts = mutableStateListOf<String>() // tracker hosts blocked on the current page (Privacy Report)
+    /** Add-on buttons changed for this tab only (browserAction.setTitle/setBadgeText/... with a tabId), keyed by add-on
+     *  id; only the changed fields are set, Menus merges them over the add-on's normal button (Action.withDefault). */
+    val extActions = androidx.compose.runtime.mutableStateMapOf<String, org.mozilla.geckoview.WebExtension.Action>()
     var lastUsed = System.currentTimeMillis()
     var session: GeckoSession? = null
     /** Gecko's back/forward history + scroll/form state, from ProgressDelegate.onSessionStateChange (as Firefox's
@@ -762,6 +765,7 @@ class Browser(val ctx: Context) {
     }
 
     private fun wire(t: Tab, s: GeckoSession) {
+        extensions.forEach { hookSession(t, s, it) }      // add-on per-tab buttons / tabs.update / tabs.remove
         // Purpose: bind DNS consent to one failed navigation, never an arbitrary website-supplied action.
         // Invocation: Quad9 error page Continue Anyway. Contract: consume a random token with a user gesture;
         // navigation invalidates it, and a delayed action cannot affect a replaced session. See Quad9Dns.
@@ -1174,9 +1178,30 @@ class Browser(val ctx: Context) {
     /** extensionActions — wires an add-on's button + popup. GeckoView 162 WebExtension.Action.openPopup (source read
      *  2026-12-10) only calls setIsExtensionPopup(true) + loadUri(popupUri) on the session we return and never opens it, so
      *  the popup gets an already OPEN session (Firefox's engine-gecko GeckoWebExtension.onTogglePopup returns its opened
-     *  GeckoEngineSession the same way). Private tabs get a private popup (Mozilla bug 1748526). Per-tab button overrides and
-     *  add-on tab creation (TabDelegate) are not wired yet. */
+     *  GeckoEngineSession the same way). Private tabs get a private popup (Mozilla bug 1748526).
+     *  extensionTabs — tabs.create / runtime.openOptionsPage (TabDelegate, here) and per-tab button changes, tabs.update,
+     *  tabs.remove (hookSession, per tab session). */
     private fun hookActions(e: org.mozilla.geckoview.WebExtension) {
+        e.setTabDelegate(object : org.mozilla.geckoview.WebExtension.TabDelegate {
+            // tabs.create: GeckoView 162 opens the session we return itself and throws if it is already open
+            // (WebExtensionController.lambda$newTab$0 checks isOpen, bytecode read 2026-12-14), so it stays unopened here.
+            override fun onNewTab(ext: org.mozilla.geckoview.WebExtension, d: org.mozilla.geckoview.WebExtension.CreateTabDetails): GeckoResult<GeckoSession>? {
+                val opener = currentTab
+                val nt = Tab(System.nanoTime(), opener?.groupId ?: space, opener?.private == true, d.url)
+                addTab(nt, opener)
+                val ns = ensureSession(nt, open = false)
+                if (d.active != false) select(nt)
+                save()
+                Diag.log("ext newTab '${ext.metaData.name}' active=${d.active} ${hostOf(d.url)}")
+                return GeckoResult.fromValue(ns)
+            }
+            // runtime.openOptionsPage with options_ui.open_in_tab = false: same sheet as Settings > Extensions > Extension Settings
+            override fun onOpenOptionsPage(ext: org.mozilla.geckoview.WebExtension) {
+                val url = ext.metaData.optionsPageUrl ?: run { Diag.log("ext options '${ext.id}': no options page"); return }
+                openExtPopup(ext.metaData.name ?: ext.id, url)
+            }
+        })
+        tabs.forEach { t -> t.session?.let { hookSession(t, it, e) } }
         e.setActionDelegate(object : org.mozilla.geckoview.WebExtension.ActionDelegate {
             override fun onBrowserAction(ext: org.mozilla.geckoview.WebExtension, session: GeckoSession?, action: org.mozilla.geckoview.WebExtension.Action) { extActions[ext.id] = ext to action }
             override fun onPageAction(ext: org.mozilla.geckoview.WebExtension, session: GeckoSession?, action: org.mozilla.geckoview.WebExtension.Action) { extActions[ext.id] = ext to action }
@@ -1184,6 +1209,29 @@ class Browser(val ctx: Context) {
                 openExtPopup(ext.metaData.name ?: ext.id)
             override fun onOpenPopup(ext: org.mozilla.geckoview.WebExtension, action: org.mozilla.geckoview.WebExtension.Action): GeckoResult<GeckoSession>? =
                 openExtPopup(ext.metaData.name ?: ext.id)
+        })
+    }
+    /** hookSession — one add-on on one tab: its button changed for this tab only (stored in Tab.extActions), tabs.update
+     *  (selects the tab when asked; GeckoView loads any new address itself after ALLOW) and tabs.remove (we close the tab
+     *  and answer ALLOW, as the SessionTabDelegate javadoc requires). Called from wire() and when an add-on is listed. */
+    private fun hookSession(t: Tab, s: GeckoSession, e: org.mozilla.geckoview.WebExtension) {
+        val c = s.webExtensionController
+        c.setActionDelegate(e, object : org.mozilla.geckoview.WebExtension.ActionDelegate {
+            override fun onBrowserAction(ext: org.mozilla.geckoview.WebExtension, session: GeckoSession?, action: org.mozilla.geckoview.WebExtension.Action) { t.extActions[ext.id] = action }
+            override fun onPageAction(ext: org.mozilla.geckoview.WebExtension, session: GeckoSession?, action: org.mozilla.geckoview.WebExtension.Action) { t.extActions[ext.id] = action }
+        })
+        c.setTabDelegate(e, object : org.mozilla.geckoview.WebExtension.SessionTabDelegate {
+            override fun onUpdateTab(ext: org.mozilla.geckoview.WebExtension, session: GeckoSession, d: org.mozilla.geckoview.WebExtension.UpdateTabDetails): GeckoResult<AllowOrDeny> {
+                if (d.active == true && tabs.contains(t)) select(t)
+                Diag.log("ext updateTab '${ext.metaData.name}' active=${d.active} url=${d.url != null}")
+                return GeckoResult.allow()
+            }
+            override fun onCloseTab(ext: org.mozilla.geckoview.WebExtension?, session: GeckoSession): GeckoResult<AllowOrDeny> {
+                if (!tabs.contains(t) || t.session !== session) return GeckoResult.deny()
+                Diag.log("ext closeTab '${ext?.metaData?.name}'")
+                closeTab(t)
+                return GeckoResult.allow()
+            }
         })
     }
     /** openExtPopup — new OPEN session for an add-on popup ([url] null: GeckoView loads the popup) or options page ([url]). */
