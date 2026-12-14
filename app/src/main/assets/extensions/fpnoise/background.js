@@ -12,7 +12,11 @@
  * tor (Settings > Hide IP Address > Through Tor): same route, setTorProxy points Gecko's proxy at the app's Tor or back;
  * answer {type:"tor", requested, mismatched, changed} or {..., error}.
  * torHardening (Strongest Protection, 2026-12-10): same route, setTorHardening sets or clears the Tor Browser prefs list;
- * answer {type:"torHardening", requested, count, mismatched, changed, restartNeeded} or {..., error}. */
+ * answer {type:"torHardening", requested, count, mismatched, changed, restartNeeded} or {..., error}.
+ * rekey (2026-12-14, user "every value must change on every visit"): after every top-level page commit, Gecko's
+ * fingerprinting random keys are thrown away (experiment/prefs.js clearRandomKeys), so the next page load gets new canvas /
+ * WebGL noise. Always on, independent of the configure mode. Reported as {type:"rekey", count, error?} for the 1st, every
+ * 25th and every failing call (Diag "fpnoise bg:"). */
 const SECRET = Array.from(crypto.getRandomValues(new Uint32Array(4)));
 const VERSION = browser.runtime.getManifest().version;
 let desired = null, applied = null, failed = null, blocked = null, reg = null, running = false, port = null, retry = 0;
@@ -109,4 +113,11 @@ function connect() {
     setTimeout(() => { connect(); retry = 0; }, wait);
   });
 }
+let rekeys = 0;
+browser.webNavigation.onCommitted.addListener(async d => {
+  if (d.frameId !== 0 || !/^https?:/.test(d.url)) return;
+  rekeys++;
+  try { await browser.safari26Prefs.clearRandomKeys(); if (rekeys === 1 || rekeys % 25 === 0) send({ type: "rekey", count: rekeys }); }
+  catch (e) { send({ type: "rekey", count: rekeys, error: String(e) }); }
+});
 connect();

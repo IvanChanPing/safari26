@@ -94,6 +94,15 @@ this.safari26Prefs = class Safari26PrefsAPI extends ExtensionAPI {
   getAPI() {
     return {
       safari26Prefs: {
+        /* clearRandomKeys — user 2026-12-14 "every value must change on every visit": Gecko keeps ONE random session key per
+         * top-level site (nsRFPService mBrowsingSessionKeys, parent process) and derives the canvas / WebGL noise key from
+         * it when a load starts; cleanAllRandomKeys (nsRFPService.cpp:1541, the call ClearDataService makes) empties that
+         * map, so the NEXT load of any site gets a brand-new key. Pages already open keep the key they loaded with.
+         * Native noise, so nothing in the page changes shape. Called by background.js after every top-level commit. */
+        async clearRandomKeys() {
+          Services.rfp.cleanAllRandomKeys();
+          return true;
+        },
         async setRelayOnly(value) {
           Services.prefs.setBoolPref("media.peerconnection.ice.relay_only", !!value);
           return Services.prefs.getBoolPref("media.peerconnection.ice.relay_only");

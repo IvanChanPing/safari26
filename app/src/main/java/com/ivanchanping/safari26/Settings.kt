@@ -857,9 +857,8 @@ private fun FingerprintPage(b: Browser, prefs: SharedPreferences) {
     var adguard by remember { mutableStateOf(prefs.getBoolean("set:adguardFp", false)) }
     Group("Noise Engine", footer = (if (adguard) "AdGuard Fingerprint Blocker is on: it adds its own canvas changes on top of the engine chosen here and handles page audio. " else "") +
         "Canvas and WebGL pictures get small per-site changes from the browser engine, so most images and codes should keep working. " +
-        (if (engine == "Safari" && adguard) "Safari's audio changes are paused while AdGuard runs."
-        else if (engine == "Safari") "Safari adds Safari-style changes to audio readings in pages and their frames; audio processed inside audio worklets is not covered. Status: ${FpNoiseExt.status.value}."
-        else "Firefox uses standardized audio.") + " With Strongest on, Firefox returns random data for canvas reads, like Tor Browser; Safari keeps the small per-site changes. Changes apply to pages you open or reload.") {
+        (if (adguard) "Safari's audio changes are paused while AdGuard runs."
+        else "Both engines add Safari-style changes to audio readings in pages and their frames; audio processed inside audio worklets is not covered. Canvas, WebGL and audio readings change on every page load. Status: ${FpNoiseExt.status.value}.") + " With Strongest on, Firefox returns random data for canvas reads, like Tor Browser; Safari keeps the small per-site changes. Changes apply to pages you open or reload.") {
         listOf("Safari", "Firefox").forEachIndexed { i, name ->
             SRow(name, chevron = false, divider = i < 1,
                 trailing = { if (engine == name) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = Ios.Blue) }) {

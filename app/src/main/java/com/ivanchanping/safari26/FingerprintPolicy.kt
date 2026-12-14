@@ -21,6 +21,9 @@ package com.ivanchanping.safari26
  *    resize max error 2, QR decodes, flat colours untouched; the old Safari-preview canvas threw page errors (M3). So the
  *    extension now does AUDIO only, in both scopes (user 2026-12-10: standard = strongest that breaks no websites).
  *  - Safari audio here is a PREVIEW (page world + same-origin frames, no workers, no native graph); capabilityStatus says so.
+ *    Since 2026-12-14 it runs for BOTH engines (user: every value must change on every visit, Firefox too); the engines now
+ *    differ only in Strongest's canvas (Firefox filler vs Safari small changes). Gecko's canvas/WebGL key is renewed after
+ *    every page load by the fpnoise add-on (background.js rekey -> Services.rfp.cleanAllRandomKeys).
  * Invocation: Browser.resolveFpPolicy -> applyEngineSettings (Gecko targets, FpNoiseExt, UserScripts AdGuard switch).
  * Contract: baseline overrides are always "" (Gecko's own default set); AdGuard never removes engine targets.
  * Verification: tools/FingerprintPolicyCheck.kt covers all 48 engine/AdGuard/scope/Strongest/context combinations
@@ -30,7 +33,7 @@ object FingerprintPolicy {
     enum class Scope { OFF, PRIVATE, ALL }
     enum class Engine { FIREFOX, SAFARI }
     enum class CanvasOwner { GECKO, SAFARI_PREVIEW }
-    enum class AudioOwner { GECKO_STANDARDIZED, SAFARI_PREVIEW, ADGUARD }
+    enum class AudioOwner { SAFARI_PREVIEW, ADGUARD }
     enum class ExtensionMode(val wire: String) { OFF("off"), PRIVATE_AUDIO("private-audio"), ALL_AUDIO("all-audio"),
         PRIVATE_PREVIEW("private-preview"), ALL_PREVIEW("all-preview") }
     enum class Capability { READY, PARTIAL_PREVIEW }
@@ -56,9 +59,10 @@ object FingerprintPolicy {
         val fullNormal = strongest || scope == Scope.ALL
         val fullPrivate = strongest || scope != Scope.OFF
         val canvas = CanvasOwner.GECKO
-        val audio = if (adguard) AudioOwner.ADGUARD else if (engine == Engine.SAFARI) AudioOwner.SAFARI_PREVIEW else AudioOwner.GECKO_STANDARDIZED
+        // Both engines get the Safari audio noise (user 2026-12-14: every value must change on every visit, Firefox too)
+        val audio = if (adguard) AudioOwner.ADGUARD else AudioOwner.SAFARI_PREVIEW
         val ext = when {
-            adguard || engine != Engine.SAFARI -> ExtensionMode.OFF
+            adguard -> ExtensionMode.OFF
             strongest -> ExtensionMode.ALL_AUDIO
             scope == Scope.OFF -> ExtensionMode.OFF
             scope == Scope.PRIVATE -> ExtensionMode.PRIVATE_AUDIO

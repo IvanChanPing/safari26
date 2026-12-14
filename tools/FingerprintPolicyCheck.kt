@@ -14,7 +14,7 @@ fun main() {
         if (fullHere != expFull) problems += "full=$fullHere expected $expFull"
         if (canvas == "CONFLICT") problems += "two canvas owners"
         if (!r.baselineEnabled) problems += "baseline off"
-        if (e == P.Engine.FIREFOX && (canvas == "safari-preview" || audio == "safari-preview")) problems += "safari noise in firefox mode"
+        if (e == P.Engine.FIREFOX && canvas == "safari-preview") problems += "safari canvas noise in firefox mode"
         if (st && canvas == "safari-preview") problems += "extension canvas under Strongest"
         if (canvas.startsWith("safari-preview")) problems += "extension canvas (threw page errors, canvas-tests M3)"
         if (fullHere && canvas.removeSuffix("+adguard") != "gecko") problems += "engine canvas missing where full applies"
@@ -31,7 +31,7 @@ fun main() {
         println("%-7s adguard=%-5s %-7s strongest=%-5s private=%-5s full=%-5s canvas=%-22s audio=%-18s ext=%s %s".format(
             e, ag, s, st, priv, fullHere, canvas, audio, r.extensionMode.wire, if (problems.isEmpty()) "OK" else "FAIL " + problems))
         // independent expectations (written from the design table, not from resolve()):
-        val expExt = when { ag || e != P.Engine.SAFARI -> "off"; st -> "all-audio"; s == P.Scope.OFF -> "off"; s == P.Scope.PRIVATE -> "private-audio"; else -> "all-audio" }
+        val expExt = when { ag -> "off"; st -> "all-audio"; s == P.Scope.OFF -> "off"; s == P.Scope.PRIVATE -> "private-audio"; else -> "all-audio" }
         if (r.extensionMode.wire != expExt) problems += "ext=${r.extensionMode.wire} expected $expExt"
         val expCap = if (expExt == "off" && !ag) P.Capability.READY else P.Capability.PARTIAL_PREVIEW
         if (r.capability != expCap) problems += "capability=${r.capability} expected $expCap"
