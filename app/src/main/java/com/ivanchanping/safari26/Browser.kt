@@ -541,6 +541,12 @@ class Browser(val ctx: Context) {
         if (prefs.getString("set:hideIp", "Off")?.startsWith("Through Tor") == true) TorProxy.start(ctx, ::torStatus)
         TintExt.install(runtime)                              // Allow Website Tinting colour reporter
         FpNoiseExt.install(runtime, fpPolicy)                 // Safari audio noise + Strongest WebRTC relay (live), FpNoiseExt.kt
+        // fpReadyReload (user 2026-12-14): tabs restored before the fingerprint add-on was ready loaded without its page scripts
+        // and per-visit profile; reload them once it is ready. Diag "fp-ready reload <host>".
+        FpNoiseExt.onReady = { main.post {
+            val l = wokeBeforeFpReady.toList(); wokeBeforeFpReady.clear()
+            l.forEach { t -> t.session?.let { it.reload(); Diag.log("fp-ready reload ${t.host}") } }
+        } }
         UserScripts.install(runtime, ctx)                     // Settings > User Scripts engine (UserScripts.kt)
         SiteSearchExt.install(runtime) { host, tmpl -> main.post { learnSiteTemplate(host, tmpl) } }   // Quick Website Search (OpenSearch)
         // Firefox add-ons (Settings > Extensions): ask before an install, then refresh the list
@@ -1153,6 +1159,7 @@ class Browser(val ctx: Context) {
     fun refreshExtensions() {
         runtime.webExtensionController.list().accept({ l -> main.post {
             extensions.clear(); l?.filter { !it.isBuiltIn }?.let { extensions.addAll(it) }
+            Diag.log("extensions: " + extensions.joinToString { "${it.id} '${it.metaData.name}' on=${it.metaData.enabled}" })
             extensions.forEach { hookActions(it) }
             val on = extensions.filter { it.metaData.enabled }.map { it.id }.toSet()
             extActions.keys.toList().filter { it !in on }.forEach { extActions.remove(it) }   // disabled / removed add-ons
@@ -1471,9 +1478,11 @@ class Browser(val ctx: Context) {
     }
 
     /** Tabs restored from disk get their session (and page) when first shown. */
+    private val wokeBeforeFpReady = mutableListOf<Tab>()   // reloaded by FpNoiseExt.onReady (fpReadyReload)
     fun wake(t: Tab) {
         if (t.url == null || t.session != null) return
         val s = ensureSession(t)
+        if (FpNoiseExt.state != FpNoiseExt.State.READY) wokeBeforeFpReady.add(t)
         // As Firefox GeckoEngineSession.restoreState: an empty state is skipped (bug 1687523), then fall back to the URL.
         val st = t.state
         if (!st.isNullOrEmpty()) s.restoreState(st) else s.loadUri(t.url!!)

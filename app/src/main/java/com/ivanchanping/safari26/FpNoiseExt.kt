@@ -35,6 +35,10 @@ object FpNoiseExt {
     var readyGeneration = -1; private set
     /** True while the add-on's native port is open, i.e. a configure (relay / LibreWolf / Tor proxy) can reach it now. */
     val connected: Boolean get() = port != null
+    /** Called on every accepted "ready" (content scripts + per-visit profile observer are in place). Browser uses it to
+     *  reload tabs that were restored at app start before the add-on was ready (user 2026-12-14: first page after start
+     *  got no per-visit profile, phone Lab 13:51:40Z "applied":0). */
+    var onReady: (() -> Unit)? = null
 
     fun install(runtime: GeckoRuntime, policy: FingerprintPolicy.Resolved) {
         desired = policy
@@ -109,6 +113,7 @@ object FpNoiseExt {
                 readyGeneration = gen; state = State.READY
                 status.value = if (desired?.extensionMode == FingerprintPolicy.ExtensionMode.OFF) "Off" else "Ready (page preview, applies to pages you open or reload)"
                 Diag.log("fpnoise ready gen=$gen caps=${m.optJSONArray("capabilities")} v=${m.optString("extensionVersion")}")
+                onReady?.invoke()
             } else Diag.log("fpnoise stale ready gen=$gen (want $want) ignored")
             "error" -> if (gen == want) fail(m.optString("stage"), m.optString("code") + " " + m.optString("detail")) else Diag.log("fpnoise stale error gen=$gen")
             else -> Diag.log("fpnoise bg: $m")

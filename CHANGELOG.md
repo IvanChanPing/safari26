@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- The tab that reopens when you start the app now reloads once the fingerprint protection is ready, so that first page also gets the per-visit changes.
+
 - Fix: in build 215, pages that set a text colour from script could stop working (the system-colour protection blocked it); fixed, and system colours now change per visit.
 
 - Fingerprint protection: system colours now really change per visit (the previous build missed them), and two more display features pages can query (contrast, inverted colours) vary per visit.
