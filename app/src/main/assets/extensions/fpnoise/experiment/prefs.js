@@ -90,7 +90,58 @@ const TOR_ADVANCED = {
 const TOR_ADVANCED_MARK = "safari26.torAdvanced.applied";
 const TOR_ADVANCED_RESTART = ["dom.postMessage.sharedArrayBuffer.withCOOP_COEP"];
 
+/* VISIT PROFILES (user 2026-12-14 "every value must change on every visit", stock engine): at the start of every
+ * top-level page load (http-on-modify-request, TYPE_DOCUMENT, top BrowsingContext) the tab gets a new random profile:
+ * timezone, language and Firefox version. Applied with the NATIVE per-tab overrides Gecko 162 has for WebDriver BiDi
+ * emulation (remote/webdriver-bidi/modules/root/emulation.sys.mjs setTimezoneOverrideForBrowsingContext ->
+ * context.timezoneOverride, setLocaleOverrideForBrowsingContext -> context.languageOverride,
+ * setUserAgentOverrideForBrowsingContext -> context.customUserAgent), so Intl/Date/navigator.userAgent change inside
+ * Gecko and nothing in the page is wrapped. Every request of that tab then carries the same User-Agent and
+ * Accept-Language headers. Scope follows the noise mode: "all" tabs, "private" tabs only, or "off".
+ * Status: UNVERIFIED whether RFP's UTC / en-US spoofing (JSDateTimeUTC / JSLocale) or the per-tab override wins;
+ * the Lab intl / headers rows show it. */
+const VISIT_TZ = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Toronto",
+  "America/Sao_Paulo", "America/Mexico_City", "Europe/London", "Europe/Dublin", "Europe/Paris", "Europe/Berlin",
+  "Europe/Madrid", "Europe/Rome", "Europe/Amsterdam", "Europe/Stockholm", "Europe/Warsaw", "Europe/Athens",
+  "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Bangkok", "Asia/Singapore", "Asia/Tokyo", "Asia/Seoul",
+  "Australia/Sydney", "Pacific/Auckland", "Atlantic/Reykjavik", "UTC"];
+const VISIT_LANG = ["en-US", "en-GB", "en-CA", "en-AU", "en-IE", "en-NZ", "en-IN", "en-ZA"];
+const VISIT_RV = [158, 159, 160, 161, 162];
+/* timer step per visit (privacy.resistFingerprinting.reduceTimerPrecision.microseconds, StaticPrefList mirror: always,
+ * 162 default 1000): written to the DEFAULT branch so nothing is saved to the profile. Global: open tabs follow too. */
+const VISIT_TIMER_US = [1000, 2000, 2500, 4000, 5000, 8000, 10000, 16667];
+const VISIT = { scope: "off", observer: null, profiles: new Map(), applied: 0, errors: [] };
+const visitPick = list => list[Math.floor(Math.random() * list.length)];
+function visitProfile() {
+  const lang = visitPick(VISIT_LANG), rv = visitPick(VISIT_RV);
+  return { tz: visitPick(VISIT_TZ), lang, al: lang === "en-US" ? "en-US,en;q=0.5" : lang + ",en;q=0.5",
+    ua: `Mozilla/5.0 (Android 10; Mobile; rv:${rv}.0) Gecko/${rv}.0 Firefox/${rv}.0` };
+}
+function visitObserve(subject) {
+  if (VISIT.scope === "off") return;
+  let ch; try { ch = subject.QueryInterface(Ci.nsIHttpChannel); } catch (e) { return; }
+  const li = ch.loadInfo; if (!li) return;
+  if (VISIT.scope === "private" && !(li.originAttributes && li.originAttributes.privateBrowsingId > 0)) return;
+  let bc = null; try { bc = li.targetBrowsingContext || li.browsingContext; } catch (e) {}
+  const top = bc && bc.top; if (!top) return;
+  let p = null;
+  if (li.externalContentPolicyType === Ci.nsIContentPolicy.TYPE_DOCUMENT && bc === top) {
+    p = visitProfile(); VISIT.profiles.set(top.id, p); VISIT.applied++;
+    try { Services.prefs.getDefaultBranch("").setIntPref("privacy.resistFingerprinting.reduceTimerPrecision.microseconds", visitPick(VISIT_TIMER_US)); }
+    catch (e) { if (VISIT.errors.length < 10) VISIT.errors.push("timer: " + e); }
+    for (const [k, v] of [["timezoneOverride", p.tz], ["languageOverride", p.lang], ["customUserAgent", p.ua]]) {
+      try { top[k] = v; } catch (e) { if (VISIT.errors.length < 10) VISIT.errors.push(k + ": " + e); }
+    }
+  } else p = VISIT.profiles.get(top.id);
+  if (!p) return;
+  try { ch.setRequestHeader("User-Agent", p.ua, false); ch.setRequestHeader("Accept-Language", p.al, false); }
+  catch (e) { if (VISIT.errors.length < 10) VISIT.errors.push("headers: " + e); }
+}
+
 this.safari26Prefs = class Safari26PrefsAPI extends ExtensionAPI {
+  onShutdown() {
+    if (VISIT.observer) { try { Services.obs.removeObserver(VISIT.observer, "http-on-modify-request"); } catch (e) {} VISIT.observer = null; }
+  }
   getAPI() {
     return {
       safari26Prefs: {
@@ -99,6 +150,14 @@ this.safari26Prefs = class Safari26PrefsAPI extends ExtensionAPI {
          * it when a load starts; cleanAllRandomKeys (nsRFPService.cpp:1541, the call ClearDataService makes) empties that
          * map, so the NEXT load of any site gets a brand-new key. Pages already open keep the key they loaded with.
          * Native noise, so nothing in the page changes shape. Called by background.js after every top-level commit. */
+        /* setVisitProfiles(scope): "all" | "private" | "off"; installs the request observer once. Returns
+         * {scope, applied, errors} (applied = top-level loads that got a profile so far). */
+        async setVisitProfiles(scope) {
+          VISIT.scope = scope === "all" || scope === "private" ? scope : "off";
+          if (!VISIT.observer) { VISIT.observer = { observe: visitObserve }; Services.obs.addObserver(VISIT.observer, "http-on-modify-request"); }
+          if (VISIT.scope === "off") VISIT.profiles.clear();
+          return { scope: VISIT.scope, applied: VISIT.applied, errors: VISIT.errors.slice() };
+        },
         async clearRandomKeys() {
           Services.rfp.cleanAllRandomKeys();
           return true;

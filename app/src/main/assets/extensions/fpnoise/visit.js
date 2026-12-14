@@ -9,8 +9,13 @@
  * up to 8 px), matchMedia().matches for colour-gamut / dynamic-range / video-dynamic-range / prefers-reduced-transparency
  * (CSS itself unchanged), canPlayType ("probably" -> "maybe" for some types), storage quota (minus 1..2048 MiB),
  * navigator.hardwareConcurrency (2/4/6/8).
- * NOT covered (stable or uniform): workers (a content script cannot run there), timezone / language / user agent,
- * system colours, speech voices.
+ * Also: navigator.language/languages follow the tab's per-visit language (the page's own Intl default locale, which the
+ * parent sets per visit through BrowsingContext.languageOverride, experiment/prefs.js setVisitProfiles), speechSynthesis
+ * .getVoices() returns a random subset of the real voices (Gecko's voice hiding is off, FingerprintPolicy), PermissionStatus
+ * .state reads "denied" instead of "prompt" for notifications / push / persistent-storage on some visits, and system colour
+ * keywords (Canvas, ButtonFace, ...) read back from getComputedStyle with a small per-visit shift.
+ * Timezone, language (Intl + Accept-Language) and user agent (navigator + header) are per-visit NATIVE overrides set by
+ * experiment/prefs.js, not here. NOT covered: values read inside workers other than what Gecko itself passes on.
  * Invocation: noise.js protectWindow(win) calls S26_VISIT(win) for the page and every same-origin child frame. */
 var S26_VISIT = (function () {
   "use strict";
@@ -25,10 +30,19 @@ var S26_VISIT = (function () {
   // one tiny DOMRect factor per page: 1 +/- (1e-6 .. 1e-5)
   const rectF = 1 + ((seed[2] % 9000) + 1000) * 1e-9 * (seed[2] & 1 ? 1 : -1);
   const screenDy = 8 + (seed[3] % 113), screenDx = seed[3] >>> 29;   // 8..120 and 0..7 px
-  const cores = [2, 4, 6, 8][pick(4, "cores")];
-  const quotaCut = (1 + pick(2048, "quota")) * 1048576;
+  const cores = [2, 3, 4, 6, 8, 10, 12][pick(7, "cores")];
+  const quotaFrac = (1 + pick(512, "quota")) / 4096;   // quota reads 0.02 %..12.5 % lower (emulator quota 622 MB was below the old fixed cut)
   const gamut = pick(3, "gamut"), hdr = !!pick(2, "hdr"), vhdr = !!pick(2, "vhdr"), rt = !!pick(2, "rt");
   const f64 = new Float64Array(1), i64 = new BigInt64Array(f64.buffer);
+  const permDeny = { "notifications": !!pick(2, "pn"), "push": null, "persistent-storage": !!pick(2, "ps") };
+  permDeny.push = permDeny.notifications;            // push follows notifications, like Firefox
+  const SYS = /^(canvas|canvastext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|linktext|visitedtext|activetext|mark|marktext|graytext|accentcolor|accentcolortext|activeborder|activecaption|appworkspace|background|buttonhighlight|buttonshadow|captiontext|inactiveborder|inactivecaption|inactivecaptiontext|infobackground|infotext|menu|menutext|scrollbar|threeddarkshadow|threedface|threedhighlight|threedlightshadow|threedshadow|window|windowframe|windowtext)$/i;
+  function shiftColor(s, kw) {                      // "rgb(r, g, b)" / "rgba(r, g, b, a)": one channel moved 1..3, same per visit
+    const m = /^(rgba?\()(\d+), (\d+), (\d+)(.*)$/.exec(s); if (!m) return s;
+    const c = [+m[2], +m[3], +m[4]], h = hash("sys:" + kw), ch = h % 3, d = 1 + ((h >>> 2) % 3);
+    c[ch] = c[ch] + d <= 255 ? c[ch] + d : c[ch] - d;
+    return m[1] + c[0] + ", " + c[1] + ", " + c[2] + m[5];
+  }
 
   function exportAccessor(fn, win, prop, kind) {
     const f = exportFunction(fn, cloneInto({}, win), { defineAs: prop });
@@ -86,7 +100,8 @@ var S26_VISIT = (function () {
     for (const prop of ["offsetWidth", "offsetHeight"]) {
       wrapGetter(win, "HTMLElement", prop, (v, el) => {
         const ff = el.style && el.style.fontFamily;
-        return ff && hash(prop + ":" + ff) % 5 < 2 ? v + 1 : v;
+        // width only, 1 family in 12: a random SUBSET of fonts reads as present (1bd121a used 2 in 5 for width and height: every font read as present)
+        return ff && prop === "offsetWidth" && hash(prop + ":" + ff) % 12 === 0 ? v + 1 : v;
       });
     }
     if (W.Math) {
@@ -96,7 +111,9 @@ var S26_VISIT = (function () {
         const d = Object.getOwnPropertyDescriptor(win.Math, name) || Object.getOwnPropertyDescriptor(W.Math, name);
         if (!d || typeof d.value !== "function") continue;
         const orig = d.value;
-        putMethod(win, W.Math, name, d, function (a, b) { return step(orig.apply(null, arguments), name + ":" + a + "," + b); });
+        // Reflect.apply with our own array: the page's Function.prototype.apply cannot read this realm's arguments object
+        // (build 1bd121a threw "Permission denied to access property length" on every Math call, CI Lab 12:10Z)
+        putMethod(win, W.Math, name, d, function (a, b) { return step(Reflect.apply(orig, null, [a, b]), name + ":" + a + "," + b); });
       }
     }
     for (const [prop, add] of [["width", screenDx], ["availWidth", screenDx], ["height", screenDy], ["availHeight", screenDy]]) {
@@ -104,6 +121,33 @@ var S26_VISIT = (function () {
     }
     wrapGetter(win, "MediaQueryList", "matches", (v, l) => mq(l.media, v));
     wrapGetter(win, "Navigator", "hardwareConcurrency", () => cores);
+    // language(s) = the page's own Intl default locale, which follows the native per-visit languageOverride
+    let langs = null;
+    const pageLocale = () => { try { return new W.Intl.DateTimeFormat().resolvedOptions().locale; } catch (e) { return null; } };
+    wrapGetter(win, "Navigator", "language", v => pageLocale() || v);
+    wrapGetter(win, "Navigator", "languages", v => {
+      const l = pageLocale(); if (!l) return v;
+      if (!langs || langs[0] !== l) { const a = l.split("-")[0]; langs = W.Object.freeze(cloneInto(a !== l ? [l, a] : [l], win)); }
+      return langs;
+    });
+    if (win.SpeechSynthesis) wrapMethod(win, win.SpeechSynthesis.prototype, "getVoices", list => {
+      const out = new W.Array();
+      for (let i = 0; i < list.length; i++) if (hash("voice:" + list[i].name + list[i].lang) % 5 < 3) out.push(list[i]);
+      if (!out.length && list.length) out.push(list[hash("voice0") % list.length]);
+      return out;
+    });
+    wrapGetter(win, "PermissionStatus", "state", (v, st) => v === "prompt" && permDeny[st.name] ? "denied" : v);
+    // system colour keywords: remember computed declarations of elements whose inline colour is a system keyword
+    const sysDecls = new WeakMap();
+    const gcsOwner = Object.getOwnPropertyDescriptor(win, "getComputedStyle") ? win : (win.Window && win.Window.prototype);
+    if (gcsOwner) wrapMethod(win, gcsOwner, "getComputedStyle", (decl, self, args) => {
+      const el = args[0], kw = el && el.style && (el.style.color || "").trim();
+      if (decl && kw && SYS.test(kw)) sysDecls.set(decl, kw.toLowerCase());
+      return decl;
+    });
+    wrapGetter(win, "CSS2Properties", "color", (v, d) => sysDecls.has(d) ? shiftColor(v, sysDecls.get(d)) : v);
+    if (win.CSSStyleDeclaration) wrapMethod(win, win.CSSStyleDeclaration.prototype, "getPropertyValue",
+      (v, d, args) => sysDecls.has(d) && String(args[0]).toLowerCase() === "color" ? shiftColor(v, sysDecls.get(d)) : v);
     if (win.HTMLMediaElement) wrapMethod(win, win.HTMLMediaElement.prototype, "canPlayType",
       (r, el, args) => r === "probably" && hash("type:" + args[0]) % 3 === 0 ? "maybe" : r);
     if (win.StorageManager) {
@@ -112,7 +156,7 @@ var S26_VISIT = (function () {
         const orig = d.value;
         putMethod(win, W.StorageManager.prototype, "estimate", d, function () {
           return Reflect.apply(orig, this, arguments).then(exportFunction(r => {
-            try { if (r && typeof r.quota === "number" && r.quota > quotaCut) r.wrappedJSObject.quota = r.quota - quotaCut; } catch (e) {}
+            try { if (r && typeof r.quota === "number" && r.quota > 0) r.wrappedJSObject.quota = Math.floor(r.quota * (1 - quotaFrac)); } catch (e) {}
             return r; }, win));
         });
       }

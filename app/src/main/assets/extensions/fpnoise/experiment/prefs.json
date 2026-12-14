@@ -4,6 +4,13 @@
     "description": "Safari26 private API: applies the app's Strongest Protection WebRTC choice, Extra Hardening (LibreWolf) and the Tor proxy without a restart.",
     "functions": [
       {
+        "name": "setVisitProfiles",
+        "type": "function",
+        "description": "Per-visit timezone / language / user agent per tab: scope all | private | off; returns {scope, applied, errors}.",
+        "parameters": [ { "type": "string", "name": "scope" } ],
+        "async": true
+      },
+      {
         "name": "clearRandomKeys",
         "type": "function",
         "description": "Throws away Gecko's fingerprinting randomization session keys (Services.rfp.cleanAllRandomKeys); returns true.",

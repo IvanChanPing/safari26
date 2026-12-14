@@ -98,6 +98,7 @@ function onConfigure(m) {
   if (typeof m.tor === "boolean" && m.tor !== torSet) applyTor(m.tor);
   if (typeof m.torHardening === "boolean" && m.torHardening !== torHardSet) applyTorHardening(m.torHardening);
   const mode = String(m.mode || "off");
+  applyVisitProfiles(mode === "off" ? "off" : mode.startsWith("all") ? "all" : "private");
   if (blocked) { nack({ generation: m.generation }, "unregister", "UNREGISTER_FAILED", blocked.detail); return; }
   if (applied && applied.generation === m.generation && applied.mode === mode) { ack(applied); return; }   // re-send after reconnect
   desired = { generation: m.generation, mode, retry: true };
@@ -113,11 +114,26 @@ function connect() {
     setTimeout(() => { connect(); retry = 0; }, wait);
   });
 }
+/* visitProfiles (2026-12-14): per-visit native timezone / language / user agent per tab (experiment/prefs.js
+ * setVisitProfiles), same scope as the page scripts. Answer {type:"visitProfiles", scope, applied, errors}. */
+let visitScope = null;
+async function applyVisitProfiles(scope) {
+  if (scope === visitScope) return;
+  visitScope = scope;
+  try { const r = await browser.safari26Prefs.setVisitProfiles(scope); send(Object.assign({ type: "visitProfiles" }, r)); }
+  catch (e) { visitScope = null; send({ type: "visitProfiles", scope, error: String(e) }); }
+}
 let rekeys = 0;
 browser.webNavigation.onCommitted.addListener(async d => {
   if (d.frameId !== 0 || !/^https?:/.test(d.url)) return;
   rekeys++;
-  try { await browser.safari26Prefs.clearRandomKeys(); if (rekeys === 1 || rekeys % 25 === 0) send({ type: "rekey", count: rekeys }); }
+  try {
+    await browser.safari26Prefs.clearRandomKeys();
+    if (rekeys === 1 || rekeys % 25 === 0) {
+      send({ type: "rekey", count: rekeys });
+      if (visitScope) { const r = await browser.safari26Prefs.setVisitProfiles(visitScope); send(Object.assign({ type: "visitProfiles" }, r)); }
+    }
+  }
   catch (e) { send({ type: "rekey", count: rekeys, error: String(e) }); }
 });
 connect();

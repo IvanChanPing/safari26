@@ -46,11 +46,12 @@ object FingerprintPolicy {
 
     /** Gecko RFPTargets used for the Safari-equivalent surfaces (every name checked against RFPTargets.inc). */
     val COMMON = listOf("ScreenRect", "ScreenAvailRect", "WindowOuterSize", "WindowScreenXY", "WindowInnerScreenXY",
-        "NavigatorHWConcurrency", "SpeechSynthesis", "AudioContext", "AudioSampleRate", "WebGLRendererConstant",
+        "NavigatorHWConcurrency", "AudioContext", "AudioSampleRate", "WebGLRendererConstant",
         "WebGLVendorConstant", "FontVisibilityBaseSystem", "FontVisibilityLangPack")
     /** Safari + Strongest: every Gecko target except the three that replace canvas pictures with filler or a prompt
      *  (GeckoView has no canvas prompt, so the prompt target also yields filler) and the encoded-image-only mode. */
-    const val SAFARI_STRONGEST = "+AllTargets,-CanvasImageExtractionPrompt,-CanvasExtractionBeforeUserInputIsBlocked,-EfficientCanvasRandomization"
+    // -SpeechSynthesis (2026-12-14): the real voice list stays visible so fpnoise visit.js can return a random subset per visit
+    const val SAFARI_STRONGEST = "+AllTargets,-CanvasImageExtractionPrompt,-CanvasExtractionBeforeUserInputIsBlocked,-EfficientCanvasRandomization,-SpeechSynthesis"
 
     fun scopeOf(pref: String?) = when (pref) { "All Browsing" -> Scope.ALL; "Off" -> Scope.OFF; else -> Scope.PRIVATE }
     fun engineOf(pref: String?) = when (pref) { "Firefox" -> Engine.FIREFOX; else -> Engine.SAFARI }
@@ -69,7 +70,7 @@ object FingerprintPolicy {
             else -> ExtensionMode.ALL_AUDIO
         }
         val full = when {
-            strongest && engine == Engine.FIREFOX -> "+AllTargets"
+            strongest && engine == Engine.FIREFOX -> "+AllTargets,-SpeechSynthesis"
             strongest -> SAFARI_STRONGEST
             else -> ((COMMON + "CanvasRandomization" + "WebGLRandomization").map { "+$it" } + "-EfficientCanvasRandomization").joinToString(",")
         }
