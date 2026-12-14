@@ -651,7 +651,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             // addressCapsule — lifts while the long-press menu is open (iOS 1481→1483: up ~23 pt, ~12 % bigger)
             Box(
                 Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH)
-                    .graphicsLayer { translationY = -23.dp.toPx() * lift; scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.shadow(14.dp * glass, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+                    .graphicsLayer { translationY = -23.dp.toPx() * lift; scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.iosShadow(IosShadow.ActiveTab, CircleShape, glass)
                     .clip(CircleShape).pageGlass(fill, strength = glass)
                     .then(if (ui.search) Modifier else Modifier.barGestures(tab?.id, px, swipe, onOverview))   // no tab swipe while typing (Firefox: not with the keyboard up)
                     .combinedClickable(enabled = !ui.search, onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }

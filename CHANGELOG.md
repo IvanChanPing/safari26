@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Search bar shadow now matches iOS 26 Safari: soft black shadow taken from Safari's own shadow images (address pill: 14 % black, about 7 pt blur, 5 pt down; Bottom-layout panel: 30 % black, about 10 pt blur, 2 pt down), drawn only outside the bar so it never shows through the glass.
+
 - The tab that reopens when you start the app now reloads once the fingerprint protection is ready, so that first page also gets the per-visit changes.
 
 - Fix: in build 215, pages that set a text colour from script could stop working (the system-colour protection blocked it); fixed, and system colours now change per visit.

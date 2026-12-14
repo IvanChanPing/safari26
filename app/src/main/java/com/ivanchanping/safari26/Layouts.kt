@@ -308,7 +308,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
         val innerW = maxWidth - 33.dp
         val maxW = maxWidth   // captured here: nested Column/Box lambdas cannot reach the BoxWithConstraints scope (LayoutScopeMarker)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .shadow(14.dp * (1f - m), shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(shape)
+            .iosShadow(IosShadow.CapsuleWithToolbar, shape, 1f - m).clip(shape)
             .pageGlass(fill, shape, strength = 1f - m, lensRadius = 45.dp)
             .padding(start = lerp(16.dp, 0.dp, m), end = lerp(17.dp, 0.dp, m), top = lerp(15.dp, 0.dp, m), bottom = lerp(10.dp, 0.dp, m)),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -317,7 +317,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
             val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
             Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
                 .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
-                .shadow(12.dp * m, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(CircleShape)
+                .iosShadow(IosShadow.ActiveTab, CircleShape, m).clip(CircleShape)
                 // addressField tint (item 82): full panel = darker grey pill with no rim (iOS 1071: ~4 % darker than the
                 // panel); the rim fades back in as it becomes the mini pill
                 // 2026-12-12 (user's iPhone shot): the field is NOT panel-white + grey; it is the page blur + ~2.4 % black
@@ -350,7 +350,7 @@ private fun TopSearchField(b: Browser, ui: Ui, private: Boolean, modifier: Modif
     val fr = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } }
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).fillMaxSize().shadow(12.dp, CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+        Row(Modifier.weight(1f).fillMaxSize().iosShadow(IosShadow.ActiveTab, CircleShape)
             .clip(CircleShape).pageGlass(pillFill).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.text.BasicTextField(ui.query, { onQueryEdit(b, ui, it); ui.queryTouched = true }, singleLine = true,
                 textStyle = TextStyle(fontSize = 17.sp, color = ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ios.Blue),
@@ -390,7 +390,7 @@ internal fun TopAddressPill(b: Browser, ui: Ui, tab: Tab?, private: Boolean, mod
         val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
         Box(Modifier.align(Alignment.TopCenter).width(lerp(fullW, miniW.coerceAtMost(fullW), m)).height(lerp(44.dp, 30.dp, m))
             .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
-            .shadow(lerp(12.dp, 6.dp, m), CircleShape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
+            .iosShadow(IosShadow.ActiveTab, CircleShape)
             .clip(CircleShape).pageGlass(fill)
             .barGestures(tab?.id, px, swipe, null).combinedClickable(onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - m }) { AddressContent(ui, tab, private, ink, words) { b.onVoiceSearch?.invoke() } }
