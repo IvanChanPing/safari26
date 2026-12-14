@@ -141,6 +141,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
 
     private fun handleIntent(i: Intent?) {
+        // geminiSearch — "search the web" from Gemini/AppFunctions (GeminiFunctions.searchTheWeb): words -> chosen engine, new tab
+        if (i?.action == Intent.ACTION_WEB_SEARCH) {
+            val q = i.getStringExtra(android.app.SearchManager.QUERY)?.trim().orEmpty()
+            if (q.isNotEmpty()) browser.newTab(if (browser.space == SPACE_PRIVATE) browser.home else browser.space, browser.toUrl(q, private = false))
+            return
+        }
         val url = i?.data?.toString() ?: return
         if (i.action == Intent.ACTION_VIEW && (url.startsWith("http://") || url.startsWith("https://"))) {
             browser.newTab(if (browser.space == SPACE_PRIVATE) browser.home else browser.space, url)

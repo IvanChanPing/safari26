@@ -179,7 +179,7 @@ fun SettingsScreen(b: Browser, ui: Ui) {
                     "usadd" -> UserScriptAddPage(ui) { page = "userscripts" }
                     "webdata" -> WebsiteDataPage(b, ui, editing)
                     "siri" -> SiriPage(b, prefs)
-                    "spotlight" -> SpotlightPage(prefs)
+                    "spotlight" -> SpotlightPage(b, prefs)
                     "qws" -> QuickWebsiteSearchPage(b, prefs, editing)
                     "about" -> AboutPrivacyPage()
                     // startPageFavoritesPage — iOS sim 1401: one group of bookmark folders (blue folder icon + name), blue ✓ on the
@@ -402,21 +402,29 @@ private fun SiriPage(b: Browser, prefs: SharedPreferences) {
         Flag(prefs, "Learn from this App", "siriLearn", true, divider = false) { b.updateSuggestedShortcuts() }
     }
     Group("Suggestions", footer = "Allow suggestions and content from “Safari” and Shortcuts for the app to appear in the app, in Search, in widgets, and as notifications. These suggestions and Shortcuts are based on how you use the app.") {
-        Flag(prefs, "Show in App", "siriShowInApp", true)
+        Flag(prefs, "Show in App", "siriShowInApp", true) { b.updateSuggestedShortcuts() }
         Flag(prefs, "Show on Home Screen", "siriHome", true) { b.updateSuggestedShortcuts() }
         Flag(prefs, "Suggest App", "siriSuggest", true) { b.updateSuggestedShortcuts() }
         Flag(prefs, "Suggestion Notifications", "siriNotify", true, divider = false)
     }
+    // useWithGemini — Android counterpart of Siri: lets Gemini (and other AppFunctions assistants, Android 16+) open
+    // websites and search in Safari26 (GeminiFunctions.kt)
+    val gctx = androidx.compose.ui.platform.LocalContext.current
+    Group("Gemini", footer = "Allow Gemini to open websites and search the web in “Safari26”. Needs Android 16 or later.") {
+        Flag(prefs, "Use with Gemini", "gemini", true, divider = false) { GeminiFunctions.apply(gctx, it) }
+    }
 }
 
 /** spotlightPage — Settings > Safari > Search (iOS sim 1391): two switches, Show App in Search / Show Content in Search.
- *  Android launchers decide app search themselves; there is no API for a third-party app to add/remove itself, so these
- *  only keep their switch (stated honestly here). */
+ *  Show Content in Search: your most-visited sites are app shortcuts (Browser.updateSuggestedShortcuts), which launcher
+ *  search lists (Pixel Launcher search indexes app shortcuts); off removes them unless a Siri switch still wants them.
+ *  Show App in Search: Android launchers always list installed apps; there is no API to hide yourself, so it only keeps its
+ *  switch (stated honestly here). */
 @Composable
-private fun SpotlightPage(prefs: SharedPreferences) {
+private fun SpotlightPage(b: Browser, prefs: SharedPreferences) {
     Group {
         Flag(prefs, "Show App in Search", "searchShowApp", true)
-        Flag(prefs, "Show Content in Search", "searchShowContent", true, divider = false)
+        Flag(prefs, "Show Content in Search", "searchShowContent", true, divider = false) { b.updateSuggestedShortcuts() }
     }
 }
 

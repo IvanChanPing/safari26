@@ -9,6 +9,7 @@ import java.util.zip.ZipOutputStream
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -152,6 +153,9 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.geckoview)
+    // Settings > Siri > Use with Gemini: Android AppFunctions (GeminiFunctions.kt); KSP generates the service + schema
+    implementation(libs.androidx.appfunctions)
+    ksp(libs.androidx.appfunctions.compiler)
     // Package app/src/main/baseline-prof.txt for ART profile-guided compilation in release builds.
     // On APK sideloads, ProfileInstaller schedules profile installation after the first frame; ART compilation can follow later.
     // Check device compilation state before attributing first-scroll performance to the profile.

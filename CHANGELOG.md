@@ -1,5 +1,9 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Gemini: new Settings > Siri > "Use with Gemini" switch. On Android 16 and later, assistants that support Android's app actions can open a website or search the web in Safari26. (Gemini itself only uses other apps' actions for apps in Google's preview so far.)
+
+- Settings > Siri > Show in App and Settings > Search > Show Content in Search now work: your most-visited sites are offered as app shortcuts (long-press the app icon, launcher search).
+
 - Search Tabs: tapping anywhere outside the search field now closes search, and the blurred tabs behind it can no longer be opened by accident. Once you type, the matching tabs can be tapped as before.
 
 - Extensions: add-ons can now open new tabs, switch to or close tabs, open their settings page, and show a different button badge or title for each tab (like Firefox).

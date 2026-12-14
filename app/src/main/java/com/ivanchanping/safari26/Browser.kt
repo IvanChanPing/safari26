@@ -1589,7 +1589,10 @@ class Browser(val ctx: Context) {
      *  "Learn from this App" off = stop learning and remove them. */
     fun updateSuggestedShortcuts() {
         val sm = ctx.getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
-        val on = prefs.getBoolean("set:siriLearn", true) && (prefs.getBoolean("set:siriSuggest", true) || prefs.getBoolean("set:siriHome", true))
+        // Siri "Show in App" (long-press menu / in-app suggestions) and Search "Show Content in Search" (launcher search)
+        // use the same most-visited-site shortcuts as Show on Home Screen / Suggest App
+        val on = (prefs.getBoolean("set:siriLearn", true) && (prefs.getBoolean("set:siriSuggest", true) || prefs.getBoolean("set:siriHome", true) ||
+            prefs.getBoolean("set:siriShowInApp", true))) || prefs.getBoolean("set:searchShowContent", true)
         if (!on) { sm.removeAllDynamicShortcuts(); Diag.log("shortcuts cleared"); return }
         val top = history.groupBy { runCatching { Uri.parse(it.url).host }.getOrNull() ?: "" }.filterKeys { it.isNotBlank() }
             .entries.sortedByDescending { it.value.size }.take(minOf(4, sm.maxShortcutCountPerActivity))

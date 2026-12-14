@@ -7,6 +7,10 @@ coreKtx = "1.18.0"
 activityCompose = "1.13.0"
 composeBom = "2026.11.01"
 geckoview = "162.0.20261204170453"
+# AppFunctions (Gemini actions, GeminiFunctions.kt) + KSP: versions from developer.android.com appfunctions releases (1.0.0 stable 2026-11-18)
+# and android/snippets libs.versions.toml (ksp 2.3.15 with AGP 9 built-in Kotlin), read 2026-12-14
+appfunctions = "1.0.0"
+ksp = "2.3.15"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -18,7 +22,10 @@ androidx-foundation = { group = "androidx.compose.foundation", name = "foundatio
 androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 geckoview = { group = "org.mozilla.geckoview", name = "geckoview", version.ref = "geckoview" }
+androidx-appfunctions = { group = "androidx.appfunctions", name = "appfunctions", version.ref = "appfunctions" }
+androidx-appfunctions-compiler = { group = "androidx.appfunctions", name = "appfunctions-compiler", version.ref = "appfunctions" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

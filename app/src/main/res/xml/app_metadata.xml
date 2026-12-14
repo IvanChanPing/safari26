@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AppFunctions app description for assistants such as Gemini (GeminiFunctions.kt). Format: android/snippets
+     ai/src/main/res/xml/app_metadata.xml (appfn:instructions, androidx.appfunctions 1.0.0). -->
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Safari26 is a web browser. It can open a website in a new tab and search the web with the user's chosen search engine." />
