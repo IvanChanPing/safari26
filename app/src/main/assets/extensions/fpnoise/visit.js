@@ -33,6 +33,8 @@ var S26_VISIT = (function () {
   const cores = [2, 3, 4, 6, 8, 10, 12][pick(7, "cores")];
   const quotaFrac = (1 + pick(512, "quota")) / 4096;   // quota reads 0.02 %..12.5 % lower (emulator quota 622 MB was below the old fixed cut)
   const gamut = pick(3, "gamut"), hdr = !!pick(2, "hdr"), vhdr = !!pick(2, "vhdr"), rt = !!pick(2, "rt");
+  // 2 more JS-only answers (CSS unchanged): 24 -> 144 profiles (4d7481d drew the same profile on both Lab loads)
+  const contrast = ["no-preference", "more", "less"][pick(3, "contrast")], inverted = pick(4, "inv") === 0;
   const f64 = new Float64Array(1), i64 = new BigInt64Array(f64.buffer);
   const permDeny = { "notifications": !!pick(2, "pn"), "push": null, "persistent-storage": !!pick(2, "ps") };
   permDeny.push = permDeny.notifications;            // push follows notifications, like Firefox
@@ -80,12 +82,14 @@ var S26_VISIT = (function () {
     if (k === 0) return r;
     f64[0] = r; i64[0] += ((k === 1) === (r > 0)) ? 1n : -1n; return f64[0];
   }
-  const MQ = /^\s*\(\s*(color-gamut|dynamic-range|video-dynamic-range|prefers-reduced-transparency)\s*:\s*([a-z0-9-]+)\s*\)\s*$/i;
+  const MQ = /^\s*\(\s*(color-gamut|dynamic-range|video-dynamic-range|prefers-reduced-transparency|prefers-contrast|inverted-colors)\s*:\s*([a-z0-9-]+)\s*\)\s*$/i;
   function mq(media, v) {
     const m = MQ.exec(media); if (!m) return v;
     const f = m[1].toLowerCase(), val = m[2].toLowerCase();
     if (f === "color-gamut") { const i = ["srgb", "p3", "rec2020"].indexOf(val); return i < 0 ? v : i <= gamut; }
     if (f === "dynamic-range" || f === "video-dynamic-range") { const on = f === "dynamic-range" ? hdr : vhdr; return val === "high" ? on : val === "standard" ? true : v; }
+    if (f === "prefers-contrast") return ["no-preference", "more", "less", "custom"].indexOf(val) < 0 ? v : val === contrast;
+    if (f === "inverted-colors") return val === "inverted" ? inverted : val === "none" ? !inverted : v;
     return val === "reduce" ? rt : val === "no-preference" ? !rt : v;
   }
 
@@ -145,7 +149,9 @@ var S26_VISIT = (function () {
       if (decl && kw && SYS.test(kw)) sysDecls.set(decl, kw.toLowerCase());
       return decl;
     });
-    wrapGetter(win, "CSS2Properties", "color", (v, d) => sysDecls.has(d) ? shiftColor(v, sysDecls.get(d)) : v);
+    // Gecko 162 names the computed-style interface CSSStyleProperties (libxul has no "CSS2Properties"; 4d7481d wrapped the
+    // old name, so the Lab cssSystem row never changed); both names tried
+    for (const cls of ["CSSStyleProperties", "CSS2Properties"]) wrapGetter(win, cls, "color", (v, d) => sysDecls.has(d) ? shiftColor(v, sysDecls.get(d)) : v);
     if (win.CSSStyleDeclaration) wrapMethod(win, win.CSSStyleDeclaration.prototype, "getPropertyValue",
       (v, d, args) => sysDecls.has(d) && String(args[0]).toLowerCase() === "color" ? shiftColor(v, sysDecls.get(d)) : v);
     if (win.HTMLMediaElement) wrapMethod(win, win.HTMLMediaElement.prototype, "canPlayType",

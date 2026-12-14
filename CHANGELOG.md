@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Fingerprint protection: system colours now really change per visit (the previous build missed them), and two more display features pages can query (contrast, inverted colours) vary per visit.
+
 - Fingerprint protection, every visit now also changes: timezone, language (also in what the browser sends to sites), the Firefox version in the browser name, the timer precision, which speech voices are listed, whether notification and storage permissions read as blocked, and system colours. Fixes from the previous test build: maths functions no longer break pages, the font list is a random part of your fonts instead of every font, storage space now always changes. Still the same for every Firefox on Android (not specific to your phone): no battery and no WebGPU information, and with Strongest on WebRTC is off.
 
 - Fingerprint protection: element and emoji sizes, the font list, math results, screen size, some display features pages can query (colour range, HDR, reduced transparency), which video formats are "probably" playable, storage space and the processor count now get small random changes on every page load, for both noise engines. Pages keep the same values while open. Not yet changed per visit: timezone, language, browser name, system colours, speech voices, and anything read inside page workers.
