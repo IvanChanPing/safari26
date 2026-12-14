@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.flow.first
@@ -491,7 +492,7 @@ fun TabOverview(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // anywhere outside the field closes search, same as the X; the blurred cards can't be opened. Once words are typed the
         // matching cards are sharp and tappable again. Drawn before the search bar so the field and X stay on top.
         if (searching && query.isBlank()) Box(Modifier.fillMaxSize().pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectTapGestures { Diag.log("searchTabs closed by tap outside"); searching = false }
+            detectTapGestures { Diag.log("searchTabs closed by tap outside"); searching = false }
         })
         // searchBar — iOS capture 0552-0577: glass pill "Search Tabs" (magnifier, ⊗ clear when typed) + round glass X, sitting
         // just above the keyboard. Cards stay blurred until something is typed; then only matches show, sharp.
