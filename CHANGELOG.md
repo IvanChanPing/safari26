@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Show Reader / Hide Reader now animate like iOS 26 Safari: the page menu shrinks and blurs down into the address bar, then the Reader page wipes in from the top (Hide: the normal page is uncovered from the bottom up). Unlike iOS, you never see an empty white page: the old page stays on screen until the new one has drawn.
+
 - Gemini: new Settings > Siri > "Use with Gemini" switch. On Android 16 and later, assistants that support Android's app actions can open a website or search the web in Safari26. (Gemini itself only uses other apps' actions for apps in Google's preview so far.)
 
 - Settings > Siri > Show in App and Settings > Search > Show Content in Search now work: your most-visited sites are offered as app shortcuts (long-press the app icon, launcher search).

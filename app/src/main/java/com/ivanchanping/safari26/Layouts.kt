@@ -235,7 +235,7 @@ private fun AddressContent(ui: Ui, tab: Tab?, private: Boolean, ink: Color, word
                 Text("Search or enter website", style = TextStyle(fontSize = 17.sp, color = if (private) Color(0xFFAEAEB2) else Ios.Placeholder), maxLines = 1)
             }
         } else {
-            Box(Modifier.align(Alignment.CenterStart).size(44.dp).clickable { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterStart).size(44.dp).clickable { ui.readerCollapseMs = 0; ui.pageMenu = true }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Outlined.Subject, "Page Menu", Modifier.size(22.dp), tint = ink)
             }
             // searchWordsCentre — on the chosen engine's results page "🔍 words" replaces the domain (iOS 1557, landscape 1596)

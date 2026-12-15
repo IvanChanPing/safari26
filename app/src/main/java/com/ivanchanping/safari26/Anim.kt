@@ -52,7 +52,12 @@ val IosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 val IosEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 val IosPop = CubicBezierEasing(0.3f, 1.3f, 0.5f, 1f)   // overshoot ~4%, settles at 1
 
-object Dur { const val MENU = 350; const val MENU_OUT = 220; const val SHEET = 450; const val SHEET_OUT = 340; const val FADE = 220; const val TAB = 370; const val READER = 270 }
+object Dur { const val MENU = 350; const val MENU_OUT = 220; const val SHEET = 450; const val SHEET_OUT = 340; const val FADE = 220; const val TAB = 370; const val READER = 270
+    // Show/Hide Reader (ReaderWipe.kt, Anim.kt readerCollapse): iOS 26 slowed sim capture run 49570041011 divided by the
+    // measured slow factor ~3.5 (Hide took 0.57 s unslowed, 2.0 s slowed). Show: sheet into bar 2.4 s -> 690, wipe 1.5 s -> 430.
+    // Hide: sheet 1.5 s -> 430, reveal starts 0.5 s in -> 140, reveal 1.0 s -> 290.
+    const val READER_COLLAPSE = 690; const val READER_COLLAPSE_OUT = 430; const val READER_WIPE = 430
+    const val READER_WIPE_OUT = 290; const val READER_WIPE_DELAY = 140 }
 
 val LocalOverlayScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
@@ -141,6 +146,29 @@ fun androidx.compose.animation.SharedTransitionScope.SubMenu(visible: Boolean, k
 @Composable
 fun menuDim(sub: Boolean, dim: Float = 0.5f): Float =
     androidx.compose.animation.core.animateFloatAsState(if (sub) dim else 1f, tween(Dur.FADE, easing = IosEase), label = "menuDim").value
+
+/** readerCollapseProgress — 0 while the page menu is open, running to 1 over [ms] while it closes because Show/Hide Reader
+ *  was tapped ([ms] > 0); stays 0 for an ordinary close so that close is not kept alive any longer. Drives readerCollapse
+ *  and the scrim fade (Menus.kt PageMenu). iOS capture: see Dur.READER_COLLAPSE. */
+@Composable
+fun readerCollapseProgress(ms: Int): Float {
+    val s = LocalOverlayScope.current ?: return 0f
+    val p by s.transition.animateFloat(transitionSpec = { tween(if (ms > 0) ms else 1, easing = IosEase) }, label = "readerCollapse") {
+        if (ms > 0 && it == androidx.compose.animation.EnterExitState.PostExit) 1f else 0f }
+    return p
+}
+
+/** readerCollapse — the page-menu sheet becoming the address bar (iOS slowed capture 2026-12-15): it shrinks toward its
+ *  bottom centre (half size by the end), flattens into a capsule in the second half, blurs (API 31+) and fades out over
+ *  the last 45 %. [p] = readerCollapseProgress. */
+fun Modifier.readerCollapse(p: () -> Float): Modifier = this.graphicsLayer {
+    val e = p()
+    val s = 1f - 0.5f * e
+    scaleX = s; scaleY = s * (1f - 0.7f * ((e - 0.5f) / 0.5f).coerceIn(0f, 1f))
+    transformOrigin = TransformOrigin(0.5f, 1f)
+    alpha = 1f - ((e - 0.55f) / 0.45f).coerceIn(0f, 1f)
+    renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && e > 0.01f) androidx.compose.ui.graphics.BlurEffect(24.dp.toPx() * e, 24.dp.toPx() * e) else null
+}
 
 /** pop — menu grows from [origin] (0..1 fractions of the panel) with a small overshoot; shrinks back on close. */
 @Composable

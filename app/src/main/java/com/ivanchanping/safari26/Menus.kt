@@ -87,10 +87,13 @@ import androidx.compose.material.icons.outlined.Extension
 /** pageMenu — compact glass sheet above the bottom bar, page dimmed behind. */
 @Composable
 fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
-    Scrim { ui.pageMenu = false }
+    // readerCollapse — after Show/Hide Reader the sheet turns into the address bar and the dim lifts with it (Anim.kt)
+    val collapseMs = ui.readerCollapseMs
+    val cp = readerCollapseProgress(collapseMs)
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - cp }) { Scrim { ui.pageMenu = false } }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
         // pageMenuPanel — grows out of the page-menu button (bottom-left)
-        GlassPanel(Modifier.fillMaxWidth().pop(TransformOrigin(0.15f, 1f)), radius = 32.dp) {
+        GlassPanel(Modifier.fillMaxWidth().then(if (collapseMs > 0) Modifier.readerCollapse { cp } else Modifier.pop(TransformOrigin(0.15f, 1f))), radius = 32.dp) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (tab.reader) ReaderCard(b, tab)
                 // controlRow — [find] [A | A] [•••], each a grey rounded tile
@@ -111,8 +114,11 @@ fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
                 val canRead = tab.reader || tab.readerable
                 BluePill(if (tab.reader) "Hide Reader" else if (canRead) "Show Reader" else "Reader Not Available", Modifier.fillMaxWidth(),
                     icon = Icons.AutoMirrored.Outlined.ChromeReaderMode, color = if (canRead) Ios.Blue else Color(0x1F767680), textColor = if (canRead) Color.White else Ios.Secondary) {
-                    if (!canRead) return@BluePill
-                    if (tab.reader) ReaderExt.hide(tab) else ReaderExt.show(tab); ui.pageMenu = false
+                    if (!canRead || collapseMs > 0) return@BluePill
+                    ui.readerCollapseMs = if (tab.reader) Dur.READER_COLLAPSE_OUT else Dur.READER_COLLAPSE
+                    // BrowserScreen readerToggle snapshots the page first (ReaderWipe.kt); plain toggle if it is not there
+                    ui.onReaderToggle?.invoke(tab) ?: run { if (tab.reader) ReaderExt.hide(tab) else ReaderExt.show(tab) }
+                    ui.pageMenu = false
                 }
             }
         }

@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.asAndroidBitmap
 import org.mozilla.geckoview.GeckoSession
@@ -86,6 +87,12 @@ import dev.chrisbanes.haze.hazeSource
  */
 class Ui {
     var pageMenu by mutableStateOf(false)
+    /** > 0 while the page menu closes into the address bar after Show/Hide Reader (ms; Anim.kt readerCollapse). */
+    var readerCollapseMs by mutableIntStateOf(0)
+    /** Show/Hide Reader page change in progress (ReaderWipe.kt): snapshot cover of the page being left. */
+    var readerWipe by mutableStateOf<ReaderWipe?>(null)
+    /** Set by BrowserScreen: snapshot the page, then Show/Hide Reader (ReaderWipe.kt). */
+    var onReaderToggle: ((Tab) -> Unit)? = null
     var pageSheet by mutableStateOf(false)
     var moreMenu by mutableStateOf(false)
     var moreRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)   // bottom bar ••• circle, window px (MoreTip points at it)
@@ -201,7 +208,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     }
     val fade = remember { Animatable(1f) }
     val widthPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
-    LaunchedEffect(tab?.reader) { fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
+    // a Reader change made from the page menu uses the wipe (ReaderWipe.kt) instead of this fade-in
+    LaunchedEffect(tab?.reader) { if (ui.readerWipe != null) { fade.snapTo(1f); return@LaunchedEffect }; fade.snapTo(0f); fade.animateTo(1f, tween(Dur.READER, easing = IosEase)) }
     // DBG/jank — scrolling-jank probe (user 2026-12-09 "Scrolin jank"): counts late UI frames while the page scrolls and
     // auto-uploads one line per scroll burst via Diag, so the cause is measured, not guessed. Remove once fixed.
     val hostView = androidx.compose.ui.platform.LocalView.current
@@ -253,6 +261,25 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     LaunchedEffect(ui.overview) { Diag.log("DBG/black overview=${ui.overview} tab=${tab?.host} view=${pageView.width}x${pageView.height} vis=${pageView.visibility} host=${pageHost.visibility} sess=${pageView.session?.isOpen}") }
     LaunchedEffect(ui.toast) { if (ui.toast != null) { delay(2200); ui.toast = null } }
 
+    // readerToggle — Show/Hide Reader from the page menu: snapshot the page being left (<= 250 ms, like openOverview), put it
+    // over the GeckoView as the wipe cover (ReaderWipe.kt), then change the page. No snapshot -> plain change (old fade).
+    ui.onReaderToggle = { t ->
+        val show = !t.reader
+        val go = { if (show) ReaderExt.show(t) else ReaderExt.hide(t) }
+        if (t !== b.currentTab || pageView.session == null) go() else {
+            var done = false
+            val start: (android.graphics.Bitmap?) -> Unit = { bmp ->
+                if (!done) {
+                    done = true
+                    if (bmp != null) ui.readerWipe = ReaderWipe(t, bmp.asImageBitmap(), show, t.contentPaints, android.os.SystemClock.uptimeMillis())
+                    Diag.log("readerWipe ${if (show) "show" else "hide"} shot=${bmp?.width}x${bmp?.height}")
+                    go()
+                }
+            }
+            pageView.capturePixels().accept({ start(it) }, { start(null) })
+            pageView.postDelayed({ start(null) }, 250)
+        }
+    }
     fun capture(t: Tab?) { if (t != null && t.url != null && pageView.session != null) pageView.capturePixels().accept({ bmp -> b.setThumb(t, bmp) }, { }) }
     // tabSwipe — one controller for the sideways drag on every layout's address bar (Layouts.kt TabSwipe, Firefox port):
     // drives the page offset below and the next/previous tab preview; snapshot of the page taken as the drag starts
@@ -376,6 +403,11 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     CompositionLocalProvider(LocalPageGlass provides pageGlass) {
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         PageGlassSources(pageGlass)
+        // pageBox — the page's bounds; shared by the GeckoView and the Reader wipe cover drawn over it
+        val pageBox = Modifier.fillMaxSize()
+                .then(if (ui.fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
+                .background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding()).padding(top = stripH)
+                // no TabGroupBanner band any more (user 2026-12-09 "Tab group pill should not have a bar"): page runs under the pill
         // 1. pageView
         AndroidView(
             factory = { pageHost },
@@ -384,12 +416,10 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             // only into the GESTURE bar area (Chrome blog "edge-to-edge"; Chromium 073687e: tappableElements() insets always
             // applied). Android: tappable-element insets shrink when the bar lets taps through (gesture bar), so gesture-nav
             // phones keep the full-height page. Full-screen video keeps the whole screen.
-            modifier = Modifier.fillMaxSize()
-                .then(if (ui.fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
-                .background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding()).padding(top = stripH)
-                // no TabGroupBanner band any more (user 2026-12-09 "Tab group pill should not have a bar"): page runs under the pill
-                .graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
+            modifier = pageBox.graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
         )
+        // 1d. readerWipeCover — snapshot of the page being left, wiped away once the new page has painted (ReaderWipe.kt)
+        ui.readerWipe?.let { w -> if (w.tab === tab && !ui.overview) ReaderWipeCover(ui, w, pageBox) else LaunchedEffect(w) { if (ui.readerWipe === w) ui.readerWipe = null } }
         // 1c. landscapeTabBar row
         if (stripOn) LandscapeTabStrip(b, private, Modifier.statusBarsPadding().fillMaxWidth().height(stripH))
         // 1b. websiteTint — status-bar strip in the page's colour (TintExt.kt); Compact / Bottom only, not Private
@@ -504,7 +534,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         Overlay(tab?.takeIf { b.tabLayout == "Compact" && !b.moreTipSeen && it.url != null && !it.loading && !ui.search && !ui.moreMenu && ui.moreRect != null }) { MoreTip(b, ui) }
         // 5. overlays
         // Every overlay goes through Overlay(...) (Anim.kt): layer fade + per-panel motion, kept alive while animating out.
-        Overlay(tab?.takeIf { ui.pageMenu }) { PageMenu(b, ui, it) }
+        // after Show/Hide Reader the menu animates itself into the bar (readerCollapse) instead of the layer fade
+        Overlay(tab?.takeIf { ui.pageMenu }, exit = if (ui.readerCollapseMs > 0) ExitTransition.None else fadeOut(tween(Dur.FADE, easing = IosEase))) { PageMenu(b, ui, it) }
         // no fade/scale: Mac screen recording (60 fps, run 48229520437) shows it appear and vanish in a single frame
         // every menu animates (user 2026-12-09): pops out of the Back button like the ••• menu
         Overlay(tab?.takeIf { ui.backHistory && it.backList.isNotEmpty() }) { BackHistoryPopover(ui, it) }
@@ -687,7 +718,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                     }
                     Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - mm }, verticalAlignment = Alignment.CenterVertically) {
                         // pageMenuButton — left icon; a filled blue circle with the reader glyph while Reader is on
-                        Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { ui.pageMenu = true }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(48.dp).clickable(enabled = m < 0.5f) { ui.readerCollapseMs = 0; ui.pageMenu = true }, contentAlignment = Alignment.Center) {
                             if (tab!!.reader) Box(Modifier.size(30.dp).clip(CircleShape).background(Ios.Blue), contentAlignment = Alignment.Center) {
                                 Icon(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Page Menu", Modifier.size(18.dp), tint = Color.White)
                             } else Icon(Icons.AutoMirrored.Outlined.Subject, "Page Menu", Modifier.size(22.dp), tint = ink)
