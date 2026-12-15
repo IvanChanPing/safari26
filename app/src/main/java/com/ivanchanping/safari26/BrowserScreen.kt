@@ -89,6 +89,8 @@ class Ui {
     var pageMenu by mutableStateOf(false)
     /** > 0 while the page menu closes into the address bar after Show/Hide Reader (ms; Anim.kt readerCollapse). */
     var readerCollapseMs by mutableIntStateOf(0)
+    /** Reader state when Show/Hide Reader was tapped: the closing menu keeps its label/card (iOS keeps "Show Reader"). */
+    var readerCollapseFrom = false
     /** Show/Hide Reader page change in progress (ReaderWipe.kt): snapshot cover of the page being left. */
     var readerWipe by mutableStateOf<ReaderWipe?>(null)
     /** Set by BrowserScreen: snapshot the page, then Show/Hide Reader (ReaderWipe.kt). */
@@ -403,10 +405,12 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
     CompositionLocalProvider(LocalPageGlass provides pageGlass) {
     Box(Modifier.fillMaxSize().background(if (private) Color(0xFF1C1C1E) else Ios.PageBg)) {
         PageGlassSources(pageGlass)
-        // pageBox — the page's bounds; shared by the GeckoView and the Reader wipe cover drawn over it
-        val pageBox = Modifier.fillMaxSize()
+        // pageOuter/pageInner — the page's bounds; shared by the GeckoView and the Reader wipe cover drawn over it. The
+        // white backing is added for the GeckoView only: on the cover it was drawn before (so outside) the wipe's
+        // clipRect and painted the live Reader page white during the wipe (phone video 2026-12-15 11:50, 4.18-4.56 s).
+        val pageOuter = Modifier.fillMaxSize()
                 .then(if (ui.fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
-                .background(Color.White).then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding()).padding(top = stripH)
+        val pageInner = Modifier.then(if (ui.fullscreen || topLayout) Modifier else Modifier.statusBarsPadding()).padding(top = stripH)
                 // no TabGroupBanner band any more (user 2026-12-09 "Tab group pill should not have a bar"): page runs under the pill
         // 1. pageView
         AndroidView(
@@ -416,10 +420,10 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             // only into the GESTURE bar area (Chrome blog "edge-to-edge"; Chromium 073687e: tappableElements() insets always
             // applied). Android: tappable-element insets shrink when the bar lets taps through (gesture bar), so gesture-nav
             // phones keep the full-height page. Full-screen video keeps the whole screen.
-            modifier = pageBox.graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
+            modifier = pageOuter.background(Color.White).then(pageInner).graphicsLayer { translationX = swipe.x.value; alpha = fade.value }
         )
         // 1d. readerWipeCover — snapshot of the page being left, wiped away once the new page has painted (ReaderWipe.kt)
-        ui.readerWipe?.let { w -> if (w.tab === tab && !ui.overview) ReaderWipeCover(ui, w, pageBox) else LaunchedEffect(w) { if (ui.readerWipe === w) ui.readerWipe = null } }
+        ui.readerWipe?.let { w -> if (w.tab === tab && !ui.overview) ReaderWipeCover(ui, w, pageOuter.then(pageInner)) else LaunchedEffect(w) { if (ui.readerWipe === w) ui.readerWipe = null } }
         // 1c. landscapeTabBar row
         if (stripOn) LandscapeTabStrip(b, private, Modifier.statusBarsPadding().fillMaxWidth().height(stripH))
         // 1b. websiteTint — status-bar strip in the page's colour (TintExt.kt); Compact / Bottom only, not Private

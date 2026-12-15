@@ -90,12 +90,15 @@ fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
     // readerCollapse — after Show/Hide Reader the sheet turns into the address bar and the dim lifts with it (Anim.kt)
     val collapseMs = ui.readerCollapseMs
     val cp = readerCollapseProgress(collapseMs)
+    // r — Reader state the menu shows; frozen while it closes into the bar (phone video 2026-12-15: label flipped to
+    // "Hide Reader" and the Reader card could pop in mid-close once the page switched)
+    val r = if (collapseMs > 0) ui.readerCollapseFrom else tab.reader
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - cp }) { Scrim { ui.pageMenu = false } }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
         // pageMenuPanel — grows out of the page-menu button (bottom-left)
         GlassPanel(Modifier.fillMaxWidth().then(if (collapseMs > 0) Modifier.readerCollapse { cp } else Modifier.pop(TransformOrigin(0.15f, 1f))), radius = 32.dp) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (tab.reader) ReaderCard(b, tab)
+                if (r) ReaderCard(b, tab)
                 // controlRow — [find] [A | A] [•••], each a grey rounded tile
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Ios.Fill).clickable { ui.pageMenu = false; ui.find = "" }, contentAlignment = Alignment.Center) {
@@ -111,10 +114,11 @@ fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
                     }
                 }
                 // showReaderPill — blue when Firefox's reader says the page is readable; grey "Reader Not Available" otherwise
-                val canRead = tab.reader || tab.readerable
-                BluePill(if (tab.reader) "Hide Reader" else if (canRead) "Show Reader" else "Reader Not Available", Modifier.fillMaxWidth(),
+                val canRead = r || tab.readerable
+                BluePill(if (r) "Hide Reader" else if (canRead) "Show Reader" else "Reader Not Available", Modifier.fillMaxWidth(),
                     icon = Icons.AutoMirrored.Outlined.ChromeReaderMode, color = if (canRead) Ios.Blue else Color(0x1F767680), textColor = if (canRead) Color.White else Ios.Secondary) {
                     if (!canRead || collapseMs > 0) return@BluePill
+                    ui.readerCollapseFrom = tab.reader
                     ui.readerCollapseMs = if (tab.reader) Dur.READER_COLLAPSE_OUT else Dur.READER_COLLAPSE
                     // BrowserScreen readerToggle snapshots the page first (ReaderWipe.kt); plain toggle if it is not there
                     ui.onReaderToggle?.invoke(tab) ?: run { if (tab.reader) ReaderExt.hide(tab) else ReaderExt.show(tab) }

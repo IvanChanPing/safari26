@@ -160,14 +160,15 @@ fun readerCollapseProgress(ms: Int): Float {
 
 /** readerCollapse — the page-menu sheet becoming the address bar (iOS slowed capture 2026-12-15): it shrinks toward its
  *  bottom centre (half size by the end), flattens into a capsule in the second half, blurs (API 31+) and fades out over
- *  the last 45 %. [p] = readerCollapseProgress. */
+ *  the last 45 %. [p] = readerCollapseProgress. Decal edges: the default clamp blur ended in a hard rectangle (phone
+ *  video 2026-12-15 3.58 s). */
 fun Modifier.readerCollapse(p: () -> Float): Modifier = this.graphicsLayer {
     val e = p()
     val s = 1f - 0.5f * e
     scaleX = s; scaleY = s * (1f - 0.7f * ((e - 0.5f) / 0.5f).coerceIn(0f, 1f))
     transformOrigin = TransformOrigin(0.5f, 1f)
     alpha = 1f - ((e - 0.55f) / 0.45f).coerceIn(0f, 1f)
-    renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && e > 0.01f) androidx.compose.ui.graphics.BlurEffect(24.dp.toPx() * e, 24.dp.toPx() * e) else null
+    renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && e > 0.01f) androidx.compose.ui.graphics.BlurEffect(24.dp.toPx() * e, 24.dp.toPx() * e, androidx.compose.ui.graphics.TileMode.Decal) else null
 }
 
 /** pop — menu grows from [origin] (0..1 fractions of the panel) with a small overshoot; shrinks back on close. */
