@@ -54,10 +54,12 @@ val IosPop = CubicBezierEasing(0.3f, 1.3f, 0.5f, 1f)   // overshoot ~4%, settles
 
 object Dur { const val MENU = 350; const val MENU_OUT = 220; const val SHEET = 450; const val SHEET_OUT = 340; const val FADE = 220; const val TAB = 370; const val READER = 270
     // Show/Hide Reader (ReaderWipe.kt, Anim.kt readerCollapse): iOS 26 slowed sim capture run 49570041011 divided by the
-    // measured slow factor ~3.5 (Hide took 0.57 s unslowed, 2.0 s slowed). Show: sheet into bar 2.4 s -> 690, wipe 1.5 s -> 430.
-    // Hide: sheet 1.5 s -> 430, reveal starts 0.5 s in -> 140, reveal 1.0 s -> 290.
-    const val READER_COLLAPSE = 690; const val READER_COLLAPSE_OUT = 430; const val READER_WIPE = 430
-    const val READER_WIPE_OUT = 290; const val READER_WIPE_DELAY = 140 }
+    // slow factor 3.4, measured by frame-differencing the same Hide in both recordings (unslowed run 49558971403: first
+    // motion ~551.6 s, settled ~552.4 s = 0.8 s; slowed: 326.3 -> 329.0 s = 2.75 s). The earlier 0.57 s / factor 3.5 came
+    // from dropped-frame gaps and made Hide too fast. Show: sheet into bar 200.5 -> 203.2 s -> 790, wipe 203.5 -> 205.2 s -> 500.
+    // Hide: sheet 326.3 -> 328.9 s -> 770, reveal starts 327.2 s -> 265, reveal 327.2 -> 328.7 s -> 440.
+    const val READER_COLLAPSE = 790; const val READER_COLLAPSE_OUT = 770; const val READER_WIPE = 500
+    const val READER_WIPE_OUT = 440; const val READER_WIPE_DELAY = 265 }
 
 val LocalOverlayScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
