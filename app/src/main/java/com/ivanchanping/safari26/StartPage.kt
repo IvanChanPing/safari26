@@ -143,6 +143,8 @@ fun StartPage(b: Browser, private: Boolean, onOpen: (String) -> Unit, onCustomiz
                 }
                 Spacer(Modifier.height(30.dp))
             }
+            // News.kt: tailored stories from Mozilla Merino (Firefox New Tab), never in private tabs
+            if (!private && b.showNews) NewsSection(b, onOpen, card, ink)
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
                 Box(
                     Modifier.size(71.dp, 34.3.dp).clip(CircleShape).background(card).clickable(onClick = onCustomize),

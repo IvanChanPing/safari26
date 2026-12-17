@@ -722,6 +722,20 @@ fun CustomizeSheet(b: Browser, onClose: () -> Unit) {
                 ToggleRow("Privacy Report", b.showPrivacy) { b.showPrivacy = it; b.save() }
                 MenuDivider()
                 ToggleRow("Recently Closed Tabs", b.showRecentlyClosed) { b.showRecentlyClosed = it; b.save() }
+                MenuDivider()
+                ToggleRow("News", b.showNews) { b.showNews = it; b.save() }
+            }
+            // News.kt: topics blocked from a topic's ••• menu, tap to show them again
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val blocked = remember(News.version) { News.secs(b.prefs).filter { it.value.blocked } }
+            if (b.showNews && blocked.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                WhiteGroup {
+                    blocked.entries.forEachIndexed { i, (id, s) ->
+                        if (i > 0) MenuDivider()
+                        MenuRow("Unblock “${s.title}”") { News.unblock(ctx, b.prefs, id, s.title) }
+                    }
+                }
             }
         }
     }
