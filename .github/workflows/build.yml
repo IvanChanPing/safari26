@@ -144,6 +144,9 @@ jobs:
           target: google_apis
           arch: x86_64
           ram-size: 4096M
+          # the action's default (true) sets every animation scale to 0, so Compose animations snap to their end in this
+          # job; keep them on so t_searchanim's recording + DBG/searchanim trace show the real motion (2026-12-17)
+          disable-animations: false
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/uitest.sh
       - uses: actions/upload-artifact@v4
