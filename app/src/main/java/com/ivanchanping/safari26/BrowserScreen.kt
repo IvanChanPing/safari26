@@ -581,9 +581,9 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
         }
         Overlay(ui.strongestAsk) { StrongestAskSheet(b, b.prefs.getBoolean("set:strongestFp", false), it) }
-        // A bookmark-row preview has its copy under the bars, below sheets. Drop this sheet without a fade only when
-        // that copy takes ownership, so the first-frame fence cannot hide the source behind a lingering Library layer.
-        Overlay(ui.library, exit = if (ui.previewOpen != null) ExitTransition.None else fadeOut(tween(Dur.FADE, easing = IosEase))) { LibrarySheet(b, ui) }
+        // Bookmarks sheet closes without a fade (user 2026-12-17): it slides down (Modifier.sheet) while only its dim
+        // fades (Modifier.scrimFade). Was a whole-overlay fadeOut, except ExitTransition.None while a row preview opened.
+        Overlay(ui.library, exit = ExitTransition.None) { LibrarySheet(b, ui) }
         Overlay(ui.settings) { SettingsScreen(b, ui) }    // before the alerts: its Clear History confirm draws on top
         Overlay(ui.clearHistory) { ClearHistorySheet(b, ui) }   // over History (Library) and Settings, both open it
         Overlay(ui.link) { LinkMenu(b, ui, it) }          // after the Bookmarks sheet: its rows open this menu on top

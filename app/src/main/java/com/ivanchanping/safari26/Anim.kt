@@ -219,6 +219,15 @@ fun Modifier.pop(origin: TransformOrigin): Modifier {
     }
 }
 
+/** scrimFade — the grey dim behind a sheet fades out on its own while the sheet slides down, so the sheet's Overlay
+ *  can close with ExitTransition.None and the sheet itself never fades (user 2026-12-17 on the Bookmarks sheet:
+ *  "Closing this should have no fade"). AnimatedVisibility keeps the overlay until this and sheet() have finished. */
+@Composable
+fun Modifier.scrimFade(): Modifier {
+    val s = LocalOverlayScope.current ?: return this
+    return with(s) { this@scrimFade.animateEnterExit(enter = EnterTransition.None, exit = fadeOut(tween(Dur.SHEET_OUT, easing = IosEase))) }
+}
+
 /** sheet — slides up from the bottom edge over [inMs]; slides back down on close. */
 @Composable
 fun Modifier.sheet(inMs: Int = Dur.SHEET): Modifier {

@@ -59,7 +59,7 @@ fun LibrarySheet(b: Browser, ui: Ui) {
     // (nothing picked) or red trash (something picked), top-right blue ✓ ends it; folder rows lose count + chevron.
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
-    Scrim(Color(0x33000000)) { ui.library = false }
+    Box(Modifier.fillMaxSize().scrimFade()) { Scrim(Color(0x33000000)) { ui.library = false } }   // dim fades, sheet only slides
     Column(Modifier.sheet().fillMaxSize().statusBarsPadding().padding(top = 10.dp).clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(Ios.PageBg)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (selecting) CircleButton(if (selected.isEmpty()) Icons.Outlined.CreateNewFolder else Icons.Outlined.Delete,
