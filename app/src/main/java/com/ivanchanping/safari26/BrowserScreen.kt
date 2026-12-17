@@ -660,6 +660,28 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         val capW = androidx.compose.ui.unit.lerp(capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
         val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, mm)
         val capX = androidx.compose.ui.unit.lerp(androidx.compose.ui.unit.lerp(leftW + gap, (W - capW0) / 2, mm), 0.dp, sh)
+        // DBG/searchanim (temporary, 2026-12-17): on the phone the bar showed no widening when the field opened, it "just
+        // disappeared". For 900 ms after ui.search flips, log every frame: ms, progress sh, capsule x/width (dp), keyboard
+        // inset (px) and the capsule's real rect on screen (px). Sent to the box by Diag (lines kept under its 500-char cap).
+        val dbgSh by androidx.compose.runtime.rememberUpdatedState(sh)
+        val dbgX by androidx.compose.runtime.rememberUpdatedState(capX)
+        val dbgW by androidx.compose.runtime.rememberUpdatedState(capW)
+        val dbgIme by androidx.compose.runtime.rememberUpdatedState(WindowInsets.ime.getBottom(density))
+        LaunchedEffect(ui.search) {
+            val head = "DBG/searchanim ${if (ui.search) "open" else "close"} layout=${b.tabLayout}"
+            val t0 = androidx.compose.runtime.withFrameNanos { it }
+            var sb = StringBuilder(head)
+            while (true) {
+                val ms = (androidx.compose.runtime.withFrameNanos { it } - t0) / 1_000_000
+                val r = ui.addressRect
+                sb.append(" | ").append(ms).append(" sh=").append("%.2f".format(dbgSh)).append(" x=").append(dbgX.value.toInt())
+                    .append(" w=").append(dbgW.value.toInt()).append(" ime=").append(dbgIme)
+                    .append(" r=").append(r?.let { "${it.left.toInt()},${it.top.toInt()},${it.width.toInt()}" } ?: "none")
+                if (sb.length > 380) { Diag.log(sb.toString()); sb = StringBuilder(head) }
+                if (ms > 900) break
+            }
+            if (sb.length > head.length) Diag.log(sb.toString())
+        }
         // barLift — long-press menu open: pill rises + grows (below); in Compact this bar is drawn ABOVE the menu's dim
         // (BrowserScreen overlays), so the pill stays white like iOS 1483 while the side circles fade back
         val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")

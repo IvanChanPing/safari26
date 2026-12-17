@@ -257,8 +257,23 @@ t_tor() {
   else shot tor-off; result FAIL tor-off "check.torproject.org did not say Sorry after Off"; fi
 }
 
+# searchanim - tap the address bar on a page, then Cancel, while the emulator screen-records (REVIEW: watch
+#              searchanim.mp4; the app's DBG/searchanim Diag lines give the bar's position every frame on the box)
+t_searchanim() {
+  open_url https://example.com; D wait --regex "Example Domain" --secs 40 --name sa-page || { shot sa-nopage; result FAIL searchanim "page never loaded"; return; }
+  timeout 30s adb shell screenrecord --bit-rate 12000000 --time-limit 20 /sdcard/searchanim.mp4 & local rec=$!
+  D wait --regex "." --secs 3 --name sa-rec >/dev/null
+  D tap --text "example.com" --name sa-open || { result FAIL searchanim "address pill not found"; kill "$rec" 2>/dev/null; return; }
+  D wait --desc Cancel --secs 10 --name sa-opened; shot sa-opened
+  D tap --desc Cancel --name sa-close || back
+  D wait --regex "Example Domain" --secs 10 --name sa-closed; shot sa-closed
+  wait "$rec" 2>/dev/null
+  timeout 30s adb pull /sdcard/searchanim.mp4 uitest/searchanim.mp4 >> uitest/steps.txt 2>&1
+  result REVIEW searchanim "uitest/searchanim.mp4 + DBG/searchanim lines on the box"
+}
+
 # toplayout last: after it there is no ••• button (open_settings falls back to the Tabs long-press anyway)
-for t in t_blocklist t_webrtc t_tabback t_fixedbottom t_applink t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
+for t in t_searchanim t_blocklistt_webrtc t_tabback t_fixedbottom t_applink t_lab t_librewolf t_tor t_strongest t_toplayout; do note "=== $t"; "$t"; done
 kill "$logcat_pid" 2>/dev/null; wait "$logcat_pid" 2>/dev/null
 note "done"; cat uitest/results.txt
 ! grep -q '^FAIL' uitest/results.txt
