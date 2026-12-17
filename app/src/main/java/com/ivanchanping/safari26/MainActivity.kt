@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        Updater.onOpen(this, ui)   // Check for Updates: GitHub release newer than this build -> pop-up (Updater.kt)
         refreshStarted = true
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayChanges, refreshHandler)
         window.decorView.viewTreeObserver.addOnDrawListener(uiDraw)

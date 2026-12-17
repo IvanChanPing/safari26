@@ -275,6 +275,8 @@ private fun MainPage(b: Browser, ui: Ui, prefs: SharedPreferences, open: (String
         })
         SRow("Extensions", value = b.extensions.size.takeIf { it > 0 }?.toString()) { open("extensions") }
         SRow("Downloads", value = (if (prefs.getBoolean("set:dlTreeOn", false)) prefs.getString("set:dlTreeName", null) else null) ?: "On My Phone") { open("downloads") }
+        // checkForUpdatesToggle — Android-only (user 2026-12-17): on every open, offer a newer GitHub build (Updater.kt)
+        Flag(prefs, "Check for Updates", "updateCheck", true)
         // accessibilityRow — Android-only (journal item 48, the user's Chrome Accessibility screenshots): text size page
         SRow("Accessibility", divider = false) { open("accessibility") }
     }

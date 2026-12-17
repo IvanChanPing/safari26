@@ -27,6 +27,8 @@ android {
         val diagHost = providers.environmentVariable("SAFARI26_DIAG_HOST").orElse("").get().trimEnd('/')
         require(diagHost.isEmpty() || diagHost.matches(Regex("https://[A-Za-z0-9._:-]+")))
         buildConfigField("String", "DIAG_HOST", "\"$diagHost\"")
+        // Updater.kt: this build's number = the N in the release tag build-N-sha (GitHub run number); 0 = local build, no update check
+        buildConfigField("int", "BUILD_NUMBER", providers.environmentVariable("GITHUB_RUN_NUMBER").orElse("0").get())
     }
 
     // One APK per ABI: arm64-v8a = the phone, x86_64 = redroid on the box (GeckoView's libxul is ~160 MB per ABI).

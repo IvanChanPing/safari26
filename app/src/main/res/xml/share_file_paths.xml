@@ -4,4 +4,6 @@
     <cache-path name="mediaShareCache" path="mozac_share_cache"/>
     <!-- Safari26: Reading List offline copies (Browser.saveOffline, Settings > Automatically Save Offline) -->
     <files-path name="offline" path="offline"/>
+    <!-- Safari26: downloaded update APK handed to Android's installer (Updater.kt) -->
+    <cache-path name="updates" path="updates"/>
 </paths>
