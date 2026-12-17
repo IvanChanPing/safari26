@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Show/Hide Reader now look like iOS: the page menu flies onto the address bar and turns into it (domain and Reader icon fade in), using iOS's own speed curves measured frame by frame. Show keeps the page dimmed until the Reader page wipes over it. Hide uncovers the page straight away from a picture taken at Show Reader, so there is no pause while it reloads.
+
 - Show/Hide Reader timing re-measured from iOS frame by frame: Hide is slower and smoother (menu 0.77 s, page reveal 0.44 s, starting 0.27 s in), Show's menu takes 0.79 s and its wipe 0.5 s.
 
 - Show Reader fixes: the page no longer turns white during the wipe (the Reader page shows through as it should), the menu keeps saying "Show Reader" while it shrinks away, and its blur fades out softly instead of ending in a hard rectangle.

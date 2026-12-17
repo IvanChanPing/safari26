@@ -1,5 +1,6 @@
 package com.ivanchanping.safari26
 
+import kotlin.math.roundToInt
 import android.content.Context
 import android.print.PageRange
 import android.print.PrintAttributes
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.*
@@ -90,13 +92,26 @@ fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
     // readerCollapse — after Show/Hide Reader the sheet turns into the address bar and the dim lifts with it (Anim.kt)
     val collapseMs = ui.readerCollapseMs
     val cp = readerCollapseProgress(collapseMs)
+    // readerMorph — sheet rect (frozen when the close starts) -> address capsule rect; null = old shrink fallback
+    var panelRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var rootPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val morph = remember(collapseMs > 0) {
+        val f = panelRect; val to = ui.addressRect
+        if (collapseMs > 0 && f != null && to != null && f.width > 0f && f.height > 0f) ReaderMorph(f, to, !ui.readerCollapseFrom) else null
+    }
+    DisposableEffect(Unit) { ui.pageMenuOnScreen = true; onDispose { ui.pageMenuOnScreen = false } }
     // r — Reader state the menu shows; frozen while it closes into the bar (phone video 2026-12-15: label flipped to
     // "Hide Reader" and the Reader card could pop in mid-close once the page switched)
     val r = if (collapseMs > 0) ui.readerCollapseFrom else tab.reader
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - cp }) { Scrim { ui.pageMenu = false } }
+    // dim: Show keeps it until the Reader page wipes in (the wipe cover takes it over, ReaderWipe.kt); Hide lifts it now
+    val keepDim = collapseMs > 0 && !ui.readerCollapseFrom
+    Box(Modifier.fillMaxSize().onGloballyPositioned { rootPos = it.boundsInWindow().topLeft }
+        .graphicsLayer { alpha = if (keepDim) 1f else 1f - cp }) { Scrim { ui.pageMenu = false } }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
         // pageMenuPanel — grows out of the page-menu button (bottom-left)
-        GlassPanel(Modifier.fillMaxWidth().then(if (collapseMs > 0) Modifier.readerCollapse { cp } else Modifier.pop(TransformOrigin(0.15f, 1f))), radius = 32.dp) {
+        GlassPanel(Modifier.fillMaxWidth().onGloballyPositioned { if (collapseMs == 0) panelRect = it.boundsInWindow() }
+            .then(when { morph != null -> Modifier.readerMorph(morph) { cp }; collapseMs > 0 -> Modifier.readerCollapse { cp }
+                else -> Modifier.pop(TransformOrigin(0.15f, 1f)) }), radius = 32.dp) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (r) ReaderCard(b, tab)
                 // controlRow — [find] [A | A] [•••], each a grey rounded tile
@@ -124,6 +139,27 @@ fun PageMenu(b: Browser, ui: Ui, tab: Tab) {
                     ui.onReaderToggle?.invoke(tab) ?: run { if (tab.reader) ReaderExt.hide(tab) else ReaderExt.show(tab) }
                     ui.pageMenu = false
                 }
+            }
+        }
+    }
+    // addressGhost — capsule-shaped copy of the address bar (page icon / blue Reader icon, domain, reload) riding the same
+    // rect as the closing sheet and fading in from 35 % to 60 %, so the sheet visibly becomes the bar (iOS 202.2 s frame);
+    // at the end it sits exactly on the real capsule and the overlay goes.
+    if (morph != null && cp > 0.3f) {
+        val r = morph.rect(cp); val d = LocalDensity.current
+        val ga = ((cp - 0.35f) / 0.25f).coerceIn(0f, 1f)
+        Box(Modifier.offset { IntOffset((r.left - rootPos.x).roundToInt(), (r.top - rootPos.y).roundToInt()) }
+            .size(with(d) { r.width.toDp() }, with(d) { r.height.toDp() }).graphicsLayer { alpha = ga }
+            .clip(CircleShape).background(Ios.Glass)) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    if (morph.show) Box(Modifier.size(30.dp).clip(CircleShape).background(Ios.Blue), contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Outlined.ChromeReaderMode, null, Modifier.size(18.dp), tint = Color.White)
+                    } else Icon(Icons.AutoMirrored.Outlined.Subject, null, Modifier.size(22.dp), tint = Color.Black)
+                }
+                Text(tab.host, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.Black,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 1, modifier = Modifier.weight(1f))
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Refresh, null, Modifier.size(21.dp), tint = Color.Black) }
             }
         }
     }

@@ -30,7 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The cover never waits more than WIPE_WAIT_MS; Diag lines "readerWipe ..." record the waits and whether the page was ready.
  * Status: compile target for CI; phone UNVERIFIED.
  */
-class ReaderWipe(val tab: Tab, val shot: ImageBitmap, val show: Boolean, val paints0: Int, val t0: Long)
+/** [under] (Hide only): picture of the page taken at Show Reader; revealed under the wipe at once, live page swaps in when ready. */
+class ReaderWipe(val tab: Tab, val shot: ImageBitmap, val show: Boolean, val paints0: Int, val t0: Long, val under: ImageBitmap? = null)
 
 private const val WIPE_WAIT_MS = 1500L
 
@@ -42,21 +43,28 @@ fun ReaderWipeCover(ui: Ui, w: ReaderWipe, modifier: Modifier) {
     val edge = remember(w) { Animatable(0f) }
     LaunchedEffect(w) {
         val dir = if (w.show) "show" else "hide"
-        val ready = withTimeoutOrNull(WIPE_WAIT_MS) {
-            snapshotFlow { w.tab.contentPaints > w.paints0 || (!w.show && !w.tab.reader && !w.tab.loading) }.first { it }
-        }
+        val readyNow = { w.tab.contentPaints > w.paints0 || (!w.show && !w.tab.reader && !w.tab.loading) }
+        // Hide with the Show-time picture: no wait, the picture stands in for the page until it is ready (after the wipe)
+        val ready = if (w.under != null) true else withTimeoutOrNull(WIPE_WAIT_MS) { snapshotFlow { readyNow() }.first { it } }
         val waited = android.os.SystemClock.uptimeMillis() - w.t0
         // iOS order: Show waits for the sheet to land in the bar; Hide starts the reveal a little after the tap
         val minStart = (if (w.show) Dur.READER_COLLAPSE else Dur.READER_WIPE_DELAY).toLong()
         if (waited < minStart) delay(minStart - waited)
         Diag.log("readerWipe $dir ready=${ready != null} paintWait=${waited}ms start=+${android.os.SystemClock.uptimeMillis() - w.t0}ms")
         edge.animateTo(1f, tween(if (w.show) Dur.READER_WIPE else Dur.READER_WIPE_OUT, easing = IosEase))
+        if (w.under != null) {
+            val live = withTimeoutOrNull(WIPE_WAIT_MS) { snapshotFlow { readyNow() }.first { it } }
+            Diag.log("readerWipe $dir under-picture held, live ready=${live != null} +${android.os.SystemClock.uptimeMillis() - w.t0}ms")
+        }
         Diag.log("readerWipe $dir done +${android.os.SystemClock.uptimeMillis() - w.t0}ms")
         if (ui.readerWipe === w) ui.readerWipe = null
     }
+    // Hide: the Show-time picture of the page lies under the Reader picture and is uncovered from the bottom up
+    w.under?.let { Image(it, null, modifier, contentScale = ContentScale.FillBounds) }
+    val dimOn = w.show && !ui.pageMenuOnScreen   // Show: old page stays dimmed until wiped (iOS), once the menu's own dim is gone
     Image(w.shot, null, modifier.drawWithContent {
         val e = edge.value * size.height
-        if (w.show) clipRect(top = e) { this@drawWithContent.drawContent() }
+        if (w.show) clipRect(top = e) { this@drawWithContent.drawContent(); if (dimOn) drawRect(Ios.Scrim) }
         else clipRect(bottom = size.height - e) { this@drawWithContent.drawContent() }
     }, contentScale = ContentScale.FillBounds)
 }

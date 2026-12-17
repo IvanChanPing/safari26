@@ -17,6 +17,8 @@ package com.ivanchanping.safari26
  * a field at the top with a round X beside it and the suggestions running down (iOS 1188).
  */
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -226,7 +228,8 @@ internal fun Modifier.barGestures(key: Any?, px: Float, swipe: TabSwipe, onOverv
 @Composable
 private fun AddressContent(ui: Ui, tab: Tab?, private: Boolean, ink: Color, words: String? = null, onVoice: () -> Unit = {}) {
     val onPage = tab?.url != null
-    Box(Modifier.fillMaxSize()) {
+    // addressRect — the closing page menu lands on this capsule (Anim.kt readerMorph)
+    Box(Modifier.fillMaxSize().onGloballyPositioned { ui.addressRect = it.boundsInWindow() }) {
         if (!onPage) {
             // Start Page: magnifier + placeholder LEFT-aligned (iOS Bottom layout frame 1249)
             Row(Modifier.align(Alignment.CenterStart).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {

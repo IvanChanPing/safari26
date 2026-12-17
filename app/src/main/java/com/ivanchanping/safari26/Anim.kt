@@ -155,12 +155,46 @@ fun menuDim(sub: Boolean, dim: Float = 0.5f): Float =
 @Composable
 fun readerCollapseProgress(ms: Int): Float {
     val s = LocalOverlayScope.current ?: return 0f
-    val p by s.transition.animateFloat(transitionSpec = { tween(if (ms > 0) ms else 1, easing = IosEase) }, label = "readerCollapse") {
+    // linear: the iOS curves are applied per property in ReaderMorph (position vs size), measured from the slowed capture
+    val p by s.transition.animateFloat(transitionSpec = { tween(if (ms > 0) ms else 1, easing = androidx.compose.animation.core.LinearEasing) }, label = "readerCollapse") {
         if (ms > 0 && it == androidx.compose.animation.EnterExitState.PostExit) 1f else 0f }
     return p
 }
 
-/** readerCollapse — the page-menu sheet becoming the address bar (iOS slowed capture 2026-12-15): it shrinks toward its
+/** iOS curves for the page menu turning into the address bar, fitted 2026-12-17 to the sheet's top edge measured on every
+ *  frame of the slowed sim capture (run 49570041011; brightness bbox, 151 px frames). Show: ease-in-out (0.35,0,0.55,1),
+ *  rms 0.042 vs 0.165 for IosEase; the sheet's width is already ~75 % of the way by 16 % of the time, so size uses the same
+ *  curve over the first 45 %. Hide: (0,0,0.975,1), rms 0.038 vs 0.194. */
+val ReaderShowEase = CubicBezierEasing(0.35f, 0f, 0.55f, 1f)
+val ReaderHideEase = CubicBezierEasing(0f, 0f, 0.975f, 1f)
+
+/** readerMorph geometry — the page-menu sheet's window rect [from] turning into the address capsule's rect [to].
+ *  Position (centre) follows the fitted curve over the whole time; size reaches the capsule early on Show. */
+class ReaderMorph(val from: androidx.compose.ui.geometry.Rect, val to: androidx.compose.ui.geometry.Rect, val show: Boolean) {
+    private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
+    fun pos(p: Float) = (if (show) ReaderShowEase else ReaderHideEase).transform(p.coerceIn(0f, 1f))
+    fun size(p: Float) = if (show) ReaderShowEase.transform((p / 0.45f).coerceIn(0f, 1f)) else pos(p)
+    fun rect(p: Float): androidx.compose.ui.geometry.Rect {
+        val s = size(p); val e = pos(p)
+        val w = lerpF(from.width, to.width, s); val h = lerpF(from.height, to.height, s)
+        val cx = lerpF(from.center.x, to.center.x, e); val cy = lerpF(from.center.y, to.center.y, e)
+        return androidx.compose.ui.geometry.Rect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+    }
+}
+
+/** readerMorph — the sheet moves/scales onto the address capsule ([m].rect), blurs (API 31+, decal edges) and fades out
+ *  between 35 % and 60 % while the capsule-shaped ghost (Menus.kt PageMenu) fades in on the same rect. */
+fun Modifier.readerMorph(m: ReaderMorph, p: () -> Float): Modifier = this.graphicsLayer {
+    val t = p(); val r = m.rect(t)
+    transformOrigin = TransformOrigin(0.5f, 0.5f)
+    scaleX = r.width / m.from.width; scaleY = r.height / m.from.height
+    translationX = r.center.x - m.from.center.x; translationY = r.center.y - m.from.center.y
+    alpha = 1f - ((t - 0.35f) / 0.25f).coerceIn(0f, 1f)
+    val b = 24.dp.toPx() * (t * 2.5f).coerceAtMost(1f)
+    renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && b > 0.5f) androidx.compose.ui.graphics.BlurEffect(b, b, androidx.compose.ui.graphics.TileMode.Decal) else null
+}
+
+/** readerCollapse — fallback when the address capsule's rect is unknown. The page-menu sheet becoming the address bar (iOS slowed capture 2026-12-15): it shrinks toward its
  *  bottom centre (half size by the end), flattens into a capsule in the second half, blurs (API 31+) and fades out over
  *  the last 45 %. [p] = readerCollapseProgress. Decal edges: the default clamp blur ended in a hard rectangle (phone
  *  video 2026-12-15 3.58 s). */

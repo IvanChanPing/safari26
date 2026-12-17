@@ -91,6 +91,12 @@ class Ui {
     var readerCollapseMs by mutableIntStateOf(0)
     /** Reader state when Show/Hide Reader was tapped: the closing menu keeps its label/card (iOS keeps "Show Reader"). */
     var readerCollapseFrom = false
+    /** Window rect of the visible address capsule (Compact pill / Bottom+Top AddressContent): where the closing page menu lands. */
+    var addressRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    /** True while the page menu overlay is composed; the Reader wipe cover takes over its dim when it goes (ReaderWipe.kt). */
+    var pageMenuOnScreen by mutableStateOf(false)
+    /** Snapshot of the page taken when Show Reader was tapped (tab id, picture): Hide Reader reveals it straight away. */
+    var preReaderShot: Pair<Long, androidx.compose.ui.graphics.ImageBitmap>? = null
     /** Show/Hide Reader page change in progress (ReaderWipe.kt): snapshot cover of the page being left. */
     var readerWipe by mutableStateOf<ReaderWipe?>(null)
     /** Set by BrowserScreen: snapshot the page, then Show/Hide Reader (ReaderWipe.kt). */
@@ -273,8 +279,12 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             val start: (android.graphics.Bitmap?) -> Unit = { bmp ->
                 if (!done) {
                     done = true
-                    if (bmp != null) ui.readerWipe = ReaderWipe(t, bmp.asImageBitmap(), show, t.contentPaints, android.os.SystemClock.uptimeMillis())
-                    Diag.log("readerWipe ${if (show) "show" else "hide"} shot=${bmp?.width}x${bmp?.height}")
+                    val img = bmp?.asImageBitmap()
+                    // Hide: the page under the Reader is the one we pictured at Show; reveal it now instead of waiting for Back
+                    val under = if (!show) ui.preReaderShot?.takeIf { it.first == t.id }?.second else null
+                    if (img != null) ui.readerWipe = ReaderWipe(t, img, show, t.contentPaints, android.os.SystemClock.uptimeMillis(), under)
+                    ui.preReaderShot = if (show && img != null) t.id to img else null
+                    Diag.log("readerWipe ${if (show) "show" else "hide"} shot=${bmp?.width}x${bmp?.height} under=${under != null}")
                     go()
                 }
             }
@@ -686,6 +696,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             // addressCapsule — lifts while the long-press menu is open (iOS 1481→1483: up ~23 pt, ~12 % bigger)
             Box(
                 Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH)
+                    .onGloballyPositioned { ui.addressRect = it.boundsInWindow() }   // readerMorph target (Anim.kt)
                     .graphicsLayer { translationY = -23.dp.toPx() * lift; scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.iosShadow(IosShadow.ActiveTab, CircleShape, glass)
                     .clip(CircleShape).pageGlass(fill, strength = glass)
                     .then(if (ui.search) Modifier else Modifier.barGestures(tab?.id, px, swipe, onOverview))   // no tab swipe while typing (Firefox: not with the keyboard up)
