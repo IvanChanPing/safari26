@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+
+- Address bar search is faster and feels like a real iPhone: timing and motion now come from a real iPhone screen recording (60 fps, no dropped frames) instead of the slowed simulator. Opening starts fast and glides into place (0.39 s), and closing is quicker (0.35 s instead of 0.41 s).
 - Address bar search: opening and closing now take the same time as iOS 26 (about 0.35 s and 0.4 s, measured from a slow-motion iOS recording), and on close the field narrows straight into the address pill instead of first shrinking to a small pill and widening again.
 
 - Bookmarks sheet: closing it no longer fades the sheet; it slides down while only the grey dim behind it fades.

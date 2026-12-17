@@ -512,7 +512,7 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
         // Start Page cross-fades in/out behind the field over the same time as the field (iOS run 50131131252)
-        Overlay(ui.search, enter = fadeIn(tween(Dur.SEARCH_OPEN, easing = IosEase)), exit = fadeOut(tween(Dur.SEARCH_CLOSE, easing = IosEase))) { SearchOverlay(b, ui, tab) }
+        Overlay(ui.search, enter = fadeIn(tween(Dur.SEARCH_OPEN, easing = SearchOpenEase)), exit = fadeOut(tween(Dur.SEARCH_CLOSE, easing = SearchCloseEase))) { SearchOverlay(b, ui, tab) }
         // 4. bottomBar (or the hidden-toolbar domain chip) — drawn here normally, or above the tab overview while it zooms
         val bars: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         if (ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
@@ -635,7 +635,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     // Timing from the slowed iOS 26 recording (sim run 50131131252, frames ff/iOS_open_frames.jpg / iOS_close_frames.jpg,
     // 2026-12-17): open ≈1.2 s slowed / 3.4 ≈ 350 ms, close ≈1.4 s slowed ≈ 410 ms. On Close the field narrows straight into
     // the pill (no narrower host-only step), so the old searchClosePinch (narrow-then-widen, run 8113) is gone.
-    val sh by animateFloatAsState(if (ui.search) 1f else 0f, tween(if (ui.search) Dur.SEARCH_OPEN else Dur.SEARCH_CLOSE, easing = IosEase), label = "barSearch")
+    val sh by animateFloatAsState(if (ui.search) 1f else 0f, if (ui.search) tween(Dur.SEARCH_OPEN, easing = SearchOpenEase) else tween(Dur.SEARCH_CLOSE, easing = SearchCloseEase), label = "barSearch")
     val side = maxOf(m, sh)
     val mm = m
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
