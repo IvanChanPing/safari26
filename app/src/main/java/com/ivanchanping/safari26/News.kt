@@ -30,9 +30,17 @@ import coil3.compose.AsyncImage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -51,7 +59,8 @@ import kotlin.concurrent.thread
  *    Firefox's own inferredInterests upload needs a server-issued model (inferredLocalModel was null), so it is not used.
  * Stored in prefs: news:w (feature weights), news:sec (follow/block per topic), news:hide (dismissed story ids);
  * the last reply is cached in filesDir/news.json so the section shows at once. Fetched at most every 30 min.
- * Tor on (Hide IP Address > Through Tor): no request is made (these requests and images do not go through Tor).
+ * Tor on (Hide IP Address > Through Tor): the request and the pictures go through Tor (2026-12-17; first version paused
+ * News instead, user's phone showed the pause note).
  * Private tabs never show News. Diag lines "news ...". Status: compile target for CI; phone UNVERIFIED.
  */
 class NewsStory(val id: String, val url: String, val title: String, val excerpt: String, val publisher: String,
@@ -80,6 +89,20 @@ object News {
 
     fun torOn(p: SharedPreferences) = p.getString("set:hideIp", "Off")?.startsWith(HIDE_IP_TOR) == true
 
+    // With Tor on, the story request and the pictures go through Tor's SOCKS port (TorProxy.SOCKS_PORT). OkHttp hands the
+    // host name to the SOCKS proxy unresolved (RouteSelector: Proxy.Type.SOCKS -> InetSocketAddress.createUnresolved), so
+    // DNS is done by Tor too. Before Tor reports ON the request fails and the section offers "Tap to try again".
+    private val direct by lazy { OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build() }
+    private val viaTor by lazy {
+        OkHttpClient.Builder().proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", TorProxy.SOCKS_PORT)))
+            .callTimeout(60, TimeUnit.SECONDS).build()
+    }
+    private fun client(tor: Boolean) = if (tor) viaTor else direct
+    private var torImages: ImageLoader? = null
+    /** story pictures: Coil's shared loader, or with Tor on a loader whose OkHttp goes through Tor */
+    fun images(ctx: Context, tor: Boolean): ImageLoader = if (!tor) SingletonImageLoader.get(ctx)
+        else torImages ?: ImageLoader.Builder(ctx).components { add(OkHttpNetworkFetcherFactory(callFactory = viaTor)) }.build().also { torImages = it }
+
     fun refresh(ctx: Context, p: SharedPreferences, force: Boolean = false) {
         val cache = File(ctx.filesDir, "news.json")
         if (!cacheLoaded) {
@@ -87,7 +110,7 @@ object News {
             if (cache.exists()) runCatching { topics = parse(JSONObject(cache.readText())) }
                 .onFailure { Diag.log("news cache unreadable ${it.javaClass.simpleName}") }
         }
-        if (torOn(p)) { Diag.log("news paused: Tor on"); return }
+        val tor = torOn(p)
         val now = SystemClock.elapsedRealtime()
         if (loading || (!force && lastFetch != 0L && now - lastFetch < 30 * 60_000L)) return
         lastFetch = now; loading = true; failed = false
@@ -100,18 +123,18 @@ object News {
         thread(name = "news-fetch", isDaemon = true) {
             val t0 = SystemClock.elapsedRealtime()
             try {
-                val c = URL(API).openConnection() as HttpURLConnection
-                c.connectTimeout = 10000; c.readTimeout = 15000; c.requestMethod = "POST"; c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("User-Agent", "Safari26")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (c.responseCode != 200) throw IllegalStateException("http ${c.responseCode}")
-                val text = c.inputStream.bufferedReader().use { it.readText() }
+                val req = Request.Builder().url(API).header("User-Agent", "Safari26")
+                    .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+                val text = client(tor).newCall(req).execute().use { r ->
+                    if (r.code != 200) throw IllegalStateException("http ${r.code}")
+                    r.body?.string() ?: throw IllegalStateException("empty body")
+                }
                 val t = parse(JSONObject(text))
                 if (t.isNotEmpty()) cache.writeText(text)
-                Diag.log("news fetch ok locale=$locale topics=${t.size} stories=${t.sumOf { it.stories.size }} ${SystemClock.elapsedRealtime() - t0}ms")
+                Diag.log("news fetch ok tor=$tor locale=$locale topics=${t.size} stories=${t.sumOf { it.stories.size }} ${SystemClock.elapsedRealtime() - t0}ms")
                 main.post { if (t.isNotEmpty()) topics = t; loading = false; failed = t.isEmpty() && topics.isEmpty() }
             } catch (e: Exception) {
-                Diag.log("news fetch failed ${e.javaClass.simpleName} ${e.message}")
+                Diag.log("news fetch failed tor=$tor ${e.javaClass.simpleName} ${e.message}")
                 main.post { loading = false; failed = topics.isEmpty(); lastFetch = 0L }
             }
         }
@@ -223,17 +246,18 @@ fun NewsSection(b: Browser, onOpen: (String) -> Unit, card: Color, ink: Color) {
     val list = remember(News.topics, News.version) { News.ranked(p) }
     val secs = remember(News.version) { News.secs(p) }
     var all by remember { mutableStateOf(false) }
+    val tor = News.torOn(p)
+    val loader = remember(tor) { News.images(ctx, tor) }
     Text("News", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink))
     Spacer(Modifier.height(10.dp))
     when {
-        News.torOn(p) -> NewsNote("News is paused while Tor is on, because stories are not fetched through Tor.", card, ink)
-        list.isEmpty() && News.loading -> NewsNote("Loading stories…", card, ink)
+        list.isEmpty() && News.loading -> NewsNote(if (tor) "Loading stories through Tor…" else "Loading stories…", card, ink)
         list.isEmpty() -> NewsNote(if (News.failed) "Stories couldn’t be loaded. Tap to try again." else "No stories right now.", card, ink) {
             News.refresh(ctx, p, force = true)
         }
         else -> {
             list.take(if (all) list.size else 7).forEachIndexed { i, t ->
-                NewsTopicBlock(t, top = i == 0, followed = secs[t.id]?.followed == true, card = card, ink = ink,
+                NewsTopicBlock(t, loader, top = i == 0, followed = secs[t.id]?.followed == true, card = card, ink = ink,
                     onOpen = { s -> News.opened(p, s); onOpen(s.url) },
                     onNotInterested = { News.notInterested(p, it) },
                     onFollow = { on -> News.follow(ctx, p, t, on) },
@@ -256,7 +280,7 @@ private fun NewsNote(text: String, card: Color, ink: Color, onClick: (() -> Unit
 }
 
 @Composable
-private fun NewsTopicBlock(t: NewsTopic, top: Boolean, followed: Boolean, card: Color, ink: Color, onOpen: (NewsStory) -> Unit,
+private fun NewsTopicBlock(t: NewsTopic, loader: ImageLoader, top: Boolean, followed: Boolean, card: Color, ink: Color, onOpen: (NewsStory) -> Unit,
                            onNotInterested: (NewsStory) -> Unit, onFollow: (Boolean) -> Unit, onBlock: () -> Unit) {
     val grey = Color(0xFF818183)
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -280,7 +304,7 @@ private fun NewsTopicBlock(t: NewsTopic, top: Boolean, followed: Boolean, card: 
                 val m = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(card)
                     .combinedClickable(onLongClick = { menu = true }) { onOpen(s) }
                 if (i == 0) Column(m) {
-                    if (s.image != null) AsyncImage(model = s.image, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
+                    if (s.image != null) AsyncImage(model = s.image, contentDescription = null, imageLoader = loader, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
                     Column(Modifier.padding(14.dp)) {
                         Text(s.publisher, style = TextStyle(fontSize = 13.sp, color = grey), maxLines = 1)
                         Text(s.title, style = TextStyle(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = ink),
@@ -294,7 +318,7 @@ private fun NewsTopicBlock(t: NewsTopic, top: Boolean, followed: Boolean, card: 
                         Text(s.title, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = ink),
                             maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
-                    if (s.image != null) AsyncImage(model = s.image, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(72.dp).clip(RoundedCornerShape(12.dp)),
+                    if (s.image != null) AsyncImage(model = s.image, contentDescription = null, imageLoader = loader, modifier = Modifier.padding(start = 12.dp).size(72.dp).clip(RoundedCornerShape(12.dp)),
                         contentScale = ContentScale.Crop)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

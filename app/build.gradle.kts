@@ -152,6 +152,8 @@ dependencies {
     // Coil 3.7.0 (README read 2026-12-17) — story pictures in the Start Page News section (News.kt)
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    // OkHttp (Coil's own network client, 4.12.1 per coil-network-okhttp 3.7.0 pom) used directly by News.kt for the Tor SOCKS route
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.foundation)

@@ -1,6 +1,6 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
-- News on the Start Page: stories at the bottom of the Start Page, from the same service Firefox uses for its New Tab stories (Mozilla). Follow or block a topic from its ••• menu; long-press a story for Not Interested. Safari26 learns which topics you read on the phone (nothing is sent) and puts those first. Turn it off in Edit (Customize Start Page) > News, where blocked topics can be unblocked too. Paused while Tor is on; never shown in private tabs.
+- News on the Start Page: stories at the bottom of the Start Page, from the same service Firefox uses for its New Tab stories (Mozilla). Follow or block a topic from its ••• menu; long-press a story for Not Interested. Safari26 learns which topics you read on the phone (nothing is sent) and puts those first. Turn it off in Edit (Customize Start Page) > News, where blocked topics can be unblocked too. With Tor on, stories and their pictures load through Tor. Never shown in private tabs.
 
 - Updates: every time you open Safari26 it checks GitHub for a newer build. If there is one, a pop-up shows what's new and an Update button that downloads it and opens Android's installer (Android asks once to allow Safari26 to install apps). Turn it off in Settings > General > Check for Updates.
 
