@@ -511,7 +511,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
             }
         }
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
-        Overlay(ui.search) { SearchOverlay(b, ui, tab) }
+        // Start Page cross-fades in/out behind the field over the same time as the field (iOS run 50131131252)
+        Overlay(ui.search, enter = fadeIn(tween(Dur.SEARCH_OPEN, easing = IosEase)), exit = fadeOut(tween(Dur.SEARCH_CLOSE, easing = IosEase))) { SearchOverlay(b, ui, tab) }
         // 4. bottomBar (or the hidden-toolbar domain chip) — drawn here normally, or above the tab overview while it zooms
         val bars: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         if (ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
@@ -631,21 +632,12 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     // m: 0 = full bar, 1 = scrolled-down mini pill. One animated value drives every piece of the same pill.
     val m by animateFloatAsState(if (ui.barsMin && onPage) 1f else 0f, tween(150, easing = IosEase), label = "barMin")   // 60 fps Mac capture: collapse ≈117 ms
     // sh: address bar tapped -> Back / ••• fade away and the capsule hands over to the search field drawn on top of it
-    val sh by animateFloatAsState(if (ui.search) 1f else 0f, tween(Dur.FADE, easing = IosEase), label = "barSearch")
+    // Timing from the slowed iOS 26 recording (sim run 50131131252, frames ff/iOS_open_frames.jpg / iOS_close_frames.jpg,
+    // 2026-12-17): open ≈1.2 s slowed / 3.4 ≈ 350 ms, close ≈1.4 s slowed ≈ 410 ms. On Close the field narrows straight into
+    // the pill (no narrower host-only step), so the old searchClosePinch (narrow-then-widen, run 8113) is gone.
+    val sh by animateFloatAsState(if (ui.search) 1f else 0f, tween(if (ui.search) Dur.SEARCH_OPEN else Dur.SEARCH_CLOSE, easing = IosEase), label = "barSearch")
     val side = maxOf(m, sh)
-    // searchClosePinch — 60 fps capture t≈8113.0-8113.55: on Close the field rides down full width (~0.23 s), squeezes to a
-    // narrow centred host-only capsule (~0.30-0.36 s) while Back / ••• come back, then widens into the full pill (~0.55 s).
-    // Reuses the mini-pill look (m) so the narrow step is the same capsule; close-only, pages only.
-    val pinch = remember { androidx.compose.animation.core.Animatable(0f) }
-    var wasSearch by remember { mutableStateOf(ui.search) }
-    LaunchedEffect(ui.search) {
-        if (!ui.search && wasSearch && onPage) {
-            kotlinx.coroutines.delay(120); pinch.animateTo(1f, tween(180, easing = IosEase))
-            kotlinx.coroutines.delay(60); pinch.animateTo(0f, tween(190, easing = IosEase))
-        } else pinch.snapTo(0f)
-        wasSearch = ui.search
-    }
-    val mm = maxOf(m, pinch.value)
+    val mm = m
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(ui.search) { if (ui.search) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } } }
     val miniStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)

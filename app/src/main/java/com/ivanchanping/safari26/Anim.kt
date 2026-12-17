@@ -52,7 +52,7 @@ val IosEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 val IosEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 val IosPop = CubicBezierEasing(0.3f, 1.3f, 0.5f, 1f)   // overshoot ~4%, settles at 1
 
-object Dur { const val MENU = 350; const val MENU_OUT = 220; const val SHEET = 450; const val SHEET_OUT = 340; const val FADE = 220; const val TAB = 370; const val READER = 270
+object Dur { const val SEARCH_OPEN = 350; const val SEARCH_CLOSE = 410; const val MENU = 350; const val MENU_OUT = 220; const val SHEET = 450; const val SHEET_OUT = 340; const val FADE = 220; const val TAB = 370; const val READER = 270
     // Show/Hide Reader (ReaderWipe.kt, Anim.kt readerCollapse): iOS 26 slowed sim capture run 49570041011 divided by the
     // slow factor 3.4, measured by frame-differencing the same Hide in both recordings (unslowed run 49558971403: first
     // motion ~551.6 s, settled ~552.4 s = 0.8 s; slowed: 326.3 -> 329.0 s = 2.75 s). The earlier 0.57 s / factor 3.5 came

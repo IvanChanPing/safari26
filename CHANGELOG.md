@@ -1,5 +1,7 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Address bar search: opening and closing now take the same time as iOS 26 (about 0.35 s and 0.4 s, measured from a slow-motion iOS recording), and on close the field narrows straight into the address pill instead of first shrinking to a small pill and widening again.
+
 - Bookmarks sheet: closing it no longer fades the sheet; it slides down while only the grey dim behind it fades.
 
 - News on the Start Page: stories at the bottom of the Start Page, from the same service Firefox uses for its New Tab stories (Mozilla). Follow or block a topic from its ••• menu; long-press a story for Not Interested. Safari26 learns which topics you read on the phone (nothing is sent) and puts those first. Turn it off in Edit (Customize Start Page) > News, where blocked topics can be unblocked too. With Tor on, stories and their pictures load through Tor. Never shown in private tabs.
