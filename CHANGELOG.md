@@ -1,6 +1,8 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
 
+- Address bar search in the Bottom layout: tapping the address bar now morphs the panel's address field into the search field (it widens and rides up with the keyboard while the panel fades), and Cancel morphs it back. Before, the panel just disappeared and a full-size field appeared.
+
 - Address bar search is faster and feels like a real iPhone: timing and motion now come from a real iPhone screen recording (60 fps, no dropped frames) instead of the slowed simulator. Opening starts fast and glides into place (0.39 s), and closing is quicker (0.35 s instead of 0.41 s).
 - Address bar search: opening and closing now take the same time as iOS 26 (about 0.35 s and 0.4 s, measured from a slow-motion iOS recording), and on close the field narrows straight into the address pill instead of first shrinking to a small pill and widening again.
 

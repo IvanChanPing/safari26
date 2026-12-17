@@ -93,6 +93,8 @@ class Ui {
     var readerCollapseFrom = false
     /** Window rect of the visible address capsule (Compact pill / Bottom+Top AddressContent): where the closing page menu lands. */
     var addressRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    /** Window rect of the Bottom layout panel's address capsule: where the search field starts/ends its morph. */
+    var panelCapRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     /** True while the page menu overlay is composed; the Reader wipe cover takes over its dim when it goes (ReaderWipe.kt). */
     var pageMenuOnScreen by mutableStateOf(false)
     /** Snapshot of the page taken when Show Reader was tapped (tab id, picture): Hide Reader reveals it straight away. */
@@ -513,6 +515,12 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
         // 3b. search screen (suggestions / Start Page) sits UNDER the bar: the bar's address pill is the search field
         // Start Page cross-fades in/out behind the field over the same time as the field (iOS run 50131131252)
         Overlay(ui.search, enter = fadeIn(tween(Dur.SEARCH_OPEN, easing = SearchOpenEase)), exit = fadeOut(tween(Dur.SEARCH_CLOSE, easing = SearchCloseEase))) { SearchOverlay(b, ui, tab) }
+        // searchSh — ONE open/close progress for the address-bar search (0 = bar, 1 = field above the keyboard), shared by
+        // the Compact bar and the Bottom panel so the Bottom panel's capsule morphs into the field instead of being swapped
+        // for a field that is already full size (phone trace 2026-12-17: Bottom layout showed sh=1.00 on the first frame).
+        // Timing/curves from a real iPhone 60 fps recording (WebKit bug 336037 att 482913).
+        val searchSh by animateFloatAsState(if (ui.search) 1f else 0f,
+            if (ui.search) tween(Dur.SEARCH_OPEN, easing = SearchOpenEase) else tween(Dur.SEARCH_CLOSE, easing = SearchCloseEase), label = "barSearch")
         // 4. bottomBar (or the hidden-toolbar domain chip) — drawn here normally, or above the tab overview while it zooms
         val bars: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         if (ui.find == null && !ui.fullscreen) {   // stays under the search field: same pill (user 2026-12-09)
@@ -531,10 +539,16 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
                     // the field above the keyboard (landscape typing not captured on iOS yet)
                     landscape && !ui.search ->
                         LandscapeBar(b, ui, tab, private, Modifier.align(Alignment.TopCenter).padding(top = stripH), swipe, onOverview = { openOverview() })
-                    // typing in Compact/Bottom: the Compact field above the keyboard (iOS 1168: Bottom uses the same field)
+                    // Bottom (portrait): the panel fades away while its address capsule morphs into the Compact field above
+                    // the keyboard (iOS 1168: Bottom uses the same field); both are composed while searchSh is between 0 and 1
+                    layout == "Bottom" && !landscape -> {
+                        if (searchSh < 1f) BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), swipe, onOverview = { openOverview() }, hide = searchSh)
+                        if (ui.search || searchSh > 0f) BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), swipe = swipe,
+                            onOverview = { openOverview() }, sh = searchSh, fromPanel = true)
+                    }
+                    // typing in Compact (and landscape typing): the Compact field above the keyboard
                     layout == "Compact" || ui.search ->
-                        BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), swipe = swipe, onOverview = { openOverview() })
-                    layout == "Bottom" -> BottomPanel(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), swipe, onOverview = { openOverview() })
+                        BottomBar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), swipe = swipe, onOverview = { openOverview() }, sh = searchSh)
                     else -> TopToolbar(b, ui, tab, private, Modifier.align(Alignment.BottomCenter).then(barPos), onOverview = { openOverview() })
                 }
             }
@@ -619,7 +633,8 @@ fun BrowserScreen(b: Browser, ui: Ui, unlockPrivate: (() -> Unit) -> Unit) {
  * its progress, clear/mic/reload, long-press lift, IME morph and swipe handlers. More-menu fade keeps its existing alpha.
  * Verification: source/PSI checks; CI/phone must exercise each control and the animated states. */
 @Composable
-private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
+private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit,
+                      sh: Float, fromPanel: Boolean = false) {
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
     val ink = if (private) Color.White else Ios.Ink
@@ -635,8 +650,11 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     // Timing from the slowed iOS 26 recording (sim run 50131131252, frames ff/iOS_open_frames.jpg / iOS_close_frames.jpg,
     // 2026-12-17): open ≈1.2 s slowed / 3.4 ≈ 350 ms, close ≈1.4 s slowed ≈ 410 ms. On Close the field narrows straight into
     // the pill (no narrower host-only step), so the old searchClosePinch (narrow-then-widen, run 8113) is gone.
-    val sh by animateFloatAsState(if (ui.search) 1f else 0f, if (ui.search) tween(Dur.SEARCH_OPEN, easing = SearchOpenEase) else tween(Dur.SEARCH_CLOSE, easing = SearchCloseEase), label = "barSearch")
+    // sh is now hoisted (BrowserScreen searchSh). fromPanel = Bottom layout: the capsule starts/ends on the panel's capsule
+    // (ui.panelCapRect) instead of the Compact pill, and the Compact-only Back circle stays hidden.
     val side = maxOf(m, sh)
+    val sideShow = if (fromPanel) 0f else 1f
+    var selfRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val mm = m
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(ui.search) { if (ui.search) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } } }
@@ -645,7 +663,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier.fillMaxWidth().navigationBarsPadding()
-            .then(if (ui.search) Modifier.imePadding() else Modifier)   // the pill rides up on the keyboard
+            .then(if (ui.search || sh > 0f) Modifier.imePadding() else Modifier)   // the pill rides the keyboard up, and back down while closing
             // iOS 26.5 (capture 0758 / SPEC START_PAGE): Back 34..82, pill 90..312, ••• 320..368 pt -> 34 pt side insets;
             // search field (capture 0774): field 20..338 + Close 346..394 -> insets 20 left / 8 right while searching
             .padding(start = androidx.compose.ui.unit.lerp(34.dp, 20.dp, sh), end = androidx.compose.ui.unit.lerp(34.dp, 8.dp, sh),
@@ -657,9 +675,15 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         val miniW = with(density) { measurer.measure((words ?: tab?.host ?: "") + if (private) " — Private" else "", miniStyle).size.width.toDp() } + 36.dp +
             if (words != null) 18.dp else 0.dp   // + the 15 dp magnifier and its 3 dp gap
         val capW0 = androidx.compose.ui.unit.lerp(W - leftW - 48.dp - gap * 2, miniW.coerceAtMost(W), mm)
-        val capW = androidx.compose.ui.unit.lerp(capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
+        // Bottom layout: start geometry = the panel capsule's on-screen rect, measured against this bar's own row (selfRect)
+        val pr = if (fromPanel) ui.panelCapRect else null
+        val sr = selfRect
+        val fromX = if (pr != null && sr != null) with(density) { (pr.left - sr.left).toDp() } else null
+        val fromW = if (pr != null) with(density) { pr.width.toDp() } else null
+        val fromDy = if (pr != null && sr != null) pr.center.y - sr.center.y else 0f   // px, panel capsule centre vs bar row centre
+        val capW = androidx.compose.ui.unit.lerp(fromW ?: capW0, W - 48.dp - gap, sh)          // search: full width, X on the right
         val capH = androidx.compose.ui.unit.lerp(48.dp, 34.dp, mm)
-        val capX = androidx.compose.ui.unit.lerp(androidx.compose.ui.unit.lerp(leftW + gap, (W - capW0) / 2, mm), 0.dp, sh)
+        val capX = androidx.compose.ui.unit.lerp(fromX ?: androidx.compose.ui.unit.lerp(leftW + gap, (W - capW0) / 2, mm), 0.dp, sh)
         // DBG/searchanim (temporary, 2026-12-17): on the phone the bar showed no widening when the field opened, it "just
         // disappeared". For 900 ms after ui.search flips, log every frame: ms, progress sh, capsule x/width (dp), keyboard
         // inset (px) and the capsule's real rect on screen (px). Sent to the box by Diag (lines kept under its 500-char cap).
@@ -685,10 +709,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
         // barLift — long-press menu open: pill rises + grows (below); in Compact this bar is drawn ABOVE the menu's dim
         // (BrowserScreen overlays), so the pill stays white like iOS 1483 while the side circles fade back
         val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
-        Box(Modifier.fillMaxWidth().height(48.dp)) {
+        Box(Modifier.fillMaxWidth().height(48.dp).onGloballyPositioned { selfRect = it.boundsInWindow() }) {
             if (onPage && tab!!.canForward) {
                 // backForwardCapsule — one glass capsule holding < and > when there is forward history (grows out of the Back circle)
-                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp)
+                Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = sideShow * (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side }.height(48.dp)
                     // shadow + round clip BEFORE animateContentSize: it clips everything after it to its rectangle (no
                     // option to turn that off), which cut the shadow off square under the capsule (CI frame 05-tb-hist)
                     .shadow(12.dp * glass, CircleShape).clip(CircleShape).animateContentSize(tween(Dur.MENU, easing = IosEase)).pageGlass(fill, strength = glass), verticalAlignment = Alignment.CenterVertically) {
@@ -702,7 +726,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 }
             } else {
                 // backCircle — disabled grey chevron on the Start Page / first page
-                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = sideShow * (1f - side) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * side; scaleY = 1f - 0.4f * side },
                     fill = fill, elevation = 12.dp * glass, tint = ink, enabled = b.canGoBack(tab) && m < 0.5f,
                     pageMaterial = true, materialStrength = glass,
                     onLongClick = { if (tab?.backList?.isNotEmpty() == true) ui.backHistory = true }) { b.goBack(tab) }
@@ -711,7 +735,7 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
             Box(
                 Modifier.align(Alignment.BottomStart).offset(x = capX).width(capW).height(capH)
                     .onGloballyPositioned { ui.addressRect = it.boundsInWindow() }   // readerMorph target (Anim.kt)
-                    .graphicsLayer { translationY = -23.dp.toPx() * lift; scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.iosShadow(IosShadow.ActiveTab, CircleShape, glass)
+                    .graphicsLayer { translationY = -23.dp.toPx() * lift + fromDy * (1f - sh); scaleX = 1f + 0.12f * lift; scaleY = 1f + 0.12f * lift }.iosShadow(IosShadow.ActiveTab, CircleShape, glass)
                     .clip(CircleShape).pageGlass(fill, strength = glass)
                     .then(if (ui.search) Modifier else Modifier.barGestures(tab?.id, px, swipe, onOverview))   // no tab swipe while typing (Firefox: not with the keyboard up)
                     .combinedClickable(enabled = !ui.search, onLongClick = { if (tab?.url != null) ui.barMenu = true }) { if (m > 0.5f) ui.barsMin = false else ui.search = true }
@@ -779,9 +803,10 @@ private fun BottomBar(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier:
                 }
             }
             // ••• turns into the round X (Cancel) while the pill is the search field
-            CircleButton(if (ui.search) Icons.Filled.Close else Icons.Filled.MoreHoriz, if (ui.search) "Cancel" else "More",
-                Modifier.align(Alignment.BottomEnd).onGloballyPositioned { ui.moreRect = it.boundsInWindow() }
-                    .graphicsLayer { alpha = (1f - m) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
+            // Bottom layout: there is no ••• here, so the X only fades in/out with the search progress
+            CircleButton(if (ui.search || fromPanel) Icons.Filled.Close else Icons.Filled.MoreHoriz, if (ui.search || fromPanel) "Cancel" else "More",
+                Modifier.align(Alignment.BottomEnd).onGloballyPositioned { if (!fromPanel) ui.moreRect = it.boundsInWindow() }
+                    .graphicsLayer { alpha = (if (fromPanel) sh else 1f) * (1f - m) * (1f - 0.45f * lift); scaleX = 1f - 0.4f * m; scaleY = 1f - 0.4f * m },
                 fill = fill, tint = ink, enabled = m < 0.5f, pageMaterial = true) {
                 if (ui.search) ui.search = false else { ui.moreMenu = true; if (!b.moreTipSeen) { b.moreTipSeen = true; b.save(); Diag.log("moreTip closed by menu") } }
             }

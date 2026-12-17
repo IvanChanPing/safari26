@@ -292,7 +292,8 @@ private fun ToolbarRow(b: Browser, ui: Ui, tab: Tab?, ink: Color, modifier: Modi
  * surface reads the page source directly, so the inner address never samples or double-blurs the outer panel.
  * Verification: source/PSI checks; CI/phone covers scroll, tap, long press and swipe. */
 @Composable
-internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit) {
+internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifier: Modifier, swipe: TabSwipe, onOverview: () -> Unit,
+                         hide: Float = 0f) {   // hide: search progress (BrowserScreen searchSh); the panel fades while its capsule morphs into the field
     val px = with(LocalDensity.current) { 70.dp.toPx() }
     val ink = if (private) Color.White else Ios.Ink
     val fill = if (private) Color(0xFF3A3A3C) else Ios.Glass
@@ -310,7 +311,7 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
         .padding(start = 14.dp, end = 14.dp, bottom = lerp(13.dp, 10.dp, m))) {
         val innerW = maxWidth - 33.dp
         val maxW = maxWidth   // captured here: nested Column/Box lambdas cannot reach the BoxWithConstraints scope (LayoutScopeMarker)
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = 1f - hide }
             .iosShadow(IosShadow.CapsuleWithToolbar, shape, 1f - m).clip(shape)
             .pageGlass(fill, shape, strength = 1f - m, lensRadius = 45.dp)
             .padding(start = lerp(16.dp, 0.dp, m), end = lerp(17.dp, 0.dp, m), top = lerp(15.dp, 0.dp, m), bottom = lerp(10.dp, 0.dp, m)),
@@ -319,7 +320,10 @@ internal fun BottomPanel(b: Browser, ui: Ui, tab: Tab?, private: Boolean, modifi
             // long-press menu is open (iOS 1491→1493, Bottom layout: no rise)
             val lift by animateFloatAsState(if (ui.barMenu) 1f else 0f, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)), label = "barLift")
             Box(Modifier.width(lerp(innerW, miniW.coerceAtMost(maxW), m)).height(lerp(48.dp, 34.dp, m))
-                .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift }
+                // panelCapRect: where the search field (BottomBar fromPanel) starts and ends; hidden while that field
+                // sits on top of it, so there are never two capsules
+                .onGloballyPositioned { ui.panelCapRect = it.boundsInWindow() }
+                .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift; if (hide > 0f) alpha = 0f }
                 .iosShadow(IosShadow.ActiveTab, CircleShape, m).clip(CircleShape)
                 // addressField tint (item 82): full panel = darker grey pill with no rim (iOS 1071: ~4 % darker than the
                 // panel); the rim fades back in as it becomes the mini pill
