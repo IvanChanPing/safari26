@@ -1,5 +1,6 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Show Reader and Hide Reader are twice as fast: Show now takes about 0.65 s instead of 1.3 s, and Hide about 0.45 s instead of 0.9 s, with the same motion.
 
 - Address bar search in the Bottom layout: tapping the address bar now morphs the panel's address field into the search field (it widens and rides up with the keyboard while the panel fades), and Cancel morphs it back. Before, the panel just disappeared and a full-size field appeared.
 

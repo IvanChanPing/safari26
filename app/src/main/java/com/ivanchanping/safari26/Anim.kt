@@ -62,8 +62,10 @@ object Dur { const val SEARCH_OPEN = 390; const val SEARCH_CLOSE = 350; const va
     // motion ~551.6 s, settled ~552.4 s = 0.8 s; slowed: 326.3 -> 329.0 s = 2.75 s). The earlier 0.57 s / factor 3.5 came
     // from dropped-frame gaps and made Hide too fast. Show: sheet into bar 200.5 -> 203.2 s -> 790, wipe 203.5 -> 205.2 s -> 500.
     // Hide: sheet 326.3 -> 328.9 s -> 770, reveal starts 327.2 s -> 265, reveal 327.2 -> 328.7 s -> 440.
-    const val READER_COLLAPSE = 790; const val READER_COLLAPSE_OUT = 770; const val READER_WIPE = 500
-    const val READER_WIPE_OUT = 440; const val READER_WIPE_DELAY = 265 }
+    // 2026-12-18: all five halved together (shape kept). On the phone (video VID_20261218_174148) the values above made Show
+    // ~1.3 s and Hide ~0.9 s; the user: "Ani to slo". The /3.4 slow factor was a guess, not a real-iPhone measurement.
+    const val READER_COLLAPSE = 395; const val READER_COLLAPSE_OUT = 385; const val READER_WIPE = 250
+    const val READER_WIPE_OUT = 220; const val READER_WIPE_DELAY = 133 }
 
 val LocalOverlayScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
