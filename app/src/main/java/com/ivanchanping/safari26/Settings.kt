@@ -84,17 +84,33 @@ fun suggestUrl(engine: String?, q: String) = when (engine) {
     else -> "https://suggestqueries.google.com/complete/search?client=firefox&hl=${java.util.Locale.getDefault().language}&q="
 } + q
 
-/** engineUrl — search URL for the chosen engine (iOS Safari's engine list). */
-fun engineUrl(name: String?, encodedQuery: String): String = when (name) {
-    "Yahoo" -> "https://search.yahoo.com/search?p="
-    "Bing" -> "https://www.bing.com/search?q="
-    "DuckDuckGo" -> "https://duckduckgo.com/?q="
-    "Ecosia" -> "https://www.ecosia.org/search?q="
-    // Google picks result language/country from the IP it sees; through Tor that is a random exit country (user 2026-12-18:
-    // Estonian results). hl = interface language, gl = country boost, both from the phone's own locale; gl left out if unset.
-    else -> java.util.Locale.getDefault().let { l ->
-        "https://www.google.com/search?hl=${l.language}" + (if (l.country.isNotEmpty()) "&gl=${l.country.lowercase()}" else "") + "&q=" }
-} + encodedQuery
+/** Yahoo's regional search sites by country (copied from SearXNG searx/engines/yahoo.py region2domain, 2026-12-18). */
+private val YAHOO_HOSTS = mapOf("co" to "co", "th" to "th", "ve" to "ve", "cl" to "cl", "pe" to "pe", "ca" to "ca", "de" to "de",
+    "fr" to "fr", "gb" to "uk", "br" to "br", "in" to "in", "es" to "espanol", "ph" to "ph", "ar" to "ar", "mx" to "mx",
+    "sg" to "sg", "au" to "au", "nz" to "nz", "ie" to "ie", "za" to "za", "it" to "it", "nl" to "nl", "be" to "be", "ch" to "ch",
+    "at" to "at", "se" to "se", "no" to "no", "dk" to "dk", "fi" to "fi", "gr" to "gr", "tr" to "tr", "my" to "malaysia",
+    "id" to "id", "vn" to "vn", "pl" to "pl", "ro" to "ro").mapValues { "${it.value}.search.yahoo.com" }
+
+/** engineUrl — search URL for the chosen engine (iOS Safari's engine list).
+ *  Every engine is told the phone's own language and country (read at each search, so it follows Android's language setting):
+ *  engines pick result language/country from the IP they see, and through Tor that is a random exit country (user 2026-12-18:
+ *  Estonian Google results, "it needs to work for whatever language the user uses ... also Bing and other engines").
+ *  Google hl/gl; Bing setlang/cc (checked from the box: setlang=es&cc=mx gave a Spanish page); DuckDuckGo kl=<country>-<lang>
+ *  (duckduckgo.com params help page; kl=mx-es gave Mexican sites); Yahoo regional site + vl=lang_<lang>&fl=1 (SearXNG / SerpApi;
+ *  Yahoo answered the box with 500, so phone UNVERIFIED). Ecosia has no documented URL setting (region is an in-site setting,
+ *  support.ecosia.org 349), so it is unchanged. Country parts are left out when the phone has no region set. */
+fun engineUrl(name: String?, encodedQuery: String): String {
+    val loc = java.util.Locale.getDefault()
+    val lang = loc.language
+    val cc = loc.country.lowercase()
+    return when (name) {
+        "Yahoo" -> "https://${YAHOO_HOSTS[cc] ?: "search.yahoo.com"}/search?vl=lang_$lang&fl=1&p="
+        "Bing" -> "https://www.bing.com/search?setlang=$lang" + (if (cc.isNotEmpty()) "&cc=$cc" else "") + "&q="
+        "DuckDuckGo" -> "https://duckduckgo.com/?" + (if (cc.isNotEmpty()) "kl=$cc-$lang&" else "") + "q="
+        "Ecosia" -> "https://www.ecosia.org/search?q="
+        else -> "https://www.google.com/search?hl=$lang" + (if (cc.isNotEmpty()) "&gl=$cc" else "") + "&q="
+    } + encodedQuery
+}
 
 /** settingsScreen — full-screen page: round glass Back circle top-left, centred title, scrolling grouped list. */
 @Composable

@@ -281,7 +281,8 @@ fun searchWordsOf(url: String?, engine: String?): String? {
     val path = u.path ?: ""
     val words = try {
         when (engine) {
-            "Yahoo" -> if (host == "search.yahoo.com" && path.startsWith("/search")) u.getQueryParameter("p") else null
+            "Yahoo" -> if ((host == "search.yahoo.com" || host.endsWith(".search.yahoo.com")) && path.startsWith("/search"))
+                u.getQueryParameter("p") else null   // regional sites too (mx.search.yahoo.com, Settings.kt YAHOO_HOSTS)
             "Bing" -> if (host == "bing.com" && path == "/search") u.getQueryParameter("q") else null
             "DuckDuckGo" -> if (host == "duckduckgo.com" && (path.isEmpty() || path == "/") &&
                 (u.getQueryParameter("ia") ?: "web") == "web") u.getQueryParameter("q") else null
