@@ -1,5 +1,6 @@
 # Changelog — Safari26 (iOS 26 Safari look for Android)
 
+- Updates: the downloaded update file is deleted automatically the next time Safari26 opens after installing it, so it no longer stays in the app's storage.
 - Searches now ask for results in your phone's language and country, so with Tor on they no longer switch to the language of wherever the Tor exit happens to be (for example Estonian). Works for Google, Bing, DuckDuckGo and Yahoo, in whatever language the phone is set to. Ecosia has no way to ask for this from the search address, so it still follows the Tor exit.
 - Show Reader and Hide Reader are twice as fast: Show now takes about 0.65 s instead of 1.3 s, and Hide about 0.45 s instead of 0.9 s, with the same motion.
 

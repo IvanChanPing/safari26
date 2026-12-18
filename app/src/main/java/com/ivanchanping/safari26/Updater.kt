@@ -21,7 +21,8 @@ import kotlin.concurrent.thread
  *    "build-N-sha"). A higher N -> the app's glass alert: "Safari26 build N is available", the release notes, "Update".
  *  - Update downloads the matching APK (normal or -test, arm64 or -x86_64, same fixed signing key) to cache/updates and
  *    hands it to Android's installer (ACTION_VIEW + FileProvider). If "Install unknown apps" is off for Safari26, Android's
- *    setting opens first and the install continues when the user comes back.
+ *    setting opens first and the install continues when the user comes back. The file is deleted on the next open once
+ *    that build (or a newer one) is running (updateApkCleanup in onOpen).
  *  - Local builds (BUILD_NUMBER 0) never check. Off switch: Settings > General > Check for Updates.
  * Diag lines "update ..." (test APK only). Status: compile target for CI; phone UNVERIFIED.
  */
@@ -34,6 +35,14 @@ object Updater {
     fun onOpen(a: MainActivity, ui: Ui) {
         // back from Android's "Install unknown apps" page with permission now granted -> continue the waiting install
         pending?.let { f -> if (a.packageManager.canRequestPackageInstalls()) { pending = null; install(a, ui, f) } }
+        // updateApkCleanup (user 2026-12-18 "delete the update APK after install"): a downloaded update whose build number is
+        // this build's or older is installed, so delete it (and the old fixed-name file); a newer one (install cancelled) stays
+        if (pending == null) thread(name = "update-clean", isDaemon = true) {
+            File(a.cacheDir, "updates").listFiles()?.forEach { f ->
+                val n = Regex("^safari26-update-(\\d+)\\.apk$").find(f.name)?.groupValues?.get(1)?.toIntOrNull()
+                if (n == null || n <= BuildConfig.BUILD_NUMBER) Diag.log("update: removed ${f.name} ok=${f.delete()}")
+            }
+        }
         if (BuildConfig.BUILD_NUMBER <= 0) return
         val prefs = a.getSharedPreferences("safari26", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("set:updateCheck", true)) return
@@ -76,7 +85,7 @@ object Updater {
         thread(name = "update-download", isDaemon = true) {
             try {
                 val dir = File(a.cacheDir, "updates").apply { mkdirs() }
-                val f = File(dir, "safari26-update.apk")
+                val f = File(dir, "safari26-update-$n.apk")   // build number in the name: onOpen deletes it once installed
                 val c = URL(url).openConnection() as HttpURLConnection   // GitHub redirects https -> https (followed)
                 c.connectTimeout = 15000; c.readTimeout = 30000; c.setRequestProperty("User-Agent", "Safari26")
                 c.inputStream.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
