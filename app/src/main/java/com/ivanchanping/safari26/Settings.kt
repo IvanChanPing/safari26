@@ -90,7 +90,10 @@ fun engineUrl(name: String?, encodedQuery: String): String = when (name) {
     "Bing" -> "https://www.bing.com/search?q="
     "DuckDuckGo" -> "https://duckduckgo.com/?q="
     "Ecosia" -> "https://www.ecosia.org/search?q="
-    else -> "https://www.google.com/search?q="
+    // Google picks result language/country from the IP it sees; through Tor that is a random exit country (user 2026-12-18:
+    // Estonian results). hl = interface language, gl = country boost, both from the phone's own locale; gl left out if unset.
+    else -> java.util.Locale.getDefault().let { l ->
+        "https://www.google.com/search?hl=${l.language}" + (if (l.country.isNotEmpty()) "&gl=${l.country.lowercase()}" else "") + "&q=" }
 } + encodedQuery
 
 /** settingsScreen — full-screen page: round glass Back circle top-left, centred title, scrolling grouped list. */
